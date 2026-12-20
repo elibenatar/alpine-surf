@@ -381,17 +381,17 @@ export class SurfCourse {
         peakHeight: 12.1, // ~49.9° authentic Source surf angle (normal.y = 0.64)
         elevOffset: -0.5,
         rotY: -this.terrain.getValleySlopeX(z0 - len1 * 0.5) * 0.72,
-        lipLift: 0.55,
+        lipLift: 0.95,
       });
 
       // Aerial boost ring right along the grounded air-strafe arc from Ramp 1 -> Ramp 2
       const sideDir = idx === 0 ? -1 : rand(2) > 0.5 ? 1 : -1;
-      const zMid = z0 - len1 - 16;
+      const zMid = z0 - len1 - 17;
       const ringX = this.terrain.getValleyCenterX(zMid) + sideDir * 6.5;
-      this._addRing(ringX, this.terrain.getHeight(ringX, zMid) + 7.8, zMid);
+      this._addRing(ringX, this.terrain.getHeight(ringX, zMid) + 8.8, zMid);
 
       // Ramp 2 positioned for a crisp, grounded alternating CS air-strafe catch!
-      const z2 = z0 - len1 - 30;
+      const z2 = z0 - len1 - 33;
       const len2 = 72;
       const x2 = this.terrain.getValleyCenterX(z2 - len2 * 0.4) + sideDir * 12;
       this._addRamp({
@@ -403,11 +403,11 @@ export class SurfCourse {
         peakHeight: 12.1,
         elevOffset: -0.5,
         rotY: -this.terrain.getValleySlopeX(z2 - len2 * 0.5) * 0.72,
-        lipLift: 0.65,
+        lipLift: 1.05,
       });
 
       this._scatterForest(z0 - 15, z2 - len2 - 12);
-      advance = len1 + 30 + len2 + 30;
+      advance = len1 + 33 + len2 + 32;
     } else if (patternType === 1) {
       // TWIN HALF-PIPE SURF CORRIDOR (Left wall + Right wall facing inward + center freeride kicker)
       const len = 80;
@@ -424,7 +424,7 @@ export class SurfCourse {
         peakHeight: 12.6,
         elevOffset: -0.5,
         rotY: rot,
-        lipLift: 0.65,
+        lipLift: 1.05,
       });
 
       // Right canyon surf wall (left-facing slope -> hold D!)
@@ -437,7 +437,7 @@ export class SurfCourse {
         peakHeight: 12.6,
         elevOffset: -0.5,
         rotY: rot,
-        lipLift: 0.65,
+        lipLift: 1.05,
       });
 
       // Center freeride snow kicker
@@ -447,17 +447,17 @@ export class SurfCourse {
         type: 'kicker',
         x: xKick,
         z: zKick,
-        length: 19,
+        length: 20,
         halfWidth: 6.0,
-        peakHeight: 4.5,
+        peakHeight: 5.4,
         elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
       });
 
-      const zRing = zKick - 30;
+      const zRing = zKick - 32;
       const xRing = this.terrain.getValleyCenterX(zRing);
-      this._addRing(xRing, this.terrain.getHeight(xRing, zRing) + 8.2, zRing);
+      this._addRing(xRing, this.terrain.getHeight(xRing, zRing) + 9.4, zRing);
 
       this._scatterForest(z0 + 5, z0 - len - 22);
       advance = len + 38;
@@ -481,16 +481,16 @@ export class SurfCourse {
           peakHeight: 12.4,
           elevOffset: -0.4,
           rotY: rot + side * 0.06,
-          lipLift: 0.6,
+          lipLift: 0.95,
         });
 
         if (step < 2) {
-          const zMid = curZ - len - 13;
+          const zMid = curZ - len - 14;
           const xMid = this.terrain.getValleyCenterX(zMid);
-          this._addRing(xMid, this.terrain.getHeight(xMid, zMid) + 7.4, zMid);
+          this._addRing(xMid, this.terrain.getHeight(xMid, zMid) + 8.4, zMid);
         }
 
-        curZ -= len + 26;
+        curZ -= len + 28;
         side *= -1;
       }
 
@@ -506,9 +506,9 @@ export class SurfCourse {
         type: 'kicker',
         x: cX - 15,
         z: zK,
-        length: 18,
+        length: 19,
         halfWidth: 5.8,
-        peakHeight: 4.4,
+        peakHeight: 5.3,
         elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
@@ -518,15 +518,15 @@ export class SurfCourse {
         type: 'kicker',
         x: cX + 15,
         z: zK - 10,
-        length: 18,
+        length: 19,
         halfWidth: 5.8,
-        peakHeight: 4.4,
+        peakHeight: 5.3,
         elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
       });
 
-      const zSpine = zK - 44;
+      const zSpine = zK - 46;
       const lenSpine = 90;
       const xSpine = this.terrain.getValleyCenterX(zSpine - lenSpine * 0.5);
       this._addRamp({
@@ -538,15 +538,15 @@ export class SurfCourse {
         peakHeight: 12.6,
         elevOffset: -0.5,
         rotY: -this.terrain.getValleySlopeX(zSpine - lenSpine * 0.5) * 0.72,
-        lipLift: 0.85,
+        lipLift: 1.25,
       });
 
-      const zEndRing = zSpine - lenSpine - 18;
+      const zEndRing = zSpine - lenSpine - 20;
       const xEndRing = this.terrain.getValleyCenterX(zEndRing);
-      this._addRing(xEndRing, this.terrain.getHeight(xEndRing, zEndRing) + 8.6, zEndRing);
+      this._addRing(xEndRing, this.terrain.getHeight(xEndRing, zEndRing) + 9.8, zEndRing);
 
       this._scatterForest(z0 + 5, zEndRing - 15);
-      advance = 44 + lenSpine + 42;
+      advance = 46 + lenSpine + 44;
     }
 
     this.nextSpawnZ -= advance;

@@ -274,11 +274,11 @@ export class SurfPhysics {
       this.surfTime = 0;
       this.surfFaceSide = 0;
     } else {
-      // Gentle clean exit pop when riding off the end of a surf ramp (capped so you stay near the ramp line!)
+      // Juicy controlled exit pop when riding off the end of a surf ramp
       if (this.state === 'SURFING' && this.surfTime > 0.14) {
         const horiz = Math.hypot(this.vel.x, this.vel.z);
         if (this.vel.y > -2.5 && horiz > 20) {
-          this.vel.y = Math.min(this.vel.y + SURF_PHYSICS.SURF_LIP_LAUNCH_BOOST, 9.5);
+          this.vel.y = Math.min(this.vel.y + SURF_PHYSICS.SURF_LIP_LAUNCH_BOOST, 11.5);
           this._emit('surf_launch', { speed: horiz });
         }
       }
@@ -351,8 +351,8 @@ export class SurfPhysics {
       if (postSpd > SURF_PHYSICS.MAX_VELOCITY) {
         this.vel.multiplyScalar(SURF_PHYSICS.MAX_VELOCITY / postSpd);
       }
-      if (this.vel.y > 16.0) {
-        this.vel.y = 16.0;
+      if (this.vel.y > 18.5) {
+        this.vel.y = 18.5;
       }
     }
 
@@ -383,10 +383,10 @@ export class SurfPhysics {
     // 7. Check Aerial Boost Rings & Tree/Rock Obstacles
     const hitRing = this.course.checkRings(this.pos);
     if (hitRing) {
-      const boost = 5.5;
+      const boost = 6.8;
       const dir = this.vel.clone().normalize();
       this.vel.addScaledVector(dir, boost);
-      this.vel.y = Math.min(Math.max(this.vel.y + 1.4, 3.2), 10.5);
+      this.vel.y = Math.min(Math.max(this.vel.y + 1.8, 4.4), 12.0);
       this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.5);
       this.comboDecayTimer = 5.0;
       const pts = Math.round(400 * this.comboMultiplier);
@@ -576,8 +576,8 @@ export class SurfPhysics {
     }
 
     if (onKicker) {
-      this.vel.z -= 7 * dt;
-      this.vel.y = Math.min(Math.max(this.vel.y, hSpd * 0.28), 11.5);
+      this.vel.z -= 8.5 * dt;
+      this.vel.y = Math.min(Math.max(this.vel.y, hSpd * 0.31), 13.5);
     }
 
     this._clipVelocity(n, 1.0);
@@ -604,13 +604,13 @@ export class SurfPhysics {
 
     const basePop = this.profile.jumpImpulse;
     if (this.state === 'SURFING') {
-      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.65, basePop * 0.72), 13.0);
-      this.vel.x += this.surfaceNormal.x * 3.2;
-      this.vel.z += this.surfaceNormal.z * 1.5;
+      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.72, basePop * 0.8), 14.8);
+      this.vel.x += this.surfaceNormal.x * 3.5;
+      this.vel.z += this.surfaceNormal.z * 1.6;
     } else if (onKicker) {
-      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.55, basePop * 0.95), 14.5);
+      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.62, basePop * 1.02), 16.0);
     } else {
-      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.65, basePop), 12.5);
+      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.72, basePop), 14.0);
     }
 
     this.state = 'AIRBORNE';
