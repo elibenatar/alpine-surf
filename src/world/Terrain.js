@@ -65,11 +65,11 @@ export class AlpineTerrain {
     const dx = x - centerX;
     const absDx = Math.abs(dx);
 
-    // Gentle snow undulations & freeride rollers
+    // Gentle snow undulations & freeride rollers (smooth enough to carve without accidental orbit launches)
     const rollers =
-      Math.sin(z * 0.022 + dx * 0.015) * 1.45 +
-      Math.cos(dx * 0.055 + z * 0.014) * 1.1 +
-      Math.sin(dx * 0.11 - z * 0.031) * 0.42;
+      Math.sin(z * 0.018 + dx * 0.014) * 1.05 +
+      Math.cos(dx * 0.05 + z * 0.012) * 0.8 +
+      Math.sin(dx * 0.1 - z * 0.025) * 0.28;
 
     // Soft U-shaped half-pipe valley bowl in the playable canyon
     const bowlNorm = dx / WORLD.CANYON_HALF_WIDTH;

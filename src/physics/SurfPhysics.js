@@ -86,7 +86,7 @@ export class SurfPhysics {
     // Spawn cleanly ON TOP of the elevated CS-Surf start drop-in deck!
     const spawn = this.course.getSpawnPoint();
     this.pos.copy(spawn);
-    this.vel.set(0, -1.8, -19.5); // Crisp glide off the start platform straight onto Ramp 1
+    this.vel.set(0, -1.6, -17.5); // Controlled glide off the start platform straight onto Ramp 1
     this.surfaceNormal.set(0, 1, 0);
 
     this.yaw = 0;
@@ -239,10 +239,19 @@ export class SurfPhysics {
     }
 
     if (!onSurfRamp && !onStandableGround) {
-      if (this.pos.y <= groundY + 0.96 && this.vel.y <= 8.0) {
+      // Grounded snow contour-hugging: if we were already carving on snow (not jumping / not off a kicker),
+      // stay planted across gentle snow rollers instead of accidentally launching sky-high!
+      const wasCarvingSnow = this.prevState === 'GROUND' && !this.onStartDeck && this.vel.y < 3.2;
+      const stickThreshold = wasCarvingSnow ? SURF_PHYSICS.GROUND_STICK_DIST : 0.96;
+      if (this.pos.y <= groundY + stickThreshold && this.vel.y <= 6.5) {
         onStandableGround = true;
         this.pos.y = groundY + 0.88;
         this.surfaceNormal.copy(groundNormal);
+        // Project velocity smoothly downward onto the snow contour
+        const vn = this.vel.dot(groundNormal);
+        if (wasCarvingSnow && vn > 0) {
+          this.vel.addScaledVector(groundNormal, -vn * 0.85);
+        }
       }
     }
 
@@ -265,11 +274,11 @@ export class SurfPhysics {
       this.surfTime = 0;
       this.surfFaceSide = 0;
     } else {
-      // Smooth flick boost when riding cleanly off the exit/crest of a surf ramp
+      // Gentle clean exit pop when riding off the end of a surf ramp (capped so you stay near the ramp line!)
       if (this.state === 'SURFING' && this.surfTime > 0.14) {
         const horiz = Math.hypot(this.vel.x, this.vel.z);
-        if (this.vel.y > -2.5 && horiz > 22) {
-          this.vel.y += SURF_PHYSICS.SURF_LIP_LAUNCH_BOOST;
+        if (this.vel.y > -2.5 && horiz > 20) {
+          this.vel.y = Math.min(this.vel.y + SURF_PHYSICS.SURF_LIP_LAUNCH_BOOST, 9.5);
           this._emit('surf_launch', { speed: horiz });
         }
       }
@@ -327,10 +336,23 @@ export class SurfPhysics {
         this._stepAirTricks(dt, input, strafeInput, actualYawRate);
       }
 
-      // Clamp to Source max velocity
+      // Progressive high-speed aerodynamic drag (preserves snappy air-strafe turning while keeping speed readable!)
       const spd = this.vel.length();
-      if (spd > SURF_PHYSICS.MAX_VELOCITY) {
-        this.vel.multiplyScalar(SURF_PHYSICS.MAX_VELOCITY / spd);
+      if (spd > SURF_PHYSICS.AIR_DRAG_THRESHOLD) {
+        const excess = spd - SURF_PHYSICS.AIR_DRAG_THRESHOLD;
+        const dragFactor = onSurfRamp
+          ? SURF_PHYSICS.SURF_RAMP_DRAG * dt
+          : SURF_PHYSICS.AIR_HIGH_SPEED_DRAG * excess * dt;
+        this.vel.multiplyScalar(Math.max(0.5, 1 - dragFactor));
+      }
+
+      // Clamp to max velocity & prevent excessive upward ballooning
+      const postSpd = this.vel.length();
+      if (postSpd > SURF_PHYSICS.MAX_VELOCITY) {
+        this.vel.multiplyScalar(SURF_PHYSICS.MAX_VELOCITY / postSpd);
+      }
+      if (this.vel.y > 16.0) {
+        this.vel.y = 16.0;
       }
     }
 
@@ -361,10 +383,10 @@ export class SurfPhysics {
     // 7. Check Aerial Boost Rings & Tree/Rock Obstacles
     const hitRing = this.course.checkRings(this.pos);
     if (hitRing) {
-      const boost = 9.0;
+      const boost = 5.5;
       const dir = this.vel.clone().normalize();
       this.vel.addScaledVector(dir, boost);
-      this.vel.y = Math.max(this.vel.y + 3.0, 6.2);
+      this.vel.y = Math.min(Math.max(this.vel.y + 1.4, 3.2), 10.5);
       this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.5);
       this.comboDecayTimer = 5.0;
       const pts = Math.round(400 * this.comboMultiplier);
@@ -537,7 +559,8 @@ export class SurfPhysics {
 
     // Start deck smooth drop-in acceleration
     if (this.onStartDeck) {
-      this.vel.z -= 12.0 * dt;
+      this.vel.z -= 7.0 * dt;
+      if (this.vel.z < -23) this.vel.z = -23;
     } else if (input.forward) {
       const boost = SURF_PHYSICS.TUCK_BOOST * this.profile.tuckBonus;
       this.vel.x += fwdX * boost * dt;
@@ -548,13 +571,13 @@ export class SurfPhysics {
       this.vel.z *= brake;
     }
 
-    if (this.vel.z > -15) {
-      this.vel.z -= 18 * dt;
+    if (this.vel.z > -13) {
+      this.vel.z -= 14 * dt;
     }
 
     if (onKicker) {
-      this.vel.z -= 12 * dt;
-      this.vel.y = Math.max(this.vel.y, hSpd * 0.34);
+      this.vel.z -= 7 * dt;
+      this.vel.y = Math.min(Math.max(this.vel.y, hSpd * 0.28), 11.5);
     }
 
     this._clipVelocity(n, 1.0);
@@ -565,7 +588,7 @@ export class SurfPhysics {
       this.vel.multiplyScalar(Math.max(0, 1 - drag));
     }
     if (spd > SURF_PHYSICS.MAX_SNOW_SPEED && !onKicker) {
-      this.vel.multiplyScalar(1 - 0.5 * dt);
+      this.vel.multiplyScalar(1 - 1.15 * dt);
     }
 
     this.strafeSync = Math.max(0, this.strafeSync - dt * 4.0);
@@ -581,13 +604,13 @@ export class SurfPhysics {
 
     const basePop = this.profile.jumpImpulse;
     if (this.state === 'SURFING') {
-      this.vel.y = Math.max(this.vel.y + basePop * 0.82, basePop * 0.88);
-      this.vel.x += this.surfaceNormal.x * 4.0;
-      this.vel.z += this.surfaceNormal.z * 2.0;
+      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.65, basePop * 0.72), 13.0);
+      this.vel.x += this.surfaceNormal.x * 3.2;
+      this.vel.z += this.surfaceNormal.z * 1.5;
     } else if (onKicker) {
-      this.vel.y = Math.max(this.vel.y + basePop * 0.8, basePop * 1.15);
+      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.55, basePop * 0.95), 14.5);
     } else {
-      this.vel.y = Math.max(this.vel.y + basePop * 0.75, basePop);
+      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.65, basePop), 12.5);
     }
 
     this.state = 'AIRBORNE';

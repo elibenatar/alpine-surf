@@ -164,11 +164,11 @@ export class HUD {
     const ups = Math.round(physics.speed * WORLD.UPS_SCALE);
     this.el.speedKmh.textContent = kmh;
     this.el.speedUps.textContent = ups;
-    const speedPct = Math.min(100, (physics.speed / 92) * 100);
+    const speedPct = Math.min(100, (physics.speed / 66) * 100);
     this.el.speedBar.style.width = `${speedPct}%`;
 
     // High-speed vignette glow
-    const vig = Math.max(0, Math.min(1, (physics.speed - 36) / 48));
+    const vig = Math.max(0, Math.min(1, (physics.speed - 32) / 34));
     this.el.speedVignette.style.opacity = vig.toFixed(2);
 
     // Surf Lock Badge with intuitive CS-Surf key hint!

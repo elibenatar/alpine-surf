@@ -192,8 +192,8 @@ export class SurfCourse {
     const halfWidth = 6.2;
 
     const groundAt0 = this.terrain.getHeight(x, 0);
-    const yStart = groundAt0 + 13.8; // Elevated start zone
-    const slope = -0.15;             // Gentle -8.5° drop-in pitch
+    const yStart = groundAt0 + 10.6; // Cleanly elevated above Ramp 1's entry face
+    const slope = -0.12;             // Smooth -6.8° drop-in pitch
 
     const evalDeckY = (z) => yStart + (zStart - z) * slope;
 
@@ -369,147 +369,146 @@ export class SurfCourse {
 
     if (patternType === 0) {
       // CLASSIC CS-SURF A-FRAME WEDGE CHAIN
-      // First ramp is specifically positioned cleanly BELOW & slightly RIGHT of the start platform
-      // so dropping off the start deck lands you effortlessly on the sweet spot of the left face (HOLD D)!
-      const len1 = idx === 0 ? 84 : 74;
-      const x1 = idx === 0 ? centerX0 + 5.6 : centerX0 + (rand(1) - 0.5) * 14;
+      // First ramp sits cleanly below & slightly right of the launch deck so you drop smoothly onto its left face (HOLD D)!
+      const len1 = idx === 0 ? 78 : 70;
+      const x1 = idx === 0 ? centerX0 + 4.8 : centerX0 + (rand(1) - 0.5) * 14;
       this._addRamp({
         type: 'wedge',
         x: x1,
         z: z0,
         length: len1,
-        halfWidth: 11.4,
-        peakHeight: 13.6, // ~50.0° authentic Source surf angle (normal.y = 0.64)
-        elevOffset: -0.6,
+        halfWidth: 10.2,
+        peakHeight: 12.1, // ~49.9° authentic Source surf angle (normal.y = 0.64)
+        elevOffset: -0.5,
         rotY: -this.terrain.getValleySlopeX(z0 - len1 * 0.5) * 0.72,
-        lipLift: 1.6,
+        lipLift: 0.55,
       });
 
-      // Aerial boost ring along the air-strafe arc from Ramp 1 -> Ramp 2
+      // Aerial boost ring right along the grounded air-strafe arc from Ramp 1 -> Ramp 2
       const sideDir = idx === 0 ? -1 : rand(2) > 0.5 ? 1 : -1;
-      const zMid = z0 - len1 - 24;
-      const ringX = this.terrain.getValleyCenterX(zMid) + sideDir * 7;
-      this._addRing(ringX, this.terrain.getHeight(ringX, zMid) + 12.5, zMid);
+      const zMid = z0 - len1 - 16;
+      const ringX = this.terrain.getValleyCenterX(zMid) + sideDir * 6.5;
+      this._addRing(ringX, this.terrain.getHeight(ringX, zMid) + 7.8, zMid);
 
-      // Ramp 2 positioned on the opposite side for a clean alternating CS air-strafe catch!
-      const z2 = z0 - len1 - 44;
-      const len2 = 76;
-      const x2 = this.terrain.getValleyCenterX(z2 - len2 * 0.4) + sideDir * 13;
+      // Ramp 2 positioned for a crisp, grounded alternating CS air-strafe catch!
+      const z2 = z0 - len1 - 30;
+      const len2 = 72;
+      const x2 = this.terrain.getValleyCenterX(z2 - len2 * 0.4) + sideDir * 12;
       this._addRamp({
         type: 'wedge',
         x: x2,
         z: z2,
         length: len2,
-        halfWidth: 11.2,
-        peakHeight: 13.4,
+        halfWidth: 10.2,
+        peakHeight: 12.1,
         elevOffset: -0.5,
         rotY: -this.terrain.getValleySlopeX(z2 - len2 * 0.5) * 0.72,
-        lipLift: 1.8,
+        lipLift: 0.65,
       });
 
       this._scatterForest(z0 - 15, z2 - len2 - 12);
-      advance = len1 + 44 + len2 + 36;
+      advance = len1 + 30 + len2 + 30;
     } else if (patternType === 1) {
       // TWIN HALF-PIPE SURF CORRIDOR (Left wall + Right wall facing inward + center freeride kicker)
-      const len = 84;
+      const len = 80;
       const valleyMid = this.terrain.getValleyCenterX(z0 - len * 0.5);
       const rot = -this.terrain.getValleySlopeX(z0 - len * 0.5) * 0.72;
 
       // Left canyon surf wall (right-facing slope -> hold A!)
       this._addRamp({
         type: 'right_ramp',
-        x: valleyMid - 22,
+        x: valleyMid - 21,
         z: z0,
         length: len,
-        halfWidth: 11.6,
-        peakHeight: 13.9,
+        halfWidth: 10.6,
+        peakHeight: 12.6,
         elevOffset: -0.5,
         rotY: rot,
-        lipLift: 1.8,
+        lipLift: 0.65,
       });
 
       // Right canyon surf wall (left-facing slope -> hold D!)
       this._addRamp({
         type: 'left_ramp',
-        x: valleyMid + 22,
+        x: valleyMid + 21,
         z: z0 - 8,
         length: len,
-        halfWidth: 11.6,
-        peakHeight: 13.9,
+        halfWidth: 10.6,
+        peakHeight: 12.6,
         elevOffset: -0.5,
         rotY: rot,
-        lipLift: 1.8,
+        lipLift: 0.65,
       });
 
-      // Center big-air freeride snow kicker
-      const zKick = z0 - 28;
+      // Center freeride snow kicker
+      const zKick = z0 - 26;
       const xKick = this.terrain.getValleyCenterX(zKick);
       this._addRamp({
         type: 'kicker',
         x: xKick,
         z: zKick,
-        length: 22,
-        halfWidth: 6.2,
-        peakHeight: 6.5,
+        length: 19,
+        halfWidth: 6.0,
+        peakHeight: 4.5,
         elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
       });
 
-      const zRing = zKick - 38;
+      const zRing = zKick - 30;
       const xRing = this.terrain.getValleyCenterX(zRing);
-      this._addRing(xRing, this.terrain.getHeight(xRing, zRing) + 13.0, zRing);
+      this._addRing(xRing, this.terrain.getHeight(xRing, zRing) + 8.2, zRing);
 
       this._scatterForest(z0 + 5, z0 - len - 22);
-      advance = len + 48;
+      advance = len + 38;
     } else if (patternType === 2) {
       // SLALOM SURF WEAVE (3 alternating single-sided 50° CS surf ramps: Left -> Right -> Left)
       let curZ = z0;
       let side = rand(4) > 0.5 ? 1 : -1;
 
       for (let step = 0; step < 3; step++) {
-        const len = 62;
+        const len = 58;
         const cX = this.terrain.getValleyCenterX(curZ - len * 0.5);
         const rot = -this.terrain.getValleySlopeX(curZ - len * 0.5) * 0.7;
-        const xPos = cX + side * 13;
+        const xPos = cX + side * 12;
 
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
           x: xPos,
           z: curZ,
           length: len,
-          halfWidth: 11.2,
-          peakHeight: 13.4,
+          halfWidth: 10.4,
+          peakHeight: 12.4,
           elevOffset: -0.4,
           rotY: rot + side * 0.06,
-          lipLift: 1.8,
+          lipLift: 0.6,
         });
 
         if (step < 2) {
-          const zMid = curZ - len - 18;
+          const zMid = curZ - len - 13;
           const xMid = this.terrain.getValleyCenterX(zMid);
-          this._addRing(xMid, this.terrain.getHeight(xMid, zMid) + 11.5, zMid);
+          this._addRing(xMid, this.terrain.getHeight(xMid, zMid) + 7.4, zMid);
         }
 
-        curZ -= len + 34;
+        curZ -= len + 26;
         side *= -1;
       }
 
       this._scatterForest(z0 + 5, curZ - 10);
-      advance = z0 - curZ + 24;
+      advance = z0 - curZ + 22;
     } else {
-      // FREERIDE POWDER PARK (Twin big-air kickers + long hero central CS Surf Spine)
+      // FREERIDE POWDER PARK (Twin kickers + long hero central CS Surf Spine)
       const zK = z0;
       const cX = this.terrain.getValleyCenterX(zK);
       const rot = -this.terrain.getValleySlopeX(zK - 20) * 0.72;
 
       this._addRamp({
         type: 'kicker',
-        x: cX - 16,
+        x: cX - 15,
         z: zK,
-        length: 20,
-        halfWidth: 6.0,
-        peakHeight: 6.4,
+        length: 18,
+        halfWidth: 5.8,
+        peakHeight: 4.4,
         elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
@@ -517,37 +516,37 @@ export class SurfCourse {
 
       this._addRamp({
         type: 'kicker',
-        x: cX + 16,
+        x: cX + 15,
         z: zK - 10,
-        length: 20,
-        halfWidth: 6.0,
-        peakHeight: 6.4,
+        length: 18,
+        halfWidth: 5.8,
+        peakHeight: 4.4,
         elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
       });
 
-      const zSpine = zK - 52;
-      const lenSpine = 96;
+      const zSpine = zK - 44;
+      const lenSpine = 90;
       const xSpine = this.terrain.getValleyCenterX(zSpine - lenSpine * 0.5);
       this._addRamp({
         type: 'wedge',
         x: xSpine,
         z: zSpine,
         length: lenSpine,
-        halfWidth: 11.6,
-        peakHeight: 14.0,
+        halfWidth: 10.6,
+        peakHeight: 12.6,
         elevOffset: -0.5,
         rotY: -this.terrain.getValleySlopeX(zSpine - lenSpine * 0.5) * 0.72,
-        lipLift: 2.4,
+        lipLift: 0.85,
       });
 
-      const zEndRing = zSpine - lenSpine - 28;
+      const zEndRing = zSpine - lenSpine - 18;
       const xEndRing = this.terrain.getValleyCenterX(zEndRing);
-      this._addRing(xEndRing, this.terrain.getHeight(xEndRing, zEndRing) + 14.5, zEndRing);
+      this._addRing(xEndRing, this.terrain.getHeight(xEndRing, zEndRing) + 8.6, zEndRing);
 
       this._scatterForest(z0 + 5, zEndRing - 15);
-      advance = 52 + lenSpine + 54;
+      advance = 44 + lenSpine + 42;
     }
 
     this.nextSpawnZ -= advance;

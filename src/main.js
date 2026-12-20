@@ -449,8 +449,8 @@ class AlpineSurfGame {
     this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 7);
     this.camera.rotation.z += this.camRoll;
 
-    // Speed-driven dynamic FOV warp (64° -> 88° at blistering surf velocities!)
-    const targetFov = 64 + Math.min(25, Math.max(0, (speed - 18) * 0.36));
+    // Speed-driven dynamic FOV warp (64° -> 84° tuned to grounded alpine surf speeds)
+    const targetFov = 64 + Math.min(20, Math.max(0, (speed - 18) * 0.42));
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
   }
