@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { WORLD, SURF_PHYSICS, RIDER_PROFILES } from '../config.js';
 
+/**
+ * Authentic Source-Engine (CS:GO / CS2) Surf Physics fused with Alpine Freeride Carving & Tricks.
+ *
+ * Implements the exact gamemovement.cpp surf loop on steep glacial ramps (normal.y < 0.70) & mid-air:
+ *   1. StartGravity (half-step symplectic gravity)
+ *   2. AirMove -> AirAccelerate (pure A/D lateral wishdir, 30 u/s cap, uncapped wishspeed accel)
+ *   3. TryPlayerMove -> analytical ramp collision + ClipVelocity (overbounce = 1.0, zero ground friction)
+ *   4. FinishGravity + final ramp plane clip
+ *
+ * W/S are excluded from surf/air wishdir and reserved for:
+ *   - Frontflip / Backflip while airborne
+ *   - Aerodynamic Tuck / Carve Brake while on flat snow
+ */
 export class SurfPhysics {
   constructor(terrain, course) {
     this.terrain = terrain;
@@ -13,32 +26,34 @@ export class SurfPhysics {
     this.vel = new THREE.Vector3();
     this.surfaceNormal = new THREE.Vector3(0, 1, 0);
 
-    // Heading & visual orientation
+    // Heading & visual pose
     this.yaw = 0;               // 0 = facing downhill (-Z), + = left, - = right
-    this.carveLean = 0;         // Visual banking lean (-1..1)
-    this.tuckAmount = 0;        // 0..1 downhill tuck
-    this.crouchBounce = 0;      // Landing compression spring
+    this.carveLean = 0;
+    this.tuckAmount = 0;
+    this.crouchBounce = 0;
 
     // Movement state: 'GROUND' | 'SURFING' | 'AIRBORNE'
     this.state = 'GROUND';
     this.prevState = 'GROUND';
-    this.surfFaceSide = 0;      // +1 right face (hold A), -1 left face (hold D)
+    this.surfFaceSide = 0;      // +1 right-facing slope (hold A), -1 left-facing slope (hold D)
     this.surfTime = 0;
     this.airTime = 0;
     this.coyoteTimer = 0;
     this.jumpBuffer = 0;
     this.lastRampId = null;
+    this.onStartDeck = true;
 
-    // CS-Surf & Air-Strafe telemetry
-    this.strafeSync = 0;        // 0..1 indicator of optimal strafe sync
-    this.speed = 0;             // Total 3D speed (m/s)
+    // CS-Surf telemetry
+    this.strafeSync = 0;        // 0..1 live sync meter
+    this.speed = 0;
     this.horizSpeed = 0;
+    this.speedGainRate = 0;     // u/s gained per second (live telemetry)
 
-    // Trick state
-    this.trickSpinAccum = 0;    // Radians spun while airborne
-    this.trickFlipAngle = 0;    // Current flip pitch angle (radians)
+    // Trick & combo state
+    this.trickSpinAccum = 0;
+    this.trickFlipAngle = 0;
     this.trickFlipsDone = 0;
-    this.trickFlipDir = 0;      // +1 frontflip, -1 backflip
+    this.trickFlipDir = 0;
     this.isGrabbing = false;
     this.activeGrabName = '';
     this.grabDuration = 0;
@@ -56,7 +71,6 @@ export class SurfPhysics {
     this.crashed = false;
     this.crashReason = '';
 
-    // Event callback: (eventType, payload)
     this.onEvent = null;
 
     this.reset('snowboard');
@@ -69,11 +83,10 @@ export class SurfPhysics {
   reset(riderId) {
     if (riderId) this.setProfile(riderId);
 
-    const startX = this.terrain.getValleyCenterX(0);
-    const startY = this.terrain.getHeight(startX, 0) + 0.9;
-
-    this.pos.set(startX, startY, 0);
-    this.vel.set(0, -2.5, -22.0); // Crisp initial drop-in speed!
+    // Spawn cleanly ON TOP of the elevated CS-Surf start drop-in deck!
+    const spawn = this.course.getSpawnPoint();
+    this.pos.copy(spawn);
+    this.vel.set(0, -1.8, -19.5); // Crisp glide off the start platform straight onto Ramp 1
     this.surfaceNormal.set(0, 1, 0);
 
     this.yaw = 0;
@@ -89,7 +102,9 @@ export class SurfPhysics {
     this.coyoteTimer = 0;
     this.jumpBuffer = 0;
     this.lastRampId = null;
+    this.onStartDeck = true;
     this.strafeSync = 0;
+    this.speedGainRate = 0;
 
     this._resetAirTricks();
     this.surfChainCount = 0;
@@ -121,12 +136,10 @@ export class SurfPhysics {
   }
 
   /**
-   * Fixed-timestep physics update (dt ~ 1/120s or 1/60s)
-   * input: { left, right, forward, back, jump, jumpPressed, grab, mouseDeltaX, turnLeft, turnRight, pointerLocked }
+   * Fixed-timestep physics update (120 Hz)
    */
   step(dt, input) {
     if (this.crashed) {
-      // Gently tumble/slide to a halt after crash
       this.vel.y -= WORLD.GRAVITY * dt;
       this.pos.addScaledVector(this.vel, dt);
       const gy = this.terrain.getHeight(this.pos.x, this.pos.z) + 0.65;
@@ -141,15 +154,15 @@ export class SurfPhysics {
     }
 
     this.prevState = this.state;
+    const prevSpeed = this.vel.length();
 
-    // Jump buffer & coyote timers
     if (input.jumpPressed) {
       this.jumpBuffer = SURF_PHYSICS.JUMP_BUFFER_TIME;
     } else if (this.jumpBuffer > 0) {
       this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     }
 
-    // 1. Update View / Heading Yaw (CS-Surf Mouse Look + Keyboard Assist)
+    // 1. Update View Yaw: 1:1 Mouse Look + Classic CS-Surf Turnbinds (Q/+left, E/+right, Arrows)
     const prevYaw = this.yaw;
     let yawDelta = 0;
 
@@ -157,64 +170,67 @@ export class SurfPhysics {
       yawDelta -= input.mouseDeltaX * SURF_PHYSICS.MOUSE_SENSITIVITY;
     }
 
-    // Dedicated camera turn keys (ArrowLeft / ArrowRight)
-    const kbTurn = (input.turnLeft ? 1 : 0) - (input.turnRight ? 1 : 0);
-    if (kbTurn !== 0) {
-      yawDelta += kbTurn * SURF_PHYSICS.AIR_TURN_RATE_KB * dt;
+    // Turnbinds (+left via Q/ArrowLeft, +right via E/ArrowRight) at constant smooth cl_yawspeed
+    const turnBind = (input.turnLeft ? 1 : 0) - (input.turnRight ? 1 : 0);
+    if (turnBind !== 0) {
+      yawDelta += turnBind * SURF_PHYSICS.TURN_BIND_YAWSPEED * dt;
     }
 
-    // Keyboard-friendly seamless steering when Pointer Lock is NOT active:
-    // A/D gently turns yaw so players can curve smoothly & air-strafe without a mouse!
-    const strafeInput = (input.right ? 1 : 0) - (input.left ? 1 : 0); // -1 = A (left), +1 = D (right)
-    if (!input.pointerLocked && strafeInput !== 0) {
-      const autoTurnRate =
-        this.state === 'AIRBORNE'
-          ? 1.55
-          : this.state === 'SURFING'
-          ? 0.42
-          : 1.15;
-      yawDelta -= strafeInput * autoTurnRate * dt;
+    // Lateral strafe input: A = -1 (left), D = +1 (right)
+    const strafeInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+    // Subtle steering assist ONLY on flat snow when player isn't using mouse/turnbinds
+    const manualTurning = input.pointerLocked || input.mouseDrag || turnBind !== 0;
+    if (!manualTurning && strafeInput !== 0 && this.state === 'GROUND') {
+      yawDelta -= strafeInput * 1.15 * dt;
     }
 
     this.yaw += yawDelta;
-    // Clamp yaw relative to downhill (-Z) when grounded/surfing so player can't spin backwards unintentionally,
-    // while allowing FULL 360/720/1080 spinning in mid-air!
+
+    // On flat snow or surf ramps, keep yaw cleanly wrapped toward downhill hemisphere;
+    // in mid-air allow full unrestricted 360/720/1080 trick spins!
     if (this.state !== 'AIRBORNE') {
-      // Wrap yaw smoothly back to [-PI, PI]
       this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
-      this.yaw = Math.max(-1.28, Math.min(1.28, this.yaw));
+      this.yaw = Math.max(-1.42, Math.min(1.42, this.yaw));
     }
 
     const actualYawRate = (this.yaw - prevYaw) / dt;
 
-    // Compute horizontal forward & right basis vectors from yaw (yaw=0 -> forward = (0,0,-1), right = (1,0,0))
+    // Horizontal forward & right basis vectors from view yaw
     const fwdX = -Math.sin(this.yaw);
     const fwdZ = -Math.cos(this.yaw);
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
 
-    // 2. Query surface contact (CS-Surf Ramps take priority over underlying snow)
-    const rampHit = this.course.queryRampContact(this.pos, 0.92);
+    // 2. Detect Surface Contact (Start Deck, Steep CS-Surf Ramps, Kickers, Snow Terrain)
+    const deckHit = this.course.queryStartPlatform(this.pos, 0.94);
+    const rampHit = deckHit ? null : this.course.queryRampContact(this.pos, 0.94);
     const groundY = this.terrain.getHeight(this.pos.x, this.pos.z);
     const groundNormal = this.terrain.getNormal(this.pos.x, this.pos.z);
 
     let onSurfRamp = false;
     let onKicker = false;
-    let onGround = false;
+    let onStandableGround = false;
+    this.onStartDeck = false;
 
-    if (rampHit) {
-      // Check if player is moving away strongly from ramp (just jumped off)
+    if (deckHit && this.vel.y <= 6.0) {
+      onStandableGround = true;
+      this.onStartDeck = true;
+      this.pos.y = deckHit.surfY + 0.88;
+      this.surfaceNormal.copy(deckHit.normal);
+    } else if (rampHit) {
       const vn = this.vel.dot(rampHit.normal);
       if (vn < 6.5) {
-        if (rampHit.isKicker) {
-          onKicker = true;
+        if (rampHit.isKicker || rampHit.normal.y >= SURF_PHYSICS.STANDABLE_NORMAL_Y) {
+          onKicker = rampHit.isKicker;
+          onStandableGround = true;
           this.surfaceNormal.copy(rampHit.normal);
-          this.pos.y = Math.max(this.pos.y, rampHit.surfY + 0.85);
+          this.pos.y = Math.max(this.pos.y, rampHit.surfY + 0.86);
         } else {
+          // Authentic Source Rule: normal.y < 0.70 -> UNSTANDABLE SURF RAMP!
           onSurfRamp = true;
           this.surfaceNormal.copy(rampHit.normal);
           this.surfFaceSide = rampHit.faceSide;
-          // Push gently out along surface normal so rider stays flush on ice face
           if (rampHit.penetration > 0) {
             this.pos.addScaledVector(rampHit.normal, rampHit.penetration);
           }
@@ -222,15 +238,15 @@ export class SurfPhysics {
       }
     }
 
-    if (!onSurfRamp && !onKicker) {
+    if (!onSurfRamp && !onStandableGround) {
       if (this.pos.y <= groundY + 0.96 && this.vel.y <= 8.0) {
-        onGround = true;
+        onStandableGround = true;
         this.pos.y = groundY + 0.88;
         this.surfaceNormal.copy(groundNormal);
       }
     }
 
-    // 3. State Transitions & Landing Handling
+    // 3. State Transitions & Landing Evaluation
     if (onSurfRamp) {
       if (this.state === 'AIRBORNE') {
         this._handleLanding(true, rampHit);
@@ -239,7 +255,7 @@ export class SurfPhysics {
       this.coyoteTimer = SURF_PHYSICS.JUMP_COYOTE_TIME;
       this.airTime = 0;
       this.surfTime += dt;
-    } else if (onGround || onKicker) {
+    } else if (onStandableGround) {
       if (this.state === 'AIRBORNE') {
         this._handleLanding(false, rampHit);
       }
@@ -249,10 +265,10 @@ export class SurfPhysics {
       this.surfTime = 0;
       this.surfFaceSide = 0;
     } else {
-      // Just left a surf ramp lip? Give classic CS-Surf clean upward flick boost!
+      // Smooth flick boost when riding cleanly off the exit/crest of a surf ramp
       if (this.state === 'SURFING' && this.surfTime > 0.14) {
         const horiz = Math.hypot(this.vel.x, this.vel.z);
-        if (this.vel.y > -2.0 && horiz > 24) {
+        if (this.vel.y > -2.5 && horiz > 22) {
           this.vel.y += SURF_PHYSICS.SURF_LIP_LAUNCH_BOOST;
           this._emit('surf_launch', { speed: horiz });
         }
@@ -263,24 +279,67 @@ export class SurfPhysics {
       this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
     }
 
-    // 4. Execute State-Specific Physics
-    if (this.state === 'SURFING') {
-      this._stepSurfing(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, rampHit);
-    } else if (this.state === 'GROUND') {
+    // 4. Execute Exact Movement Physics
+    if (this.state === 'GROUND') {
       this._stepGround(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, onKicker);
+      this.pos.addScaledVector(this.vel, dt);
     } else {
-      this._stepAirborne(dt, input, strafeInput, actualYawRate, fwdX, fwdZ, rightX, rightZ);
+      // BOTH 'SURFING' AND 'AIRBORNE' USE THE EXACT SOURCE ENGINE AIRMOVE LOOP!
+      // 4a. StartGravity (half step)
+      this.vel.y -= 0.5 * WORLD.GRAVITY * dt;
+
+      // 4b. Source AirMove -> AirAccelerate (pure A/D lateral strafe; W/S never ruin surf!)
+      this._sourceAirAccelerate(dt, strafeInput, actualYawRate, rightX, rightZ, onSurfRamp);
+
+      // 4c. On surf ramp: clip velocity along ramp plane before integrating so motion is 100% tangent
+      if (onSurfRamp) {
+        this._clipVelocity(this.surfaceNormal, SURF_PHYSICS.SURF_OVERBOUNCE);
+      }
+
+      // 4d. TryPlayerMove: integrate position and resolve ramp contact cleanly
+      this.pos.addScaledVector(this.vel, dt);
+
+      const postRamp = this.course.queryRampContact(this.pos, 0.94);
+      if (postRamp && !postRamp.isKicker && postRamp.normal.y < SURF_PHYSICS.STANDABLE_NORMAL_Y) {
+        if (postRamp.penetration > 0) {
+          this.pos.addScaledVector(postRamp.normal, postRamp.penetration);
+        }
+        this._clipVelocity(postRamp.normal, SURF_PHYSICS.SURF_OVERBOUNCE);
+        this.surfaceNormal.copy(postRamp.normal);
+        this.surfFaceSide = postRamp.faceSide;
+      }
+
+      // 4e. FinishGravity (second half step) + re-clip if surfing
+      this.vel.y -= 0.5 * WORLD.GRAVITY * dt;
+      if (onSurfRamp || (postRamp && !postRamp.isKicker)) {
+        const clipN = postRamp && !postRamp.isKicker ? postRamp.normal : this.surfaceNormal;
+        this._clipVelocity(clipN, SURF_PHYSICS.SURF_OVERBOUNCE);
+
+        // Keep combo hot & lean rider parallel to the ice face
+        if (this.strafeSync > 0.35) {
+          this.comboDecayTimer = Math.max(this.comboDecayTimer, 3.5);
+        }
+        const targetLean = -this.surfFaceSide * 0.85;
+        this.carveLean += (targetLean - this.carveLean) * Math.min(1, dt * 11);
+        this.tuckAmount += (0.25 - this.tuckAmount) * Math.min(1, dt * 8);
+      } else {
+        // Pure airborne tricks (W/S flips, Shift/RMB grabs, spins)
+        this._stepAirTricks(dt, input, strafeInput, actualYawRate);
+      }
+
+      // Clamp to Source max velocity
+      const spd = this.vel.length();
+      if (spd > SURF_PHYSICS.MAX_VELOCITY) {
+        this.vel.multiplyScalar(SURF_PHYSICS.MAX_VELOCITY / spd);
+      }
     }
 
-    // 5. Handle Jump / Ollie (works on snow, kicker lip, or surfing ramp with coyote time!)
+    // 5. Handle Jump / Ollie (available on snow, start deck, kicker, or surf ramp!)
     if (this.jumpBuffer > 0 && this.coyoteTimer > 0) {
       this._executeJump(onKicker);
     }
 
-    // 6. Integrate Position
-    this.pos.addScaledVector(this.vel, dt);
-
-    // Keep rider safely inside the alpine canyon walls with smooth banking deflection
+    // 6. Canyon Wall Banking & Snow Floor Clamp
     const valleyX = this.terrain.getValleyCenterX(this.pos.z);
     const maxOffset = WORLD.CANYON_HALF_WIDTH + 18;
     const dxValley = this.pos.x - valleyX;
@@ -289,10 +348,10 @@ export class SurfPhysics {
       this.vel.x = -Math.sign(dxValley) * Math.max(6, Math.abs(this.vel.x) * 0.55);
     }
 
-    // Post-integration ground clamp so fast descents never dip below snow
+    // Clamp above snow floor (unless on start deck)
     const postGroundY = this.terrain.getHeight(this.pos.x, this.pos.z);
-    if (this.pos.y < postGroundY + 0.85) {
-      this.pos.y = postGroundY + 0.85;
+    if (!this.onStartDeck && this.pos.y < postGroundY + 0.86) {
+      this.pos.y = postGroundY + 0.86;
       if (this.vel.y < 0) {
         const n = this.terrain.getNormal(this.pos.x, this.pos.z);
         this._clipVelocity(n, 1.0);
@@ -302,10 +361,10 @@ export class SurfPhysics {
     // 7. Check Aerial Boost Rings & Tree/Rock Obstacles
     const hitRing = this.course.checkRings(this.pos);
     if (hitRing) {
-      const boost = 9.5;
+      const boost = 9.0;
       const dir = this.vel.clone().normalize();
       this.vel.addScaledVector(dir, boost);
-      this.vel.y = Math.max(this.vel.y + 3.2, 6.5);
+      this.vel.y = Math.max(this.vel.y + 3.0, 6.2);
       this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.5);
       this.comboDecayTimer = 5.0;
       const pts = Math.round(400 * this.comboMultiplier);
@@ -319,9 +378,12 @@ export class SurfPhysics {
       return;
     }
 
-    // 8. Telemetry, Distance, Passive Flow Scoring & Combo Decay
+    // 8. Telemetry, Distance, Scoring & Combo Decay
     this.speed = this.vel.length();
     this.horizSpeed = Math.hypot(this.vel.x, this.vel.z);
+    const instGain = ((this.speed - prevSpeed) / dt) * WORLD.UPS_SCALE;
+    this.speedGainRate += (instGain - this.speedGainRate) * Math.min(1, dt * 8);
+
     const kmh = this.speed * 3.6;
     if (kmh > this.topSpeedKmh) this.topSpeedKmh = kmh;
 
@@ -330,7 +392,7 @@ export class SurfPhysics {
     this.distance = newDist;
 
     if (deltaDist > 0) {
-      const surfBonus = this.state === 'SURFING' ? 2.4 : 1.0;
+      const surfBonus = this.state === 'SURFING' ? 2.6 : 1.0;
       this.score += deltaDist * 1.6 * this.comboMultiplier * surfBonus;
     }
 
@@ -341,247 +403,80 @@ export class SurfPhysics {
       }
     }
 
-    // Decay crouch spring
     this.crouchBounce = Math.max(0, this.crouchBounce - dt * 3.8);
   }
 
   /**
-   * Authentic CS-Surf Ramp Physics:
-   * - Clips velocity onto the angled ice plane (zero bounce, converts fall energy to forward speed!)
-   * - Strafing INTO the ramp face (A on right face, D on left face) sticks cleanly & accelerates!
-   * - Low ice friction lets you build blazing Source-style velocity.
+   * Exact Source SDK CGameMovement::AirAccelerate (gamemovement.cpp)
+   * Uses ONLY pure lateral A/D strafe for wishdir — never polluted by W/S!
    */
-  _stepSurfing(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, rampHit) {
-    const n = this.surfaceNormal;
+  _sourceAirAccelerate(dt, strafeInput, actualYawRate, rightX, rightZ, isSurfing) {
+    let synced = false;
 
-    // 1. Apply reduced gravity and clip onto surf ramp plane
-    this.vel.y -= WORLD.GRAVITY * SURF_PHYSICS.SURF_GRAVITY_SCALE * dt;
-    this._clipVelocity(n, 1.0);
-
-    // 2. Check if player is strafing INTO the ramp (classic CS Surf!)
-    // faceSide = +1 (ramp slopes down-right, normal.x > 0) -> ideal strafe is LEFT (A: strafeInput = -1)
-    // faceSide = -1 (ramp slopes down-left, normal.x < 0)  -> ideal strafe is RIGHT (D: strafeInput = +1)
-    const idealStrafe = -this.surfFaceSide;
-    const isHuggingRamp = strafeInput === idealStrafe;
-
-    // Compute world wish-direction from strafe & optional subtle forward aim
-    let wishX = rightX * strafeInput;
-    let wishZ = rightZ * strafeInput;
-    if (input.forward) {
-      wishX += fwdX * 0.45;
-      wishZ += fwdZ * 0.45;
-    }
-
-    const wishLen = Math.hypot(wishX, wishZ);
-    if (wishLen > 0.001) {
-      wishX /= wishLen;
-      wishZ /= wishLen;
-    }
-
-    // Project wish vector onto the ramp plane!
-    // Pushing horizontally INTO an angled ramp projects UPWARD along the ramp face, holding height effortlessly!
-    const wishVec = new THREE.Vector3(wishX, 0, wishZ);
-    const dotN = wishVec.dot(n);
-    wishVec.addScaledVector(n, -dotN);
-
-    const adhesion = this.profile.surfAdhesion;
-
-    if (isHuggingRamp) {
-      // Smooth Source-style ramp lock!
-      this.strafeSync = Math.min(1, this.strafeSync + dt * 5.0);
-
-      // Counteract downward slide along ramp face + convert strafe edge into smooth forward flow
-      const accel = SURF_PHYSICS.SURF_STRAFE_ACCEL * adhesion;
-      this.vel.addScaledVector(wishVec, accel * dt);
-
-      // Forward downhill glide along the ramp's tangent direction (aiming smoothly along the ramp builds huge speed!)
-      const rampFwd = new THREE.Vector3(-Math.sin(rampHit.ramp.rotY), 0, -Math.cos(rampHit.ramp.rotY));
-      rampFwd.addScaledVector(n, -rampFwd.dot(n)).normalize();
-      this.vel.addScaledVector(rampFwd, SURF_PHYSICS.SURF_DOWNHILL_BOOST * adhesion * dt);
-
-      // Gentle upward-edge steering based on where player aims relative to ramp
-      const aimOffset = Math.sin(this.yaw - rampHit.ramp.rotY);
-      this.vel.y += aimOffset * this.surfFaceSide * 14.5 * dt;
-
-      // Award continuous surf flow points & keep combo hot
-      this.comboDecayTimer = 3.5;
-    } else {
-      // Not hugging into ramp (drifting down or carving off)
-      this.strafeSync = Math.max(0, this.strafeSync - dt * 3.5);
-      if (wishLen > 0.001) {
-        this.vel.addScaledVector(wishVec, 24.0 * dt);
-      }
-    }
-
-    // 3. Re-clip velocity onto surf plane so motion stays razor-smooth along the ice face
-    this._clipVelocity(n, 1.0);
-
-    // 4. Minimal glacial ice friction + speed cap
-    const spd = this.vel.length();
-    if (spd > SURF_PHYSICS.MAX_SURF_SPEED) {
-      this.vel.multiplyScalar(SURF_PHYSICS.MAX_SURF_SPEED / spd);
-    } else {
-      this.vel.multiplyScalar(1 - SURF_PHYSICS.SURF_FRICTION * dt);
-    }
-
-    // Ensure minimum forward flow downhill
-    if (this.vel.z > -10) {
-      this.vel.z -= 16 * dt;
-    }
-
-    // Visual carving lean aligns with surf wall
-    const targetLean = -this.surfFaceSide * 0.85;
-    this.carveLean += (targetLean - this.carveLean) * Math.min(1, dt * 10);
-    this.tuckAmount += ((input.forward ? 0.6 : 0.25) - this.tuckAmount) * Math.min(1, dt * 8);
-  }
-
-  /**
-   * Alpine Powder Carving Physics on snow & big-air kickers
-   */
-  _stepGround(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, onKicker) {
-    const n = this.surfaceNormal;
-
-    // Gravity projected onto snow slope (steep mountain accelerates you naturally!)
-    this.vel.y -= WORLD.GRAVITY * dt;
-    this._clipVelocity(n, 1.0);
-
-    // Heading-aligned carving edge forces
-    const grip = SURF_PHYSICS.SNOW_CARVE_GRIP * this.profile.carveGrip;
-    const steerAccel = SURF_PHYSICS.SNOW_STEER_ACCEL * this.profile.carveGrip;
-
-    // Lateral edge carving
     if (strafeInput !== 0) {
-      this.vel.x += rightX * strafeInput * steerAccel * dt;
-      this.vel.z += rightZ * strafeInput * steerAccel * dt;
-    }
+      // Pure lateral horizontal wish direction (A = -right, D = +right)
+      const wishX = rightX * strafeInput;
+      const wishZ = rightZ * strafeInput;
 
-    // Align horizontal velocity softly toward rider heading (carve bite!)
-    const hSpd = Math.hypot(this.vel.x, this.vel.z);
-    if (hSpd > 2.0) {
-      const targetVx = fwdX * hSpd;
-      const targetVz = fwdZ * hSpd;
-      const alignRate = Math.min(1, grip * 0.28 * dt);
-      this.vel.x += (targetVx - this.vel.x) * alignRate;
-      this.vel.z += (targetVz - this.vel.z) * alignRate;
-    }
+      const wishSpeed = SURF_PHYSICS.AIR_WISH_SPEED; // 320 u/s (uncapped, used in accelspeed!)
+      const wishSpdCapped = Math.min(wishSpeed, SURF_PHYSICS.AIR_SPEED_CAP); // 30 u/s cap!
 
-    // Tuck (W) for extra downhill acceleration; Brake (S) to carve-check speed
-    if (input.forward) {
-      const boost = SURF_PHYSICS.TUCK_BOOST * this.profile.tuckBonus;
-      this.vel.x += fwdX * boost * dt;
-      this.vel.z += fwdZ * boost * dt;
-    } else if (input.back && !onKicker) {
-      const brake = Math.max(0, 1 - SURF_PHYSICS.BRAKE_DRAG * dt);
-      this.vel.x *= brake;
-      this.vel.z *= brake;
-    }
-
-    // Keep rider moving smoothly downhill on snow
-    if (this.vel.z > -14) {
-      this.vel.z -= 18 * dt;
-    }
-
-    // Kicker lip boost: hitting a snow kicker at speed launches you cleanly!
-    if (onKicker) {
-      this.vel.z -= 12 * dt;
-      this.vel.y = Math.max(this.vel.y, hSpd * 0.34);
-    }
-
-    // Clip to snow surface & apply aerodynamic drag
-    this._clipVelocity(n, 1.0);
-    const spd = this.vel.length();
-    if (spd > 1) {
-      const drag = SURF_PHYSICS.SNOW_BASE_DRAG * spd * dt;
-      const scale = Math.max(0, 1 - drag);
-      this.vel.multiplyScalar(scale);
-    }
-    if (spd > SURF_PHYSICS.MAX_SNOW_SPEED && !onKicker) {
-      // Smoothly bleed excess speed back toward max snow speed (preserving surf carry-over!)
-      this.vel.multiplyScalar(1 - 0.55 * dt);
-    }
-
-    this.strafeSync = Math.max(0, this.strafeSync - dt * 4.0);
-    const targetLean = strafeInput * 0.78;
-    this.carveLean += (targetLean - this.carveLean) * Math.min(1, dt * 11);
-    const targetTuck = input.forward ? 1.0 : input.back ? -0.35 : 0.0;
-    this.tuckAmount += (targetTuck - this.tuckAmount) * Math.min(1, dt * 9);
-  }
-
-  /**
-   * True Source-Engine Air-Strafe (`sv_airaccelerate`) + Aerial Freeride Tricks!
-   */
-  _stepAirborne(dt, input, strafeInput, actualYawRate, fwdX, fwdZ, rightX, rightZ) {
-    // Gravity
-    this.vel.y -= WORLD.GRAVITY * dt;
-
-    // 1. Source-Engine PM_AirAccelerate!
-    // Smoothly holding A while turning left (yawRate > 0) or D while turning right (yawRate < 0)
-    // curves your trajectory AND genuinely adds forward/tangential speed!
-    let wishX = rightX * strafeInput;
-    let wishZ = rightZ * strafeInput;
-
-    // Subtle forward/back air trim only if not flipping
-    const wishLen = Math.hypot(wishX, wishZ);
-    let airSynced = false;
-
-    if (wishLen > 0.01) {
-      wishX /= wishLen;
-      wishZ /= wishLen;
-
-      const rawWishSpeed = 28.0;
-      const cappedWishSpeed = SURF_PHYSICS.AIR_WISH_CAP;
+      // Determine veer amount along wishdir
       const currentSpeed = this.vel.x * wishX + this.vel.z * wishZ;
-      const addSpeed = cappedWishSpeed - currentSpeed;
+      const addSpeed = wishSpdCapped - currentSpeed;
+
+      // Pressing INTO the surf ramp face: A (-1) on right face (+1), D (+1) on left face (-1)
+      if (isSurfing && strafeInput === -this.surfFaceSide) {
+        synced = true;
+        this.strafeSync = Math.min(1, this.strafeSync + dt * 5.5);
+      }
 
       if (addSpeed > 0) {
-        let accelSpeed =
-          SURF_PHYSICS.AIR_ACCELERATE *
-          this.profile.airAccelBonus *
-          rawWishSpeed *
-          dt;
+        const svAccel = SURF_PHYSICS.SV_AIRACCELERATE * this.profile.airAccelScale;
+        let accelSpeed = svAccel * wishSpeed * dt;
         if (accelSpeed > addSpeed) accelSpeed = addSpeed;
 
         this.vel.x += accelSpeed * wishX;
         this.vel.z += accelSpeed * wishZ;
 
-        // Check if yaw turning direction matches strafe direction (true CS air-strafe sync!)
-        // A (strafeInput = -1) + turning left (actualYawRate > 0.12) OR D (+1) + turning right (< -0.12)
-        if ((strafeInput < 0 && actualYawRate > 0.12) || (strafeInput > 0 && actualYawRate < -0.12)) {
-          airSynced = true;
-          this.strafeSync = Math.min(1, this.strafeSync + dt * 4.5);
-          // Slight speed-preservation magic when synced cleanly
-          const spd = Math.hypot(this.vel.x, this.vel.z);
-          if (spd < SURF_PHYSICS.MAX_SURF_SPEED) {
-            this.vel.x += (this.vel.x / (spd || 1)) * 2.8 * dt;
-            this.vel.z += (this.vel.z / (spd || 1)) * 2.8 * dt;
+        if (!isSurfing) {
+          // Mid-air CS strafe sync: holding A (-1) while turning left (yawRate > 0)
+          // or holding D (+1) while turning right (yawRate < 0)
+          if (
+            (strafeInput < 0 && actualYawRate > 0.08) ||
+            (strafeInput > 0 && actualYawRate < -0.08)
+          ) {
+            synced = true;
+            this.strafeSync = Math.min(1, this.strafeSync + dt * 5.0);
           }
         }
       }
     }
 
-    if (!airSynced) {
-      this.strafeSync = Math.max(0, this.strafeSync - dt * 2.8);
+    if (!synced) {
+      this.strafeSync = Math.max(0, this.strafeSync - dt * 3.2);
     }
+  }
 
-    // 2. Freeride Aerial Tricks (only once genuinely airborne > 0.18s)
+  /**
+   * Aerial Freeride Tricks (W/S flips, Shift/RMB grabs, spins)
+   */
+  _stepAirTricks(dt, input, strafeInput, actualYawRate) {
     if (this.airTime > 0.18) {
-      // Accumulate spin rotation
       this.trickSpinAccum += Math.abs(actualYawRate) * dt;
 
-      // Frontflip (W) / Backflip (S)
+      // W = Frontflip, S = Backflip (cleanly decoupled from CS-Surf A/D air-strafing!)
       const flipInput = (input.forward ? 1 : 0) - (input.back ? 1 : 0);
       if (flipInput !== 0) {
         this.trickFlipDir = flipInput;
         this.trickFlipAngle += flipInput * this.profile.flipRate * dt;
       } else {
-        // Gentle auto-level assist if close to upright so players can stick stylish landings!
         const wrapped = Math.atan2(Math.sin(this.trickFlipAngle), Math.cos(this.trickFlipAngle));
-        if (Math.abs(wrapped) < 0.75) {
+        if (Math.abs(wrapped) < 0.78) {
           this.trickFlipAngle -= wrapped * Math.min(1, dt * 6.5);
         }
       }
 
-      // Count completed full 360 flips
       const fullFlips = Math.floor((Math.abs(this.trickFlipAngle) + 0.55) / (Math.PI * 2));
       if (fullFlips > this.trickFlipsDone) {
         this.trickFlipsDone = fullFlips;
@@ -591,7 +486,6 @@ export class SurfPhysics {
         this._emit('trick_pop', { label: flipLabel });
       }
 
-      // Grabs (Shift / RMB / F)
       if (input.grab) {
         if (!this.isGrabbing) {
           this.isGrabbing = true;
@@ -610,10 +504,75 @@ export class SurfPhysics {
       }
     }
 
-    // Visual banking in air
     const targetLean = strafeInput * 0.55;
     this.carveLean += (targetLean - this.carveLean) * Math.min(1, dt * 7);
     this.tuckAmount += (0 - this.tuckAmount) * Math.min(1, dt * 6);
+  }
+
+  /**
+   * Alpine Powder Carving on standable snow, start platform, & kickers
+   */
+  _stepGround(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, onKicker) {
+    const n = this.surfaceNormal;
+
+    this.vel.y -= WORLD.GRAVITY * dt;
+    this._clipVelocity(n, 1.0);
+
+    const grip = SURF_PHYSICS.SNOW_CARVE_GRIP * this.profile.carveGrip;
+    const steerAccel = SURF_PHYSICS.SNOW_STEER_ACCEL * this.profile.carveGrip;
+
+    if (strafeInput !== 0) {
+      this.vel.x += rightX * strafeInput * steerAccel * dt;
+      this.vel.z += rightZ * strafeInput * steerAccel * dt;
+    }
+
+    const hSpd = Math.hypot(this.vel.x, this.vel.z);
+    if (hSpd > 2.0) {
+      const targetVx = fwdX * hSpd;
+      const targetVz = fwdZ * hSpd;
+      const alignRate = Math.min(1, grip * 0.28 * dt);
+      this.vel.x += (targetVx - this.vel.x) * alignRate;
+      this.vel.z += (targetVz - this.vel.z) * alignRate;
+    }
+
+    // Start deck smooth drop-in acceleration
+    if (this.onStartDeck) {
+      this.vel.z -= 12.0 * dt;
+    } else if (input.forward) {
+      const boost = SURF_PHYSICS.TUCK_BOOST * this.profile.tuckBonus;
+      this.vel.x += fwdX * boost * dt;
+      this.vel.z += fwdZ * boost * dt;
+    } else if (input.back && !onKicker) {
+      const brake = Math.max(0, 1 - SURF_PHYSICS.BRAKE_DRAG * dt);
+      this.vel.x *= brake;
+      this.vel.z *= brake;
+    }
+
+    if (this.vel.z > -15) {
+      this.vel.z -= 18 * dt;
+    }
+
+    if (onKicker) {
+      this.vel.z -= 12 * dt;
+      this.vel.y = Math.max(this.vel.y, hSpd * 0.34);
+    }
+
+    this._clipVelocity(n, 1.0);
+
+    const spd = this.vel.length();
+    if (spd > 1) {
+      const drag = SURF_PHYSICS.SNOW_BASE_DRAG * spd * dt;
+      this.vel.multiplyScalar(Math.max(0, 1 - drag));
+    }
+    if (spd > SURF_PHYSICS.MAX_SNOW_SPEED && !onKicker) {
+      this.vel.multiplyScalar(1 - 0.5 * dt);
+    }
+
+    this.strafeSync = Math.max(0, this.strafeSync - dt * 4.0);
+    const targetLean = strafeInput * 0.78;
+    this.carveLean += (targetLean - this.carveLean) * Math.min(1, dt * 11);
+    const targetTuck = input.forward ? 1.0 : input.back ? -0.35 : 0.0;
+    this.tuckAmount += (targetTuck - this.tuckAmount) * Math.min(1, dt * 9);
   }
 
   _executeJump(onKicker) {
@@ -622,9 +581,8 @@ export class SurfPhysics {
 
     const basePop = this.profile.jumpImpulse;
     if (this.state === 'SURFING') {
-      // Popping off a surf ramp launches smoothly up & slightly away from wall
-      this.vel.y = Math.max(this.vel.y + basePop * 0.85, basePop * 0.9);
-      this.vel.x += this.surfaceNormal.x * 4.5;
+      this.vel.y = Math.max(this.vel.y + basePop * 0.82, basePop * 0.88);
+      this.vel.x += this.surfaceNormal.x * 4.0;
       this.vel.z += this.surfaceNormal.z * 2.0;
     } else if (onKicker) {
       this.vel.y = Math.max(this.vel.y + basePop * 0.8, basePop * 1.15);
@@ -637,21 +595,16 @@ export class SurfPhysics {
     this._emit('jump', { speed: this.vel.length() });
   }
 
-  /**
-   * Evaluates landing quality (snow or CS-surf ramp catch), banks trick combos, or triggers wipeout.
-   */
   _handleLanding(isSurfRamp, rampHit) {
     const airDuration = this.airTime;
     this.crouchBounce = Math.min(1.0, 0.35 + airDuration * 0.45);
 
-    // Check flip alignment for wipeout (only if player actually initiated a flip)
     const wrappedFlip = Math.abs(Math.atan2(Math.sin(this.trickFlipAngle), Math.cos(this.trickFlipAngle)));
     if (airDuration > 0.35 && wrappedFlip > 1.22) {
       this._triggerCrash('LANDED UPSIDE DOWN');
       return;
     }
 
-    // Calculate total spin tricks (180 / 360 / 540 / 720 / 900 / 1080)
     const spinDeg = (this.trickSpinAccum * 180) / Math.PI;
     const roundedSpin = Math.floor((spinDeg + 40) / 180) * 180;
     if (roundedSpin >= 180 && airDuration > 0.32) {
@@ -659,19 +612,19 @@ export class SurfPhysics {
       this.pendingTrickPoints += Math.round(roundedSpin * 1.35 * this.profile.trickMultiplier);
     }
 
-    // Clean CS-Surf Catch! Converting falling velocity onto a new surf ramp boosts flow & multiplier!
-    if (isSurfRamp && airDuration > 0.28) {
+    if (isSurfRamp && airDuration > 0.24) {
+      // Smooth Source surf board: ClipVelocity naturally redirects downward fall speed into forward surf speed!
       const impactIntoWall = Math.abs(this.vel.dot(this.surfaceNormal));
-      const totalSpd = this.vel.length();
-
-      // Convert vertical energy cleanly onto the surf ramp plane!
       const preSpd = this.vel.length();
-      this._clipVelocity(this.surfaceNormal, 1.0);
+      this._clipVelocity(this.surfaceNormal, SURF_PHYSICS.SURF_OVERBOUNCE);
       const postSpd = this.vel.length();
-      // Preserve up to 96% of total incoming speed on a smooth surf catch!
-      if (postSpd > 1 && impactIntoWall < totalSpd * 0.72) {
-        const preserved = Math.min(SURF_PHYSICS.MAX_SURF_SPEED, preSpd * 0.97 + 2.5);
-        this.vel.multiplyScalar(preserved / postSpd);
+
+      // Smooth boarding (hitting parallel to the ramp face) conserves nearly 100% of falling energy!
+      if (postSpd > 1 && impactIntoWall < preSpd * 0.72) {
+        const preserved = Math.min(SURF_PHYSICS.MAX_VELOCITY, preSpd * 0.985 + 1.8);
+        if (preserved > postSpd) {
+          this.vel.multiplyScalar(preserved / postSpd);
+        }
 
         const isNewRamp = rampHit && rampHit.ramp !== this.lastRampId;
         if (isNewRamp) {
@@ -682,19 +635,17 @@ export class SurfPhysics {
           const catchPts = Math.round(250 * this.comboMultiplier);
           this.pendingTrickPoints += catchPts;
           this.pendingTrickLabels.push(
-            this.surfChainCount > 1 ? `SURF CHAIN x${this.surfChainCount}` : 'CLEAN SURF CATCH'
+            this.surfChainCount > 1 ? `SURF CHAIN x${this.surfChainCount}` : 'CLEAN SURF BOARD'
           );
           this._emit('surf_catch', { chain: this.surfChainCount, points: catchPts });
         }
       }
     } else if (!isSurfRamp) {
-      // Clip smoothly onto snow slope
       this._clipVelocity(this.surfaceNormal, 1.0);
       this.surfChainCount = 0;
       this.lastRampId = null;
     }
 
-    // Bank any accumulated air tricks!
     if (this.pendingTrickPoints > 25) {
       const totalBanked = Math.round(this.pendingTrickPoints * this.comboMultiplier);
       this.score += totalBanked;
@@ -710,9 +661,11 @@ export class SurfPhysics {
       this._emit('land_soft', { airDuration });
     }
 
-    // Reset yaw back toward velocity heading smoothly after multi-spin tricks
-    const velYaw = Math.atan2(-this.vel.x, -this.vel.z);
-    this.yaw = Math.max(-1.1, Math.min(1.1, velYaw));
+    // Only realign yaw after full multi-spin air tricks so surf aim isn't jerked on ramp boarding!
+    if (Math.abs(this.trickSpinAccum) > 1.8) {
+      const velYaw = Math.atan2(-this.vel.x, -this.vel.z);
+      this.yaw = Math.max(-1.2, Math.min(1.2, velYaw));
+    }
 
     this._resetAirTricks();
   }
@@ -730,21 +683,24 @@ export class SurfPhysics {
   }
 
   /**
-   * Classic Quake / Source engine PM_ClipVelocity:
-   * Removes velocity component moving into the surface normal without sticky friction.
+   * Exact Source SDK CGameMovement::ClipVelocity (gamemovement.cpp)
    */
   _clipVelocity(normal, overbounce = 1.0) {
-    const backoff = this.vel.dot(normal);
+    const backoff = this.vel.dot(normal) * overbounce;
     if (backoff < 0) {
-      this.vel.x -= normal.x * backoff * overbounce;
-      this.vel.y -= normal.y * backoff * overbounce;
-      this.vel.z -= normal.z * backoff * overbounce;
+      this.vel.x -= normal.x * backoff;
+      this.vel.y -= normal.y * backoff;
+      this.vel.z -= normal.z * backoff;
+    }
+    // Floating-point safety pass (exact Source SDK adjust check)
+    const adjust = this.vel.dot(normal);
+    if (adjust < 0) {
+      this.vel.x -= normal.x * adjust;
+      this.vel.y -= normal.y * adjust;
+      this.vel.z -= normal.z * adjust;
     }
   }
 
-  /**
-   * Current live trick info for HUD while airborne
-   */
   getLiveTrickSummary() {
     if (this.state !== 'AIRBORNE' || this.airTime < 0.2) return null;
     const labels = [...this.pendingTrickLabels];

@@ -30,10 +30,12 @@ export class HUD {
 
       syncLabel: document.getElementById('hud-sync-label'),
       syncFill: document.getElementById('hud-sync-fill'),
+      kvQ: document.getElementById('kv-q'),
       kvA: document.getElementById('kv-a'),
       kvW: document.getElementById('kv-w'),
       kvS: document.getElementById('kv-s'),
       kvD: document.getElementById('kv-d'),
+      kvE: document.getElementById('kv-e'),
       kvSp: document.getElementById('kv-sp'),
       mouseLockHint: document.getElementById('mouse-lock-hint'),
       controlsMini: document.getElementById('controls-mini'),
@@ -203,10 +205,12 @@ export class HUD {
       this.el.syncLabel.textContent = physics.tuckAmount > 0.5 ? 'TUCKING' : 'CARVING';
     }
 
+    this.el.kvQ.classList.toggle('active', input.turnLeft);
     this.el.kvA.classList.toggle('active', input.left);
     this.el.kvW.classList.toggle('active', input.forward);
     this.el.kvS.classList.toggle('active', input.back);
     this.el.kvD.classList.toggle('active', input.right);
+    this.el.kvE.classList.toggle('active', input.turnRight);
     this.el.kvSp.classList.toggle('active', input.jump);
   }
 }

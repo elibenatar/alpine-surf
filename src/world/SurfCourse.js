@@ -2,21 +2,23 @@ import * as THREE from 'three';
 import { WORLD } from '../config.js';
 
 /**
- * Generates and manages CS-Surf glacial wedges, banked single-side surf walls,
- * freeride snow kickers, aerial speed boost rings, pine trees, and boulders.
+ * Generates and manages:
+ * - Elevated CS-Surf Start Launch Platform (so player always spawns cleanly ABOVE the first ramp!)
+ * - Authentic ~50° Source-engine glacial surf wedges & banked surf walls (normal.y < 0.70)
+ * - Freeride snow kickers, aerial boost rings, pine trees, and granite boulders
  *
- * Uses exact analytical local-space collision so surfing ramps is 100% smooth
- * with zero polygon seam snags ("no ramp bugs").
+ * Uses exact analytical local-space collision for zero polygon seam snags ("no ramp bugs").
  */
 export class SurfCourse {
   constructor(scene, terrain) {
     this.scene = scene;
     this.terrain = terrain;
 
-    this.ramps = [];      // Active surf wedges, single surf walls, and snow kickers
-    this.rings = [];      // Floating aerial boost/combo rings
-    this.obstacles = [];  // Pine trees & boulders (collidable)
-    this.nextSpawnZ = -45;
+    this.startPlatform = null;
+    this.ramps = [];
+    this.rings = [];
+    this.obstacles = [];
+    this.nextSpawnZ = -20;
     this.patternIndex = 0;
 
     this._initMaterials();
@@ -24,21 +26,21 @@ export class SurfCourse {
   }
 
   _initMaterials() {
-    // Glowing crystalline glacial ice texture with subtle speed chevrons
+    // Glowing crystalline glacial ice texture with forward surf chevrons
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
     const grad = ctx.createLinearGradient(0, 0, 256, 0);
-    grad.addColorStop(0, '#0d4e78');
-    grad.addColorStop(0.5, '#2596cf');
-    grad.addColorStop(1, '#7de7ff');
+    grad.addColorStop(0, '#0f5580');
+    grad.addColorStop(0.5, '#279cd6');
+    grad.addColorStop(1, '#82ebff');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 512);
 
-    // Subtle frosted horizontal flow stripes & forward chevrons
-    ctx.strokeStyle = 'rgba(220, 250, 255, 0.38)';
+    // Subtle frosted flow chevrons pointing downhill
+    ctx.strokeStyle = 'rgba(225, 252, 255, 0.42)';
     ctx.lineWidth = 6;
     for (let y = 32; y < 512; y += 64) {
       ctx.beginPath();
@@ -48,8 +50,8 @@ export class SurfCourse {
       ctx.stroke();
     }
 
-    // Bright edge rails
-    ctx.fillStyle = 'rgba(190, 250, 255, 0.8)';
+    // Crisp illuminated ice rails
+    ctx.fillStyle = 'rgba(195, 252, 255, 0.85)';
     ctx.fillRect(0, 0, 12, 512);
     ctx.fillRect(244, 0, 12, 512);
 
@@ -60,16 +62,16 @@ export class SurfCourse {
 
     this.surfIceMat = new THREE.MeshStandardMaterial({
       map: surfTex,
-      roughness: 0.16,
+      roughness: 0.15,
       metalness: 0.18,
-      emissive: new THREE.Color(0x0c3e5e),
+      emissive: new THREE.Color(0x0c4264),
       emissiveIntensity: 0.45,
     });
 
     this.surfEdgeMat = new THREE.MeshStandardMaterial({
       color: 0x62f2ff,
       emissive: 0x26d8ff,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.9,
       roughness: 0.2,
     });
 
@@ -79,6 +81,18 @@ export class SurfCourse {
       metalness: 0.08,
       flatShading: true,
       side: THREE.DoubleSide,
+    });
+
+    this.deckMat = new THREE.MeshStandardMaterial({
+      color: 0xdceeff,
+      roughness: 0.35,
+      metalness: 0.15,
+    });
+
+    this.deckFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x1e354f,
+      roughness: 0.55,
+      metalness: 0.35,
     });
 
     this.kickerMat = new THREE.MeshStandardMaterial({
@@ -91,7 +105,7 @@ export class SurfCourse {
     this.kickerLipMat = new THREE.MeshStandardMaterial({
       color: 0xff8c2b,
       emissive: 0xff6200,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 0.4,
       roughness: 0.35,
     });
 
@@ -110,7 +124,6 @@ export class SurfCourse {
       roughness: 0.2,
     });
 
-    // Trees & Rocks
     this.trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3426, roughness: 0.9 });
     this.pineMat = new THREE.MeshStandardMaterial({ color: 0x1d4d3e, roughness: 0.82, flatShading: true });
     this.pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xeef7ff, roughness: 0.72, flatShading: true });
@@ -118,8 +131,8 @@ export class SurfCourse {
   }
 
   _initSharedGeometries() {
-    this.ringGeo = new THREE.TorusGeometry(4.4, 0.32, 10, 28);
-    this.trunkGeo = new THREE.CylinderGeometry(0.32, 0.56, 4.0, 6);
+    this.ringGeo = new THREE.TorusGeometry(4.6, 0.32, 10, 28);
+    this.trunkGeo = new THREE.CylinderGeometry(0.32, 0.62, 5.4, 6);
     this.cone1Geo = new THREE.ConeGeometry(2.6, 4.4, 7);
     this.cone2Geo = new THREE.ConeGeometry(2.05, 3.8, 7);
     this.cone3Geo = new THREE.ConeGeometry(1.35, 3.0, 7);
@@ -127,6 +140,14 @@ export class SurfCourse {
   }
 
   reset() {
+    if (this.startPlatform) {
+      this.scene.remove(this.startPlatform.mesh);
+      this.startPlatform.mesh.traverse((c) => {
+        if (c.geometry && !this._isSharedGeo(c.geometry)) c.geometry.dispose();
+      });
+      this.startPlatform = null;
+    }
+
     for (const r of this.ramps) {
       this.scene.remove(r.mesh);
       r.mesh.traverse((c) => {
@@ -142,8 +163,10 @@ export class SurfCourse {
     this.ramps = [];
     this.rings = [];
     this.obstacles = [];
-    this.nextSpawnZ = -40;
+    this.nextSpawnZ = -22;
     this.patternIndex = 0;
+
+    this._buildStartPlatform();
   }
 
   _isSharedGeo(geo) {
@@ -157,13 +180,140 @@ export class SurfCourse {
     );
   }
 
+  /**
+   * Builds the elevated CS-Surf drop-in launch deck at z in [+6, -15],
+   * positioned cleanly ABOVE Ramp 1 so the player glides off the lip straight onto Ramp 1's face!
+   */
+  _buildStartPlatform() {
+    const x = this.terrain.getValleyCenterX(0);
+    const zStart = 6;
+    const zEnd = -15;
+    const length = zStart - zEnd; // 21m launch deck
+    const halfWidth = 6.2;
+
+    const groundAt0 = this.terrain.getHeight(x, 0);
+    const yStart = groundAt0 + 13.8; // Elevated start zone
+    const slope = -0.15;             // Gentle -8.5° drop-in pitch
+
+    const evalDeckY = (z) => yStart + (zStart - z) * slope;
+
+    const group = new THREE.Group();
+
+    // Sloped deck slab
+    const yMid = evalDeckY((zStart + zEnd) * 0.5);
+    const deckAngle = Math.atan(-slope);
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(halfWidth * 2, 0.75, length),
+      this.deckMat
+    );
+    slab.position.set(x, yMid - 0.375, (zStart + zEnd) * 0.5);
+    slab.rotation.x = -deckAngle;
+    slab.receiveShadow = true;
+    slab.castShadow = true;
+    group.add(slab);
+
+    // Illuminated cyan side trim rails & launch lip
+    for (const s of [-1, 1]) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.35, length),
+        this.surfEdgeMat
+      );
+      rail.position.set(x + s * (halfWidth - 0.12), yMid + 0.16, (zStart + zEnd) * 0.5);
+      rail.rotation.x = -deckAngle;
+      group.add(rail);
+    }
+
+    const lipY = evalDeckY(zEnd);
+    const launchLip = new THREE.Mesh(
+      new THREE.BoxGeometry(halfWidth * 2, 0.25, 0.5),
+      this.surfEdgeMat
+    );
+    launchLip.position.set(x, lipY + 0.04, zEnd + 0.1);
+    group.add(launchLip);
+
+    // Support pillars firmly grounded into the mountain snow below
+    const pillarGeo = new THREE.BoxGeometry(0.95, 24, 0.95);
+    for (const pz of [zStart - 2.5, zEnd + 2.5]) {
+      const py = evalDeckY(pz);
+      for (const sx of [-1, 1]) {
+        const px = x + sx * (halfWidth - 1.0);
+        const pillar = new THREE.Mesh(pillarGeo, this.deckFrameMat);
+        pillar.position.set(px, py - 12.2, pz);
+        pillar.castShadow = true;
+        group.add(pillar);
+      }
+    }
+
+    // Sleek overhead CS-surf drop-in arch gate at the launch edge
+    const archZ = zEnd + 1.5;
+    const archY = evalDeckY(archZ);
+    const postGeo = new THREE.BoxGeometry(0.42, 5.2, 0.42);
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, this.deckFrameMat);
+      post.position.set(x + sx * (halfWidth - 0.2), archY + 2.5, archZ);
+      group.add(post);
+    }
+    const crossBar = new THREE.Mesh(
+      new THREE.BoxGeometry(halfWidth * 2, 0.45, 0.45),
+      this.surfEdgeMat
+    );
+    crossBar.position.set(x, archY + 5.1, archZ);
+    group.add(crossBar);
+
+    this.scene.add(group);
+
+    // Analytical deck surface normal
+    const normal = new THREE.Vector3(0, 1, slope).normalize();
+
+    this.startPlatform = {
+      x,
+      zStart,
+      zEnd,
+      halfWidth,
+      yStart,
+      slope,
+      normal,
+      evalY: evalDeckY,
+      mesh: group,
+    };
+  }
+
+  /**
+   * Returns spawn position cleanly on top of the elevated start deck
+   */
+  getSpawnPoint() {
+    if (!this.startPlatform) this._buildStartPlatform();
+    const sp = this.startPlatform;
+    const spawnZ = 1.5;
+    return new THREE.Vector3(sp.x, sp.evalY(spawnZ) + 0.92, spawnZ);
+  }
+
+  /**
+   * Analytical contact query against the elevated start platform
+   */
+  queryStartPlatform(pos, radius = 0.9) {
+    const sp = this.startPlatform;
+    if (!sp) return null;
+    if (pos.z > sp.zStart + 0.5 || pos.z < sp.zEnd - 0.2) return null;
+    if (Math.abs(pos.x - sp.x) > sp.halfWidth + 0.4) return null;
+
+    const surfY = sp.evalY(pos.z);
+    const dy = pos.y - surfY;
+    if (dy <= radius && dy >= -2.2) {
+      return {
+        surfY,
+        normal: sp.normal,
+      };
+    }
+    return null;
+  }
+
   update(playerZ, dt) {
-    const spawnHorizon = playerZ - 580;
+    const spawnHorizon = playerZ - 620;
     while (this.nextSpawnZ > spawnHorizon) {
       this._spawnNextSetpiece();
     }
 
-    // Rotate active rings smoothly
     for (const ring of this.rings) {
       ring.mesh.rotation.z += dt * (ring.collected ? 6.5 : 1.5);
       if (ring.collected) {
@@ -171,8 +321,7 @@ export class SurfCourse {
       }
     }
 
-    // Despawn items well behind the player
-    const cleanupZ = playerZ + 90;
+    const cleanupZ = playerZ + 110;
     this.ramps = this.ramps.filter((r) => {
       if (r.endZ > cleanupZ) {
         this.scene.remove(r.mesh);
@@ -202,143 +351,144 @@ export class SurfCourse {
   }
 
   /**
-   * Spawns curated CS-Surf flow chains mixed with freeride big-air kickers & forest runs.
-   * Each setpiece is tuned so the player can either surf the chained ramps OR carve powder below!
+   * Spawns curated CS-Surf flow chains with authentic ~50° surf ramps (normal.y ≈ 0.64 < 0.70)
+   * mixed with freeride big-air kickers & forest powder zones.
    */
   _spawnNextSetpiece() {
     const idx = this.patternIndex++;
     const z0 = this.nextSpawnZ;
     const centerX0 = this.terrain.getValleyCenterX(z0);
 
-    // Deterministic pseudo-random based on patternIndex
     const rand = (k) => {
       const s = Math.sin(idx * 91.7 + k * 41.3) * 43758.5453;
       return s - Math.floor(s);
     };
 
     const patternType = idx === 0 ? 0 : idx % 4;
-    let advance = 135;
+    let advance = 140;
 
     if (patternType === 0) {
-      // CLASSIC CS-SURF A-FRAME WEDGE CHAIN (Right-face -> Air-strafe Ring -> Left-face)
-      const len1 = 68;
-      const x1 = centerX0 + (idx === 0 ? 0 : (rand(1) - 0.5) * 14);
-      const r1 = this._addRamp({
+      // CLASSIC CS-SURF A-FRAME WEDGE CHAIN
+      // First ramp is specifically positioned cleanly BELOW & slightly RIGHT of the start platform
+      // so dropping off the start deck lands you effortlessly on the sweet spot of the left face (HOLD D)!
+      const len1 = idx === 0 ? 84 : 74;
+      const x1 = idx === 0 ? centerX0 + 5.6 : centerX0 + (rand(1) - 0.5) * 14;
+      this._addRamp({
         type: 'wedge',
         x: x1,
         z: z0,
         length: len1,
-        halfWidth: 9.8,
-        peakHeight: 9.6,
-        elevOffset: 1.0,
-        rotY: -this.terrain.getValleySlopeX(z0 - len1 * 0.5) * 0.75,
-        lipLift: 1.8,
+        halfWidth: 11.4,
+        peakHeight: 13.6, // ~50.0° authentic Source surf angle (normal.y = 0.64)
+        elevOffset: -0.6,
+        rotY: -this.terrain.getValleySlopeX(z0 - len1 * 0.5) * 0.72,
+        lipLift: 1.6,
       });
 
-      // Aerial boost ring floating between ramp 1 exit & ramp 2 entry
+      // Aerial boost ring along the air-strafe arc from Ramp 1 -> Ramp 2
+      const sideDir = idx === 0 ? -1 : rand(2) > 0.5 ? 1 : -1;
       const zMid = z0 - len1 - 24;
-      const sideDir = rand(2) > 0.5 ? 1 : -1;
-      const ringX = this.terrain.getValleyCenterX(zMid) + sideDir * 11;
-      this._addRing(ringX, this.terrain.getHeight(ringX, zMid) + 10.5, zMid);
+      const ringX = this.terrain.getValleyCenterX(zMid) + sideDir * 7;
+      this._addRing(ringX, this.terrain.getHeight(ringX, zMid) + 12.5, zMid);
 
-      // Second offset wedge positioned for an air-strafe catch!
+      // Ramp 2 positioned on the opposite side for a clean alternating CS air-strafe catch!
       const z2 = z0 - len1 - 44;
-      const len2 = 66;
-      const x2 = this.terrain.getValleyCenterX(z2 - len2 * 0.4) + sideDir * 14;
+      const len2 = 76;
+      const x2 = this.terrain.getValleyCenterX(z2 - len2 * 0.4) + sideDir * 13;
       this._addRamp({
         type: 'wedge',
         x: x2,
         z: z2,
         length: len2,
-        halfWidth: 9.6,
-        peakHeight: 9.4,
-        elevOffset: 1.4,
-        rotY: -this.terrain.getValleySlopeX(z2 - len2 * 0.5) * 0.75,
-        lipLift: 2.2,
+        halfWidth: 11.2,
+        peakHeight: 13.4,
+        elevOffset: -0.5,
+        rotY: -this.terrain.getValleySlopeX(z2 - len2 * 0.5) * 0.72,
+        lipLift: 1.8,
       });
 
-      this._scatterForest(z0 + 10, z2 - len2 - 12);
-      advance = len1 + 44 + len2 + 34;
+      this._scatterForest(z0 - 15, z2 - len2 - 12);
+      advance = len1 + 44 + len2 + 36;
     } else if (patternType === 1) {
-      // TWIN HALF-PIPE SURF CORRIDOR (Left-facing wall + Right-facing wall facing inward + center kicker!)
-      const len = 76;
+      // TWIN HALF-PIPE SURF CORRIDOR (Left wall + Right wall facing inward + center freeride kicker)
+      const len = 84;
       const valleyMid = this.terrain.getValleyCenterX(z0 - len * 0.5);
-      const rot = -this.terrain.getValleySlopeX(z0 - len * 0.5) * 0.75;
+      const rot = -this.terrain.getValleySlopeX(z0 - len * 0.5) * 0.72;
 
-      // Left canyon surf wall (slopes down toward center +X -> hold A to surf!)
+      // Left canyon surf wall (right-facing slope -> hold A!)
       this._addRamp({
         type: 'right_ramp',
-        x: valleyMid - 21,
+        x: valleyMid - 22,
         z: z0,
         length: len,
-        halfWidth: 10.5,
-        peakHeight: 10.5,
-        elevOffset: 1.2,
+        halfWidth: 11.6,
+        peakHeight: 13.9,
+        elevOffset: -0.5,
         rotY: rot,
-        lipLift: 2.0,
+        lipLift: 1.8,
       });
 
-      // Right canyon surf wall (slopes down toward center -X -> hold D to surf!)
+      // Right canyon surf wall (left-facing slope -> hold D!)
       this._addRamp({
         type: 'left_ramp',
-        x: valleyMid + 21,
+        x: valleyMid + 22,
         z: z0 - 8,
         length: len,
-        halfWidth: 10.5,
-        peakHeight: 10.5,
-        elevOffset: 1.2,
+        halfWidth: 11.6,
+        peakHeight: 13.9,
+        elevOffset: -0.5,
         rotY: rot,
-        lipLift: 2.0,
+        lipLift: 1.8,
       });
 
-      // Center snow big-air kicker between the surf walls
-      const zKick = z0 - 26;
+      // Center big-air freeride snow kicker
+      const zKick = z0 - 28;
       const xKick = this.terrain.getValleyCenterX(zKick);
       this._addRamp({
         type: 'kicker',
         x: xKick,
         z: zKick,
         length: 22,
-        halfWidth: 6.0,
-        peakHeight: 6.2,
-        elevOffset: -0.2,
+        halfWidth: 6.2,
+        peakHeight: 6.5,
+        elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
       });
 
       const zRing = zKick - 38;
       const xRing = this.terrain.getValleyCenterX(zRing);
-      this._addRing(xRing, this.terrain.getHeight(xRing, zRing) + 12.0, zRing);
+      this._addRing(xRing, this.terrain.getHeight(xRing, zRing) + 13.0, zRing);
 
       this._scatterForest(z0 + 5, z0 - len - 22);
-      advance = len + 46;
+      advance = len + 48;
     } else if (patternType === 2) {
-      // SLALOM SURF WEAVE (3 staggered single-sided CS surf ramps: Right -> Left -> Right)
+      // SLALOM SURF WEAVE (3 alternating single-sided 50° CS surf ramps: Left -> Right -> Left)
       let curZ = z0;
       let side = rand(4) > 0.5 ? 1 : -1;
 
       for (let step = 0; step < 3; step++) {
-        const len = 54;
+        const len = 62;
         const cX = this.terrain.getValleyCenterX(curZ - len * 0.5);
         const rot = -this.terrain.getValleySlopeX(curZ - len * 0.5) * 0.7;
-        const xPos = cX + side * 12;
+        const xPos = cX + side * 13;
 
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
           x: xPos,
           z: curZ,
           length: len,
-          halfWidth: 9.8,
-          peakHeight: 9.8,
-          elevOffset: 1.5,
-          rotY: rot + side * 0.08,
-          lipLift: 2.2,
+          halfWidth: 11.2,
+          peakHeight: 13.4,
+          elevOffset: -0.4,
+          rotY: rot + side * 0.06,
+          lipLift: 1.8,
         });
 
         if (step < 2) {
-          const zMid = curZ - len - 17;
+          const zMid = curZ - len - 18;
           const xMid = this.terrain.getValleyCenterX(zMid);
-          this._addRing(xMid, this.terrain.getHeight(xMid, zMid) + 10.0, zMid);
+          this._addRing(xMid, this.terrain.getHeight(xMid, zMid) + 11.5, zMid);
         }
 
         curZ -= len + 34;
@@ -346,58 +496,58 @@ export class SurfCourse {
       }
 
       this._scatterForest(z0 + 5, curZ - 10);
-      advance = z0 - curZ + 22;
+      advance = z0 - curZ + 24;
     } else {
       // FREERIDE POWDER PARK (Twin big-air kickers + long hero central CS Surf Spine)
       const zK = z0;
       const cX = this.terrain.getValleyCenterX(zK);
-      const rot = -this.terrain.getValleySlopeX(zK - 20) * 0.75;
+      const rot = -this.terrain.getValleySlopeX(zK - 20) * 0.72;
 
       this._addRamp({
         type: 'kicker',
-        x: cX - 15,
+        x: cX - 16,
         z: zK,
         length: 20,
-        halfWidth: 5.8,
+        halfWidth: 6.0,
         peakHeight: 6.4,
-        elevOffset: -0.2,
+        elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
       });
 
       this._addRamp({
         type: 'kicker',
-        x: cX + 15,
+        x: cX + 16,
         z: zK - 10,
         length: 20,
-        halfWidth: 5.8,
+        halfWidth: 6.0,
         peakHeight: 6.4,
-        elevOffset: -0.2,
+        elevOffset: -0.3,
         rotY: rot,
         lipLift: 0,
       });
 
       const zSpine = zK - 52;
-      const lenSpine = 88;
+      const lenSpine = 96;
       const xSpine = this.terrain.getValleyCenterX(zSpine - lenSpine * 0.5);
       this._addRamp({
         type: 'wedge',
         x: xSpine,
         z: zSpine,
         length: lenSpine,
-        halfWidth: 10.2,
-        peakHeight: 10.4,
-        elevOffset: 1.6,
-        rotY: -this.terrain.getValleySlopeX(zSpine - lenSpine * 0.5) * 0.75,
-        lipLift: 3.0,
+        halfWidth: 11.6,
+        peakHeight: 14.0,
+        elevOffset: -0.5,
+        rotY: -this.terrain.getValleySlopeX(zSpine - lenSpine * 0.5) * 0.72,
+        lipLift: 2.4,
       });
 
       const zEndRing = zSpine - lenSpine - 28;
       const xEndRing = this.terrain.getValleyCenterX(zEndRing);
-      this._addRing(xEndRing, this.terrain.getHeight(xEndRing, zEndRing) + 13.5, zEndRing);
+      this._addRing(xEndRing, this.terrain.getHeight(xEndRing, zEndRing) + 14.5, zEndRing);
 
       this._scatterForest(z0 + 5, zEndRing - 15);
-      advance = 52 + lenSpine + 52;
+      advance = 52 + lenSpine + 54;
     }
 
     this.nextSpawnZ -= advance;
@@ -407,30 +557,26 @@ export class SurfCourse {
     const mesh = new THREE.Mesh(this.ringGeo, this.ringMat);
     mesh.position.set(x, y, z);
     this.scene.add(mesh);
-    this.rings.push({ x, y, z, radius: 5.2, collected: false, mesh });
+    this.rings.push({ x, y, z, radius: 5.4, collected: false, mesh });
   }
 
-  /**
-   * Builds a parametric ramp with exact matching visual mesh & analytical collision math.
-   */
   _addRamp(cfg) {
     const {
-      type,         // 'wedge' | 'right_ramp' | 'left_ramp' | 'kicker'
+      type,
       x,
       z,
       length,
       halfWidth,
       peakHeight,
-      elevOffset = 1.0,
+      elevOffset = -0.5,
       rotY = 0,
-      lipLift = 1.8,
+      lipLift = 1.6,
     } = cfg;
 
     const baseY = this.terrain.getHeight(x, z) + elevOffset;
     const endX = x - Math.sin(rotY) * length;
     const endZ = z - Math.cos(rotY) * length;
     const endGroundY = this.terrain.getHeight(endX, endZ) + elevOffset;
-    // Smooth linear slope grade from start to end of ramp
     const slopePerM = (endGroundY - baseY) / length;
 
     const ramp = {
@@ -458,44 +604,33 @@ export class SurfCourse {
     return ramp;
   }
 
-  /**
-   * Exact analytical surface height in world Y for ramp local coordinates (lx, u),
-   * where u in [0, length] goes downhill along the ramp.
-   */
   _evalRampSurfaceY(ramp, lx, u) {
     const t = Math.max(0, Math.min(1, u / ramp.length));
     const spineY = ramp.y + u * ramp.slopePerM;
 
     if (ramp.type === 'kicker') {
-      // Smooth concave launch curve
       return spineY + ramp.peakHeight * Math.pow(t, 1.65);
     }
 
-    // Subtle upward kick on the final 22% of a surf ramp for awesome CS-surf launches!
+    // Subtle upward launch curve in the final 18% of the ramp
     let lipExtra = 0;
-    if (t > 0.78 && ramp.lipLift > 0) {
-      const lt = (t - 0.78) / 0.22;
+    if (t > 0.82 && ramp.lipLift > 0) {
+      const lt = (t - 0.82) / 0.18;
       lipExtra = ramp.lipLift * lt * lt;
     }
 
-    // Slight smooth entry bevel on first 6% so landing onto the nose is butter-smooth
-    const entryEase = t < 0.06 ? 0.55 + 0.45 * (t / 0.06) : 1.0;
-
     const frac = Math.min(1, Math.abs(lx) / ramp.halfWidth);
-    const crossH = ramp.peakHeight * (1 - frac) * entryEase;
+    const crossH = ramp.peakHeight * (1 - frac);
 
     return spineY + crossH + lipExtra;
   }
 
-  /**
-   * Generates a crisp 3D geometry that matches _evalRampSurfaceY vertex-for-vertex!
-   */
   _buildRampMesh(ramp) {
     const group = new THREE.Group();
-    const segU = 18;
+    const segU = 20;
     const isKicker = ramp.type === 'kicker';
 
-    const buildFace = (lx0, lx1, mat, flipWinding = false) => {
+    const buildFace = (lx0, lx1, mat) => {
       const segX = isKicker ? 4 : 3;
       const positions = [];
       const uvs = [];
@@ -520,13 +655,7 @@ export class SurfCourse {
           const b = a + 1;
           const c = (iu + 1) * stride + ix;
           const d = c + 1;
-          if (!flipWinding) {
-            indices.push(a, b, c);
-            indices.push(b, d, c);
-          } else {
-            indices.push(a, c, b);
-            indices.push(b, c, d);
-          }
+          indices.push(a, b, c, b, d, c);
         }
       }
 
@@ -542,7 +671,6 @@ export class SurfCourse {
       return mesh;
     };
 
-    // Build side skirts so ramps look solid and grounded in the mountain snow
     const buildSkirt = (lxFixed, depthDown) => {
       const positions = [];
       const indices = [];
@@ -569,12 +697,46 @@ export class SurfCourse {
       return new THREE.Mesh(geo, isKicker ? this.kickerMat : this.surfBaseMat);
     };
 
+    // Front & back end-caps so wedges look like solid sculpted glacial prisms (never hollow underneath!)
+    const buildEndCap = (uFixed) => {
+      const lxs =
+        ramp.type === 'wedge'
+          ? [-ramp.halfWidth, 0, ramp.halfWidth]
+          : ramp.type === 'right_ramp'
+          ? [0, ramp.halfWidth]
+          : [-ramp.halfWidth, 0];
+
+      const positions = [];
+      const indices = [];
+      const baseFloorY = ramp.y + uFixed * ramp.slopePerM - 4.0;
+
+      for (let i = 0; i < lxs.length; i++) {
+        const lx = lxs[i];
+        const wy = this._evalRampSurfaceY(ramp, lx, uFixed);
+        const wx = ramp.x + lx * ramp.cosY - uFixed * ramp.sinY;
+        const wz = ramp.z - lx * ramp.sinY - uFixed * ramp.cosY;
+        positions.push(wx, wy, wz);
+        positions.push(wx, baseFloorY, wz);
+      }
+      for (let i = 0; i < lxs.length - 1; i++) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      return new THREE.Mesh(geo, this.surfBaseMat);
+    };
+
     if (isKicker) {
-      group.add(buildFace(-ramp.halfWidth, ramp.halfWidth, this.kickerMat, false));
+      group.add(buildFace(-ramp.halfWidth, ramp.halfWidth, this.kickerMat));
       group.add(buildSkirt(-ramp.halfWidth, 9));
       group.add(buildSkirt(ramp.halfWidth, 9));
 
-      // Glowing orange takeoff lip bar + freeride guide flags
       const lipU = ramp.length;
       const lipY = this._evalRampSurfaceY(ramp, 0, lipU);
       const lipX = ramp.x - lipU * ramp.sinY;
@@ -595,21 +757,21 @@ export class SurfCourse {
         group.add(pole);
       }
     } else {
-      // CS-Surf Ice Ramp(s)
       if (ramp.type === 'wedge' || ramp.type === 'right_ramp') {
-        group.add(buildFace(0, ramp.halfWidth, this.surfIceMat, false));
-        group.add(buildSkirt(ramp.halfWidth, 8));
+        group.add(buildFace(0, ramp.halfWidth, this.surfIceMat));
+        group.add(buildSkirt(ramp.halfWidth, 6));
       }
       if (ramp.type === 'wedge' || ramp.type === 'left_ramp') {
-        group.add(buildFace(-ramp.halfWidth, 0, this.surfIceMat, false));
-        group.add(buildSkirt(-ramp.halfWidth, 8));
+        group.add(buildFace(-ramp.halfWidth, 0, this.surfIceMat));
+        group.add(buildSkirt(-ramp.halfWidth, 6));
       }
       if (ramp.type !== 'wedge') {
-        // Vertical icy back wall on single-side surf ramps
-        group.add(buildSkirt(0, ramp.peakHeight + 7));
+        group.add(buildSkirt(0, ramp.peakHeight + 6));
       }
+      group.add(buildEndCap(0));
+      group.add(buildEndCap(ramp.length));
 
-      // Glowing neon cyan crest rail along the top spine (lx = 0) so the surf line pops visually!
+      // Glowing neon cyan crest rail along the top spine
       const spinePts = [];
       for (let iu = 0; iu <= segU; iu++) {
         const u = (iu / segU) * ramp.length;
@@ -620,7 +782,7 @@ export class SurfCourse {
       }
       const spineCurve = new THREE.CatmullRomCurve3(spinePts);
       const spineRail = new THREE.Mesh(
-        new THREE.TubeGeometry(spineCurve, 20, 0.2, 6, false),
+        new THREE.TubeGeometry(spineCurve, 22, 0.2, 6, false),
         this.surfEdgeMat
       );
       group.add(spineRail);
@@ -630,56 +792,65 @@ export class SurfCourse {
   }
 
   /**
-   * Analytical collision test between player sphere (pos, radius) and all nearby ramps.
-   * Returns closest valid surface contact with exact world normal & face side (+1 right face, -1 left face, 0 kicker).
+   * Analytical surface collision query for surf ramps & kickers.
+   * Cleanly rejects underside penetrations so players NEVER get sucked under a ramp!
    */
-  queryRampContact(pos, radius = 0.85) {
+  queryRampContact(pos, radius = 0.9) {
     let bestHit = null;
-    let minPen = Infinity;
+    let minAbsDist = Infinity;
 
     for (let i = 0; i < this.ramps.length; i++) {
       const r = this.ramps[i];
-      // Fast Z-slab rejection
-      if (pos.z > r.z + 8 || pos.z < r.endZ - 8) continue;
+      if (pos.z > r.z + 6 || pos.z < r.endZ - 6) continue;
 
       const dx = pos.x - r.x;
       const dz = pos.z - r.z;
 
-      // Transform into ramp local (lx, u)
       const lx = dx * r.cosY - dz * r.sinY;
       const u = -(dx * r.sinY + dz * r.cosY);
 
-      if (u < -0.8 || u > r.length + 0.6) continue;
-      if (lx < r.minLx - 0.7 || lx > r.maxLx + 0.7) continue;
+      if (u < -0.5 || u > r.length + 0.4) continue;
+      if (lx < r.minLx - 0.5 || lx > r.maxLx + 0.5) continue;
 
       const clampedU = Math.max(0, Math.min(r.length, u));
       const clampedLx = Math.max(r.minLx, Math.min(r.maxLx, lx));
 
       const surfY = this._evalRampSurfaceY(r, clampedLx, clampedU);
 
-      // Compute exact analytical normal via small local finite differences
+      // Compute exact analytical normal on the face
       const eps = 0.25;
-      const yLxP = this._evalRampSurfaceY(r, Math.min(r.maxLx, clampedLx + eps), clampedU);
-      const yLxM = this._evalRampSurfaceY(r, Math.max(r.minLx, clampedLx - eps), clampedU);
-      const dLx = Math.max(0.01, Math.min(r.maxLx, clampedLx + eps) - Math.max(r.minLx, clampedLx - eps));
-      const dydLx = (yLxP - yLxM) / dLx;
+      let sampleLxA = clampedLx;
+      let sampleLxB = clampedLx;
+      if (r.type === 'wedge') {
+        // Stay strictly on one side of the spine when differentiating!
+        if (clampedLx >= 0) {
+          sampleLxA = Math.max(0, clampedLx - eps);
+          sampleLxB = Math.min(r.maxLx, clampedLx + eps);
+        } else {
+          sampleLxA = Math.max(r.minLx, clampedLx - eps);
+          sampleLxB = Math.min(0, clampedLx + eps);
+        }
+      } else {
+        sampleLxA = Math.max(r.minLx, clampedLx - eps);
+        sampleLxB = Math.min(r.maxLx, clampedLx + eps);
+      }
 
-      const yUP = this._evalRampSurfaceY(r, clampedLx, Math.min(r.length, clampedU + eps));
-      const yUM = this._evalRampSurfaceY(r, clampedLx, Math.max(0, clampedU - eps));
-      const dU = Math.max(0.01, Math.min(r.length, clampedU + eps) - Math.max(0, clampedU - eps));
-      const dydU = (yUP - yUM) / dU;
+      const dLx = Math.max(0.01, sampleLxB - sampleLxA);
+      const dydLx =
+        (this._evalRampSurfaceY(r, sampleLxB, clampedU) -
+          this._evalRampSurfaceY(r, sampleLxA, clampedU)) /
+        dLx;
 
-      // Local tangents in world space:
-      // T_lx = (cosY, dydLx, -sinY)
-      // T_u  = (-sinY, dydU, -cosY)
-      // Upward normal = T_u x T_lx
-      const tLxX = r.cosY;
-      const tLxY = dydLx;
-      const tLxZ = -r.sinY;
+      const uA = Math.max(0, clampedU - eps);
+      const uB = Math.min(r.length, clampedU + eps);
+      const dU = Math.max(0.01, uB - uA);
+      const dydU =
+        (this._evalRampSurfaceY(r, clampedLx, uB) -
+          this._evalRampSurfaceY(r, clampedLx, uA)) /
+        dU;
 
-      const tUX = -r.sinY;
-      const tUY = dydU;
-      const tUZ = -r.cosY;
+      const tLxX = r.cosY, tLxY = dydLx, tLxZ = -r.sinY;
+      const tUX = -r.sinY, tUY = dydU, tUZ = -r.cosY;
 
       const nx = tUY * tLxZ - tUZ * tLxY;
       const ny = tUZ * tLxX - tUX * tLxZ;
@@ -688,14 +859,15 @@ export class SurfCourse {
       const normal = new THREE.Vector3(nx / nLen, ny / nLen, nz / nLen);
       if (normal.y < 0) normal.negate();
 
-      // Signed vertical-to-normal distance from surface
+      // Signed perpendicular distance from the surf plane
       const dy = pos.y - surfY;
-      const signedDist = dy * normal.y; // projection along normal since (px,pz) is above (clampedLx, clampedU)
+      const signedDist = dy * normal.y;
 
-      // Capture zone: touching surface or slightly penetrated (prevents tunneling at 90 m/s!)
-      if (signedDist <= radius && signedDist >= -3.6) {
-        if (signedDist < minPen) {
-          minPen = signedDist;
+      // Capture only from the TOP / surfable side of the ramp (tight underside guard prevents clipping under)
+      if (signedDist <= radius && signedDist >= -2.4) {
+        const absD = Math.abs(signedDist);
+        if (absD < minAbsDist) {
+          minAbsDist = absD;
           let faceSide = 0;
           if (r.type !== 'kicker') {
             if (r.type === 'right_ramp') faceSide = 1;
@@ -711,10 +883,9 @@ export class SurfCourse {
             penetration: radius - signedDist,
             u: clampedU,
             lx: clampedLx,
-            faceSide, // +1 = face slopes down-right (hold A to surf), -1 = face slopes down-left (hold D to surf)
+            faceSide, // +1 right-facing slope (hold A), -1 left-facing slope (hold D)
             isKicker: r.type === 'kicker',
-            nearTopLip: r.type !== 'kicker' && Math.abs(clampedLx) < 1.35,
-            nearExit: clampedU > r.length * 0.85,
+            nearExit: clampedU > r.length * 0.88,
           };
         }
       }
@@ -723,9 +894,6 @@ export class SurfCourse {
     return bestHit;
   }
 
-  /**
-   * Checks if player flew through any aerial boost ring
-   */
   checkRings(pos) {
     let hitRing = null;
     for (const ring of this.rings) {
@@ -744,14 +912,11 @@ export class SurfCourse {
     return hitRing;
   }
 
-  /**
-   * Checks collision with pine trees & granite rocks (only when close to ground)
-   */
   checkObstacleCollision(pos, playerRadius = 0.65) {
     for (let i = 0; i < this.obstacles.length; i++) {
       const o = this.obstacles[i];
       if (Math.abs(pos.z - o.z) > 6) continue;
-      if (pos.y > o.y + o.height) continue; // Safely flying OVER the tree/rock!
+      if (pos.y > o.y + o.height) continue;
 
       const dx = pos.x - o.x;
       const dz = pos.z - o.z;
@@ -763,10 +928,6 @@ export class SurfCourse {
     return null;
   }
 
-  /**
-   * Scatters alpine pine trees & faceted rocks along freeride snow zones,
-   * automatically avoiding surf ramps and takeoff/landing corridors.
-   */
   _scatterForest(zStart, zEnd) {
     const stepZ = 14;
     for (let z = zStart; z > zEnd; z -= stepZ) {
@@ -783,11 +944,9 @@ export class SurfCourse {
         const x = valleyX + offsetX;
         const zOff = z + (r2 - 0.5) * 10;
 
-        // Keep starting straightaway clean
-        if (zOff > -60 && Math.abs(offsetX) < 22) continue;
-
-        // Keep clear of all ramps (plus generous landing/entry clearance!)
-        if (this._isNearAnyRamp(x, zOff, 11.5)) continue;
+        // Keep start platform & Ramp 1 drop zone completely clear
+        if (zOff > -65 && Math.abs(offsetX) < 26) continue;
+        if (this._isNearAnyRamp(x, zOff, 12.5)) continue;
 
         const y = this.terrain.getHeight(x, zOff);
         const isRock = r2 > 0.78;
@@ -833,12 +992,12 @@ export class SurfCourse {
   _isNearAnyRamp(x, z, pad) {
     for (let i = 0; i < this.ramps.length; i++) {
       const r = this.ramps[i];
-      if (z > r.z + pad + 12 || z < r.endZ - pad - 18) continue;
+      if (z > r.z + pad + 14 || z < r.endZ - pad - 18) continue;
       const dx = x - r.x;
       const dz = z - r.z;
       const lx = dx * r.cosY - dz * r.sinY;
       const u = -(dx * r.sinY + dz * r.cosY);
-      if (u > -pad - 10 && u < r.length + pad + 18 && lx > r.minLx - pad && lx < r.maxLx + pad) {
+      if (u > -pad - 12 && u < r.length + pad + 18 && lx > r.minLx - pad && lx < r.maxLx + pad) {
         return true;
       }
     }
@@ -849,7 +1008,7 @@ export class SurfCourse {
     const group = new THREE.Group();
 
     const trunk = new THREE.Mesh(this.trunkGeo, this.trunkMat);
-    trunk.position.y = 1.4;
+    trunk.position.y = 0.7;
     trunk.castShadow = true;
     group.add(trunk);
 

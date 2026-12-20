@@ -43,8 +43,9 @@ class AlpineSurfGame {
     this._bindInputs();
     this._bindUI();
 
-    // Initial world population so menu background shows live 3D alpine slope + rider!
+    // Initial world population so menu background shows live 3D start platform + first ramp!
     this.terrain.update(0);
+    this.course.reset();
     this.course.update(0, 0);
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
@@ -370,6 +371,7 @@ class AlpineSurfGame {
         this.keys.has('KeyF') ||
         this.mouseButtons.has(2),
       mouseDeltaX: this.mouseDeltaX,
+      mouseDrag: this.mouseButtons.has(0),
       pointerLocked: this.pointerLocked,
     };
 
@@ -396,19 +398,19 @@ class AlpineSurfGame {
     const p = this.physics.pos;
     const speed = this.physics.speed;
 
-    // Follow camera smoothly tracks the rider's CS-surf view heading (yaw)
-    // blended with actual velocity direction so air-strafing & surf-wall aiming feel crystal clear!
+    // Follow camera tracks CS-surf aim (yaw) tightly for authentic 1:1 Source surfing feel!
     const velYaw = Math.atan2(-this.physics.vel.x, -this.physics.vel.z);
     let camYaw = this.physics.yaw;
     if (this.physics.state === 'AIRBORNE') {
-      // Keep camera steady during 360/720 trick spins while still tracking mouse surf heading!
       const wrappedYaw = Math.atan2(Math.sin(this.physics.yaw), Math.cos(this.physics.yaw));
       camYaw =
-        Math.abs(this.physics.trickSpinAccum) > 1.4
+        Math.abs(this.physics.trickSpinAccum) > 1.5
           ? velYaw
-          : wrappedYaw * 0.65 + velYaw * 0.35;
+          : wrappedYaw * 0.9 + velYaw * 0.1;
+    } else if (this.physics.state === 'SURFING') {
+      camYaw = this.physics.yaw * 0.92 + velYaw * 0.08;
     } else {
-      camYaw = this.physics.yaw * 0.72 + velYaw * 0.28;
+      camYaw = this.physics.yaw * 0.78 + velYaw * 0.22;
     }
 
     const followDist = 9.2 + Math.min(3.8, speed * 0.045);

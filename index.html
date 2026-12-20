@@ -63,12 +63,12 @@
       <div class="hud-bottom">
         <div class="controls-mini" id="controls-mini">
           <span id="mouse-lock-hint" class="pill-hint">Click canvas for Mouse Surf</span>
-          <span><kbd>A</kbd><kbd>D</kbd> Carve / Surf Strafe</span>
-          <span><kbd>W</kbd><kbd>S</kbd> Tuck / Flip</span>
+          <span><kbd>A</kbd><kbd>D</kbd> Surf Strafe</span>
+          <span><kbd>Q</kbd><kbd>E</kbd> Turnbinds</span>
+          <span><kbd>W</kbd><kbd>S</kbd> Flips / Tuck</span>
           <span><kbd>SPACE</kbd> Pop</span>
-          <span><kbd>SHIFT</kbd> / <kbd>RMB</kbd> Grab</span>
+          <span><kbd>SHIFT</kbd> Grab</span>
           <span><kbd>R</kbd> Reset</span>
-          <span><kbd>H</kbd> Help</span>
         </div>
 
         <div class="telemetry-cluster">
@@ -82,10 +82,12 @@
               <div id="hud-sync-fill" class="sync-bar-fill"></div>
             </div>
             <div class="key-visual">
+              <span id="kv-q" class="kv">Q</span>
               <span id="kv-a" class="kv">A</span>
               <span id="kv-w" class="kv">W</span>
               <span id="kv-s" class="kv">S</span>
               <span id="kv-d" class="kv">D</span>
+              <span id="kv-e" class="kv">E</span>
               <span id="kv-sp" class="kv wide">POP</span>
             </div>
           </div>
@@ -150,12 +152,12 @@
         <!-- How CS-Surf Works Card -->
         <div class="surf-guide">
           <div class="guide-col">
-            <div class="guide-title">🧊 HOW TO SURF RAMPS</div>
-            <p>Land smoothly on angled cyan ice wedges. Hold <strong>A</strong> when the ramp is on your <em>left</em>, or <strong>D</strong> when it's on your <em>right</em>, to hug the wall and build massive speed. Aim up the lip to launch!</p>
+            <div class="guide-title">🧊 SOURCE CS-SURF RAMPS</div>
+            <p>Drop off the launch deck onto 50° cyan ice ramps. Use <strong>A</strong> (ramp on left) or <strong>D</strong> (ramp on right) to hug the wall — no W/S needed! Aim smoothly with <strong>Mouse</strong> or <strong>Q / E</strong> turnbinds.</p>
           </div>
           <div class="guide-col">
-            <div class="guide-title">🌀 AIR-STRAFE &amp; TRICKS</div>
-            <p>In mid-air, hold <strong>A</strong> + sweep mouse left (or <strong>D</strong> + right) to curve &amp; accelerate Source-style. Hold <strong>W/S</strong> to flip, <strong>SHIFT / Right-Click</strong> to grab, and land clean to bank combos.</p>
+            <div class="guide-title">🌀 AIR-STRAFE &amp; FLIPS</div>
+            <p>Air-strafe with <strong>A + Left</strong> or <strong>D + Right</strong> (mouse or <strong>Q / E</strong>) to curve &amp; gain speed between ramps. Hold <strong>W / S</strong> in mid-air for flips and <strong>SHIFT / RMB</strong> for grabs.</p>
           </div>
         </div>
 
@@ -176,13 +178,13 @@
       <div class="modal-card">
         <h2>PAUSED</h2>
         <div class="controls-table">
-          <div><kbd>Mouse</kbd> or <kbd>←</kbd><kbd>→</kbd></div><div>Steer / Smooth Air-Strafe Look</div>
-          <div><kbd>A</kbd> / <kbd>D</kbd></div><div>Carve / Strafe into Surf Ramp / Air-Strafe</div>
-          <div><kbd>W</kbd> / <kbd>S</kbd></div><div>Tuck &amp; Brake (Snow) · Frontflip &amp; Backflip (Air)</div>
+          <div><kbd>Mouse</kbd> or <kbd>Q</kbd><kbd>E</kbd> / <kbd>←</kbd><kbd>→</kbd></div><div>CS-Surf Look &amp; Turnbinds (+left / +right)</div>
+          <div><kbd>A</kbd> / <kbd>D</kbd></div><div>Pure CS-Surf Strafe (Ramp Lock &amp; Air-Strafe)</div>
+          <div><kbd>W</kbd> / <kbd>S</kbd></div><div>Frontflip &amp; Backflip (Air) · Tuck &amp; Brake (Snow)</div>
           <div><kbd>SPACE</kbd></div><div>Ollie / Pop off snow or ramp</div>
           <div><kbd>SHIFT</kbd> / <kbd>RMB</kbd> / <kbd>F</kbd></div><div>Hold for Grabs in mid-air</div>
           <div><kbd>R</kbd></div><div>Instant Restart Run</div>
-          <div><kbd>ESC</kbd> / <kbd>P</kbd></div><div>Pause / Resume</div>
+          <div><kbd>ESC</kbd> / <kbd>P</kbd> / <kbd>H</kbd></div><div>Pause / Toggle Controls Bar</div>
         </div>
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">RESUME</button>
