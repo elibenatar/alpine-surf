@@ -456,6 +456,24 @@ export class SurfPhysics {
         if (strafeInput === -this.surfFaceSide) {
           synced = true;
           this.strafeSync = Math.min(1, this.strafeSync + dt * 5.5);
+
+          // Low-end surf recovery curve: makes boarding a ramp at lower speed forgiving & slingshots you back into the groove!
+          const curSpd = this.vel.length();
+          if (curSpd < SURF_PHYSICS.GROOVE_SPEED) {
+            const deficit = 1 - curSpd / SURF_PHYSICS.GROOVE_SPEED; // 0..1
+            const curveBoost = (0.35 + 0.65 * deficit) * deficit * SURF_PHYSICS.LOW_END_SURF_BOOST;
+            // Push gently along downhill ramp tangent (projected onto ramp plane)
+            let tx = this.vel.x;
+            let ty = this.vel.y;
+            let tz = this.vel.z;
+            if (curSpd < 6) {
+              tx = 0; ty = -0.25; tz = -1;
+            }
+            const tLen = Math.hypot(tx, ty, tz) || 1;
+            this.vel.x += (tx / tLen) * curveBoost * dt;
+            this.vel.y += (ty / tLen) * curveBoost * dt;
+            this.vel.z += (tz / tLen) * curveBoost * dt;
+          }
         }
 
         if (addSpeed > 0) {
@@ -501,13 +519,15 @@ export class SurfPhysics {
           this.vel.z = newVz;
 
           // Reward synced CS air-strafes & zig-zags with crisp tangential speed gain!
+          // Extra low-end curve helps recover speed fast if you dropped below groove speed.
           if (matchingTurn) {
             synced = true;
             this.strafeSync = Math.min(1, this.strafeSync + dt * 5.2);
 
-            // Smooth optimal-turn bell curve: rewards steady sweeps (0.3..3.0 rad/s) just like CS Surf!
             const syncQuality = Math.min(1.0, absYawRate / 0.85) * (absYawRate > 4.5 ? 0.5 : 1.0);
-            const speedGain = 6.2 * syncQuality * this.profile.airAccelScale * dt;
+            const lowEndDeficit = Math.max(0, 1 - hSpd / SURF_PHYSICS.GROOVE_SPEED);
+            const lowEndMult = 1 + lowEndDeficit * SURF_PHYSICS.LOW_END_AIR_BONUS;
+            const speedGain = 6.4 * lowEndMult * syncQuality * this.profile.airAccelScale * dt;
             const invH = 1 / hSpd;
             this.vel.x += this.vel.x * invH * speedGain;
             this.vel.z += this.vel.z * invH * speedGain;
@@ -598,6 +618,16 @@ export class SurfPhysics {
       this.vel.z += (targetVz - this.vel.z) * alignRate;
     }
 
+    // Low-end snow acceleration curve: snappy recovery back into the groove speed (~135 km/h)
+    // without inflating high-speed top end!
+    const curSnowSpd = this.vel.length();
+    if (!this.onStartDeck && !input.back && curSnowSpd < SURF_PHYSICS.GROOVE_SPEED) {
+      const deficit = 1 - curSnowSpd / SURF_PHYSICS.GROOVE_SPEED;
+      const recoveryAccel = SURF_PHYSICS.LOW_END_SNOW_BOOST * Math.pow(deficit, 0.85);
+      this.vel.x += fwdX * recoveryAccel * dt;
+      this.vel.z += fwdZ * recoveryAccel * dt;
+    }
+
     // Start deck smooth drop-in acceleration
     if (this.onStartDeck) {
       this.vel.z -= 7.0 * dt;
@@ -612,8 +642,8 @@ export class SurfPhysics {
       this.vel.z *= brake;
     }
 
-    if (this.vel.z > -13) {
-      this.vel.z -= 14 * dt;
+    if (this.vel.z > -16) {
+      this.vel.z -= 20 * dt;
     }
 
     if (onKicker) {
@@ -624,8 +654,10 @@ export class SurfPhysics {
     this._clipVelocity(n, 1.0);
 
     const spd = this.vel.length();
-    if (spd > 1) {
-      const drag = SURF_PHYSICS.SNOW_BASE_DRAG * spd * dt;
+    if (spd > 18) {
+      // Only ramp aerodynamic drag in once moving briskly so low-speed carving feels free & snappy
+      const dragScale = Math.min(1, (spd - 18) / 18);
+      const drag = SURF_PHYSICS.SNOW_BASE_DRAG * spd * dragScale * dt;
       this.vel.multiplyScalar(Math.max(0, 1 - drag));
     }
     if (spd > SURF_PHYSICS.MAX_SNOW_SPEED && !onKicker) {

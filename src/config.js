@@ -33,6 +33,12 @@ export const SURF_PHYSICS = {
   MAX_SNOW_SPEED: 42.0,        // ~151 km/h max cruising snow speed
   GROUND_STICK_DIST: 1.55,     // Hug gentle snow contours unless intentionally jumping/hitting a kicker
 
+  // Low-end recovery acceleration curve (makes getting back up to groove speed snappy without raising top speed!)
+  GROOVE_SPEED: 38.0,          // ~137 km/h / 760 u/s: sweet-spot flow speed where surf feels great
+  LOW_END_SNOW_BOOST: 16.5,    // Extra downhill acceleration at low speeds (tapers smoothly to 0 at GROOVE_SPEED)
+  LOW_END_SURF_BOOST: 20.0,    // Extra ramp-tangent flow boost when boarding/surfing a ramp at low speed
+  LOW_END_AIR_BONUS: 1.35,     // Extra multiplier on synced air-strafe speed gain when below GROOVE_SPEED
+
   // Ramp boarding & exit polish
   SURF_LIP_LAUNCH_BOOST: 2.0,  // Crisp juicy pop off ramp exit into the next ramp/ring arc
   SURF_OVERBOUNCE: 1.0,        // Source ClipVelocity overbounce = 1.0 (pure parallel slide)
