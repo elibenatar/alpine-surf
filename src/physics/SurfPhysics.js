@@ -179,10 +179,11 @@ export class SurfPhysics {
     // Lateral strafe input: A = -1 (left), D = +1 (right)
     const strafeInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
 
-    // Subtle steering assist ONLY on flat snow when player isn't using mouse/turnbinds
+    // Subtle steering assist when player isn't using mouse/turnbinds (works on snow & smooth air zig-zags)
     const manualTurning = input.pointerLocked || input.mouseDrag || turnBind !== 0;
-    if (!manualTurning && strafeInput !== 0 && this.state === 'GROUND') {
-      yawDelta -= strafeInput * 1.15 * dt;
+    if (!manualTurning && strafeInput !== 0 && this.state !== 'SURFING') {
+      const rate = this.state === 'AIRBORNE' ? 1.05 : 1.15;
+      yawDelta -= strafeInput * rate * dt;
     }
 
     this.yaw += yawDelta;
@@ -429,54 +430,94 @@ export class SurfPhysics {
   }
 
   /**
-   * Exact Source SDK CGameMovement::AirAccelerate (gamemovement.cpp)
-   * Uses ONLY pure lateral A/D strafe for wishdir — never polluted by W/S!
+   * Authentic CS-Surf Air Acceleration:
+   * - On a steep surf ramp (isSurfing): exact Source SDK AirAccelerate + ClipVelocity
+   *   so strafing INTO the wall catches downward slide and locks cleanly onto the ice.
+   * - In mid-air (!isSurfing): energy-conserving CS air-strafing so switching A <-> D
+   *   mid-air (zig-zagging) smoothly carves S-curves and GAINS speed on synced strafes
+   *   without ever slamming on air-brakes!
    */
   _sourceAirAccelerate(dt, strafeInput, actualYawRate, rightX, rightZ, isSurfing) {
     let synced = false;
 
     if (strafeInput !== 0) {
-      // Pure lateral horizontal wish direction (A = -right, D = +right)
-      const wishX = rightX * strafeInput;
-      const wishZ = rightZ * strafeInput;
+      if (isSurfing) {
+        // Exact Source SDK gamemovement.cpp AirAccelerate on surf ramp faces
+        const wishX = rightX * strafeInput;
+        const wishZ = rightZ * strafeInput;
 
-      const wishSpeed = SURF_PHYSICS.AIR_WISH_SPEED; // 320 u/s (uncapped, used in accelspeed!)
-      const wishSpdCapped = Math.min(wishSpeed, SURF_PHYSICS.AIR_SPEED_CAP); // 30 u/s cap!
+        const wishSpeed = SURF_PHYSICS.AIR_WISH_SPEED;
+        const wishSpdCapped = Math.min(wishSpeed, SURF_PHYSICS.AIR_SPEED_CAP);
 
-      // Determine veer amount along wishdir
-      const currentSpeed = this.vel.x * wishX + this.vel.z * wishZ;
-      const addSpeed = wishSpdCapped - currentSpeed;
+        const currentSpeed = this.vel.x * wishX + this.vel.z * wishZ;
+        const addSpeed = wishSpdCapped - currentSpeed;
 
-      // Pressing INTO the surf ramp face: A (-1) on right face (+1), D (+1) on left face (-1)
-      if (isSurfing && strafeInput === -this.surfFaceSide) {
-        synced = true;
-        this.strafeSync = Math.min(1, this.strafeSync + dt * 5.5);
-      }
+        // Pressing INTO the surf ramp face: A (-1) on right face (+1), D (+1) on left face (-1)
+        if (strafeInput === -this.surfFaceSide) {
+          synced = true;
+          this.strafeSync = Math.min(1, this.strafeSync + dt * 5.5);
+        }
 
-      if (addSpeed > 0) {
-        const svAccel = SURF_PHYSICS.SV_AIRACCELERATE * this.profile.airAccelScale;
-        let accelSpeed = svAccel * wishSpeed * dt;
-        if (accelSpeed > addSpeed) accelSpeed = addSpeed;
+        if (addSpeed > 0) {
+          const svAccel = SURF_PHYSICS.SV_AIRACCELERATE * this.profile.airAccelScale;
+          let accelSpeed = svAccel * wishSpeed * dt;
+          if (accelSpeed > addSpeed) accelSpeed = addSpeed;
 
-        this.vel.x += accelSpeed * wishX;
-        this.vel.z += accelSpeed * wishZ;
+          this.vel.x += accelSpeed * wishX;
+          this.vel.z += accelSpeed * wishZ;
+        }
+      } else {
+        // Energy-conserving CS-Surf Mid-Air Strafing & Zig-Zagging!
+        const hSpd = Math.hypot(this.vel.x, this.vel.z);
 
-        if (!isSurfing) {
-          // Mid-air CS strafe sync: holding A (-1) while turning left (yawRate > 0)
-          // or holding D (+1) while turning right (yawRate < 0)
-          if (
-            (strafeInput < 0 && actualYawRate > 0.08) ||
-            (strafeInput > 0 && actualYawRate < -0.08)
-          ) {
+        if (hSpd < 8.0) {
+          // Low-speed fallback: direct lateral impulse
+          const wishX = rightX * strafeInput;
+          const wishZ = rightZ * strafeInput;
+          this.vel.x += wishX * 22.0 * dt;
+          this.vel.z += wishZ * 22.0 * dt;
+        } else {
+          // Check CS strafe sync: A (-1) + turning left (yawRate > 0) OR D (+1) + turning right (yawRate < 0)
+          const matchingTurn =
+            (strafeInput < 0 && actualYawRate > 0.06) ||
+            (strafeInput > 0 && actualYawRate < -0.06);
+
+          const absYawRate = Math.abs(actualYawRate);
+
+          // Curve horizontal velocity smoothly in strafe direction (strictly conserving speed!)
+          // Positive angle rotates velocity left (counter-clockwise in XZ where -Z is forward, +X is right)
+          // Wait: for forward (0, -1), rotating LEFT toward (-1, 0):
+          //   x' = x*cos(a) + z*sin(a), z' = -x*sin(a) + z*cos(a)
+          // Check a > 0 on (0, -1): x' = -sin(a) < 0 (LEFT!), z' = -cos(a) (FWD!). Exact!
+          const turnAssist = matchingTurn ? Math.min(absYawRate, 2.2) * 0.55 : 0;
+          const curveRate = (0.95 + turnAssist) * this.profile.airAccelScale;
+          const dAngle = -strafeInput * curveRate * dt; // A (-1) -> +dAngle (LEFT), D (+1) -> -dAngle (RIGHT)
+
+          const cosA = Math.cos(dAngle);
+          const sinA = Math.sin(dAngle);
+          const newVx = this.vel.x * cosA + this.vel.z * sinA;
+          const newVz = -this.vel.x * sinA + this.vel.z * cosA;
+          this.vel.x = newVx;
+          this.vel.z = newVz;
+
+          // Reward synced CS air-strafes & zig-zags with crisp tangential speed gain!
+          if (matchingTurn) {
             synced = true;
-            this.strafeSync = Math.min(1, this.strafeSync + dt * 5.0);
+            this.strafeSync = Math.min(1, this.strafeSync + dt * 5.2);
+
+            // Smooth optimal-turn bell curve: rewards steady sweeps (0.3..3.0 rad/s) just like CS Surf!
+            const syncQuality = Math.min(1.0, absYawRate / 0.85) * (absYawRate > 4.5 ? 0.5 : 1.0);
+            const speedGain = 6.2 * syncQuality * this.profile.airAccelScale * dt;
+            const invH = 1 / hSpd;
+            this.vel.x += this.vel.x * invH * speedGain;
+            this.vel.z += this.vel.z * invH * speedGain;
           }
         }
       }
     }
 
     if (!synced) {
-      this.strafeSync = Math.max(0, this.strafeSync - dt * 3.2);
+      this.strafeSync = Math.max(0, this.strafeSync - dt * 3.0);
     }
   }
 

@@ -21,7 +21,7 @@ export const SURF_PHYSICS = {
   MAX_VELOCITY: 78.0,          // ~280 km/h / 1560 u/s blistering top speed cap
 
   // Turnbinds (+left / +right via Q/E or ArrowLeft/ArrowRight) & Mouse sensitivity
-  TURN_BIND_YAWSPEED: 2.05,    // Smooth constant Source cl_yawspeed (rad/s)
+  TURN_BIND_YAWSPEED: 1.55,    // Smooth Source cl_yawspeed (rad/s) matched to optimal air-strafe curve rate
   MOUSE_SENSITIVITY: 0.0022,
 
   // Ground snow carving (planted, controlled alpine speeds: ~90-150 km/h)
