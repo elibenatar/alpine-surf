@@ -1,0 +1,514 @@
+import * as THREE from 'three';
+import { AlpineTerrain } from './world/Terrain.js';
+import { SurfCourse } from './world/SurfCourse.js';
+import { SurfPhysics } from './physics/SurfPhysics.js';
+import { RiderMesh } from './entities/RiderMesh.js';
+import { ParticleSystem } from './vfx/Particles.js';
+import { SoundEngine } from './audio/SoundEngine.js';
+import { HUD } from './ui/HUD.js';
+
+class AlpineSurfGame {
+  constructor() {
+    this.canvas = document.getElementById('game-canvas');
+    this.gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'crashed'
+    this.selectedRider = 'snowboard';
+
+    this._initRendererAndScene();
+    this._initLightingAndSky();
+
+    // Core subsystems
+    this.terrain = new AlpineTerrain(this.scene);
+    this.course = new SurfCourse(this.scene, this.terrain);
+    this.physics = new SurfPhysics(this.terrain, this.course);
+    this.rider = new RiderMesh(this.scene);
+    this.particles = new ParticleSystem(this.scene);
+    this.sound = new SoundEngine();
+    this.hud = new HUD();
+
+    // Input state
+    this.keys = new Set();
+    this.mouseButtons = new Set();
+    this.mouseDeltaX = 0;
+    this.jumpQueued = false;
+    this.pointerLocked = false;
+
+    // Camera state
+    this.camPos = new THREE.Vector3(0, 12, 16);
+    this.camLookAt = new THREE.Vector3(0, 0, -25);
+    this.camRoll = 0;
+    this.menuOrbitAngle = 0;
+
+    // Physics event hooks -> VFX, Audio, & HUD toasts
+    this._bindPhysicsEvents();
+    this._bindInputs();
+    this._bindUI();
+
+    // Initial world population so menu background shows live 3D alpine slope + rider!
+    this.terrain.update(0);
+    this.course.update(0, 0);
+    this.physics.reset(this.selectedRider);
+    this.rider.setRiderType(this.selectedRider);
+    this.rider.update(this.physics, 0.016);
+
+    // Fixed-timestep loop
+    this.lastTime = performance.now();
+    this.accumulator = 0;
+    this.fixedDt = 1 / 120;
+    requestAnimationFrame((t) => this._loop(t));
+  }
+
+  _initRendererAndScene() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x88c3ea);
+    this.scene.fog = new THREE.FogExp2(0x9ed0f0, 0.0024);
+
+    this.camera = new THREE.PerspectiveCamera(
+      66,
+      window.innerWidth / window.innerHeight,
+      0.2,
+      1100
+    );
+
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  }
+
+  _initLightingAndSky() {
+    // Crisp crisp alpine sky dome gradient (golden horizon -> deep cobalt zenith)
+    const skyGeo = new THREE.SphereGeometry(850, 24, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        topColor: { value: new THREE.Color(0x164c8c) },
+        midColor: { value: new THREE.Color(0x7ac1eb) },
+        horizonColor: { value: new THREE.Color(0xffe1c2) },
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = position;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 horizonColor;
+        varying vec3 vWorldPos;
+        void main() {
+          float h = normalize(vWorldPos).y;
+          vec3 col = mix(horizonColor, midColor, smoothstep(-0.08, 0.28, h));
+          col = mix(col, topColor, smoothstep(0.24, 0.85, h));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.skyDome = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(this.skyDome);
+
+    // Hemisphere ambient alpine bounce light
+    const hemi = new THREE.HemisphereLight(0xdbf0ff, 0x5c7ca3, 0.95);
+    this.scene.add(hemi);
+
+    // Warm golden-hour directional sun following the player for crisp shadows
+    this.sunLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.width = 2048;
+    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 260;
+    const d = 85;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+  }
+
+  _bindPhysicsEvents() {
+    this.physics.onEvent = (type, data) => {
+      if (type === 'jump') {
+        this.sound.playJump();
+        this.particles.burst(this.physics.pos, 14, 0xffffff, 7);
+      } else if (type === 'surf_catch') {
+        this.sound.playSurfCatch(data.chain);
+        this.particles.burst(this.physics.pos, 22, 0x38e8ff, 11);
+        const label = data.chain > 1 ? `SURF CHAIN x${data.chain}!` : 'CLEAN SURF CATCH!';
+        this.hud.pushToast(`${label} +${data.points}`, 'cyan');
+      } else if (type === 'surf_launch') {
+        this.particles.burst(this.physics.pos, 18, 0x62f2ff, 10);
+      } else if (type === 'ring') {
+        this.sound.playRingBoost();
+        this.particles.burst(this.physics.pos, 32, 0xffcf40, 14);
+        this.hud.pushToast(`RING BOOST +${data.points}`, 'gold');
+      } else if (type === 'trick_pop') {
+        this.sound.playTrickPop();
+      } else if (type === 'trick_banked') {
+        this.sound.playTrickBanked(data.multiplier);
+        this.particles.burst(this.physics.pos, 24, 0x4dffb8, 10);
+        const topLabel = data.labels.slice(0, 2).join(' + ');
+        this.hud.pushToast(`${topLabel || 'STYLISH LANDING'} +${data.points.toLocaleString()}`, 'mint');
+      } else if (type === 'land_soft') {
+        this.particles.burst(this.physics.pos, 14, 0xeef8ff, 7);
+      } else if (type === 'crash') {
+        this.sound.playCrash();
+        this.particles.burst(this.physics.pos, 48, 0xffffff, 16);
+        this.hud.pushToast(data.reason, 'coral');
+        this._exitPointerLock();
+        setTimeout(() => {
+          if (this.physics.crashed && this.gameState === 'playing') {
+            this.gameState = 'crashed';
+            this.hud.showCrashSummary(this.physics);
+          }
+        }, 680);
+      }
+    };
+  }
+
+  _bindInputs() {
+    window.addEventListener('keydown', (e) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+      }
+
+      if (!this.keys.has(e.code)) {
+        if (e.code === 'Space' && this.gameState === 'playing') {
+          this.jumpQueued = true;
+        }
+        if (e.code === 'KeyR' && (this.gameState === 'playing' || this.gameState === 'crashed' || this.gameState === 'paused')) {
+          this.startRun();
+        }
+        if ((e.code === 'KeyP' || e.code === 'Escape') && this.gameState === 'playing') {
+          // If pointer lock was just released by Escape, don't force pause immediately unless P pressed or already unlocked
+          if (e.code === 'KeyP' || !this.pointerLocked) {
+            this.pauseGame();
+          }
+        } else if ((e.code === 'KeyP' || e.code === 'Escape') && this.gameState === 'paused') {
+          this.resumeGame();
+        }
+        if (e.code === 'KeyH' && this.gameState === 'playing') {
+          this.hud.toggleControlsHint();
+        }
+      }
+      this.keys.add(e.code);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (this.gameState === 'playing') {
+        if (this.pointerLocked || this.mouseButtons.has(0)) {
+          this.mouseDeltaX += e.movementX || 0;
+        }
+      }
+    });
+
+    this.canvas.addEventListener('mousedown', (e) => {
+      this.mouseButtons.add(e.button);
+      if (this.gameState === 'playing' && !this.pointerLocked && e.button === 0) {
+        this._requestPointerLock();
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      this.mouseButtons.delete(e.button);
+    });
+
+    this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === this.canvas;
+      this.hud.setPointerLocked(this.pointerLocked);
+    });
+  }
+
+  _bindUI() {
+    const selectRider = (id) => {
+      this.selectedRider = id;
+      this.hud.setSelectedRider(id);
+      this.rider.setRiderType(id);
+      this.physics.setProfile(id);
+    };
+
+    document.getElementById('btn-rider-snowboard').addEventListener('click', () => selectRider('snowboard'));
+    document.getElementById('btn-rider-skier').addEventListener('click', () => selectRider('skier'));
+
+    document.getElementById('btn-play').addEventListener('click', () => {
+      this.sound.init();
+      this.startRun(true);
+    });
+
+    document.getElementById('btn-sound-toggle').addEventListener('click', () => {
+      this.sound.init();
+      const next = !this.sound.enabled;
+      this.sound.setEnabled(next);
+      this.hud.setSoundButton(next);
+    });
+
+    document.getElementById('btn-resume').addEventListener('click', () => this.resumeGame());
+    document.getElementById('btn-pause-restart').addEventListener('click', () => this.startRun(true));
+    document.getElementById('btn-pause-menu').addEventListener('click', () => this.returnToMenu());
+
+    document.getElementById('btn-retry').addEventListener('click', () => this.startRun(true));
+    document.getElementById('btn-crash-menu').addEventListener('click', () => this.returnToMenu());
+  }
+
+  _requestPointerLock() {
+    try {
+      if (this.canvas.requestPointerLock) {
+        const res = this.canvas.requestPointerLock();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      }
+    } catch {
+      // gracefully fall back to keyboard / drag steering
+    }
+  }
+
+  _exitPointerLock() {
+    try {
+      if (document.pointerLockElement && document.exitPointerLock) {
+        document.exitPointerLock();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  startRun(tryLock = false) {
+    this.sound.init();
+    this.keys.clear();
+    this.mouseDeltaX = 0;
+    this.jumpQueued = false;
+
+    this.terrain.reset();
+    this.course.reset();
+    this.particles.reset();
+
+    this.terrain.update(0);
+    this.course.update(0, 0);
+
+    this.physics.reset(this.selectedRider);
+    this.rider.setRiderType(this.selectedRider);
+    this.rider.update(this.physics, 0.016);
+
+    // Snap camera behind rider cleanly
+    this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
+    this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
+    this.camRoll = 0;
+
+    this.gameState = 'playing';
+    this.hud.showScreen('playing');
+    this.hud.setSelectedRider(this.selectedRider);
+    this.hud.pushToast('DROP IN · SURF THE CYAN RAMPS!', 'cyan');
+
+    if (tryLock) {
+      this._requestPointerLock();
+    }
+  }
+
+  pauseGame() {
+    this.gameState = 'paused';
+    this._exitPointerLock();
+    this.hud.showScreen('paused');
+  }
+
+  resumeGame() {
+    this.gameState = 'playing';
+    this.hud.showScreen('playing');
+    this._requestPointerLock();
+  }
+
+  returnToMenu() {
+    this._exitPointerLock();
+    this.gameState = 'menu';
+    this.terrain.reset();
+    this.course.reset();
+    this.particles.reset();
+    this.terrain.update(0);
+    this.course.update(0, 0);
+    this.physics.reset(this.selectedRider);
+    this.rider.setRiderType(this.selectedRider);
+    this.hud.showScreen('menu');
+  }
+
+  _readInput() {
+    const input = {
+      left: this.keys.has('KeyA'),
+      right: this.keys.has('KeyD'),
+      forward: this.keys.has('KeyW') || this.keys.has('ArrowUp'),
+      back: this.keys.has('KeyS') || this.keys.has('ArrowDown'),
+      turnLeft: this.keys.has('ArrowLeft') || this.keys.has('KeyQ'),
+      turnRight: this.keys.has('ArrowRight') || this.keys.has('KeyE'),
+      jump: this.keys.has('Space'),
+      jumpPressed: this.jumpQueued,
+      grab:
+        this.keys.has('ShiftLeft') ||
+        this.keys.has('ShiftRight') ||
+        this.keys.has('KeyF') ||
+        this.mouseButtons.has(2),
+      mouseDeltaX: this.mouseDeltaX,
+      pointerLocked: this.pointerLocked,
+    };
+
+    // Consume single-step deltas
+    this.mouseDeltaX = 0;
+    this.jumpQueued = false;
+    return input;
+  }
+
+  _updateCamera(dt) {
+    if (this.gameState === 'menu') {
+      // Cinematic slow orbit around the rider overlooking the alpine surf valley!
+      this.menuOrbitAngle += dt * 0.22;
+      const p = this.physics.pos;
+      const ox = Math.sin(this.menuOrbitAngle) * 7.5;
+      const oz = Math.cos(this.menuOrbitAngle) * 7.5 + 3.5;
+      this.camera.position.set(p.x + ox, p.y + 3.4, p.z + oz);
+      this.camera.lookAt(p.x, p.y + 0.4, p.z - 14);
+      this.camera.fov += (60 - this.camera.fov) * Math.min(1, dt * 4);
+      this.camera.updateProjectionMatrix();
+      return;
+    }
+
+    const p = this.physics.pos;
+    const speed = this.physics.speed;
+
+    // Follow camera smoothly tracks the rider's CS-surf view heading (yaw)
+    // blended with actual velocity direction so air-strafing & surf-wall aiming feel crystal clear!
+    const velYaw = Math.atan2(-this.physics.vel.x, -this.physics.vel.z);
+    let camYaw = this.physics.yaw;
+    if (this.physics.state === 'AIRBORNE') {
+      // Keep camera steady during 360/720 trick spins while still tracking mouse surf heading!
+      const wrappedYaw = Math.atan2(Math.sin(this.physics.yaw), Math.cos(this.physics.yaw));
+      camYaw =
+        Math.abs(this.physics.trickSpinAccum) > 1.4
+          ? velYaw
+          : wrappedYaw * 0.65 + velYaw * 0.35;
+    } else {
+      camYaw = this.physics.yaw * 0.72 + velYaw * 0.28;
+    }
+
+    const followDist = 9.2 + Math.min(3.8, speed * 0.045);
+    const followHeight = 3.8 + (this.physics.state === 'SURFING' ? 0.5 : 0);
+
+    const desiredPos = new THREE.Vector3(
+      p.x + Math.sin(camYaw) * followDist,
+      p.y + followHeight,
+      p.z + Math.cos(camYaw) * followDist
+    );
+
+    // Keep camera above terrain snow
+    const camGround = this.terrain.getHeight(desiredPos.x, desiredPos.z) + 1.8;
+    if (desiredPos.y < camGround) desiredPos.y = camGround;
+
+    const posLerp = 1 - Math.exp(-10.5 * dt);
+    this.camPos.lerp(desiredPos, posLerp);
+
+    // Look ahead down the slope along view heading
+    const desiredLook = new THREE.Vector3(
+      p.x - Math.sin(camYaw) * 22,
+      p.y - 1.6,
+      p.z - Math.cos(camYaw) * 22
+    );
+    const lookLerp = 1 - Math.exp(-13.5 * dt);
+    this.camLookAt.lerp(desiredLook, lookLerp);
+
+    this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camLookAt);
+
+    // Dynamic subtle camera bank roll when carving & locking onto CS surf walls!
+    const targetRoll =
+      this.physics.state === 'SURFING'
+        ? this.physics.surfFaceSide * 0.095
+        : -this.physics.carveLean * 0.045;
+    this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 7);
+    this.camera.rotation.z += this.camRoll;
+
+    // Speed-driven dynamic FOV warp (64° -> 88° at blistering surf velocities!)
+    const targetFov = 64 + Math.min(25, Math.max(0, (speed - 18) * 0.36));
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
+    this.camera.updateProjectionMatrix();
+  }
+
+  _updateEnvironment() {
+    const p = this.physics.pos;
+    this.skyDome.position.copy(p);
+
+    // Keep directional sun & shadow frustum locked onto rider
+    this.sunLight.position.set(p.x + 65, p.y + 85, p.z + 35);
+    this.sunLight.target.position.set(p.x, p.y - 10, p.z - 35);
+    this.sunLight.target.updateMatrixWorld();
+  }
+
+  _loop(now) {
+    requestAnimationFrame((t) => this._loop(t));
+
+    const frameDt = Math.min(0.05, (now - this.lastTime) / 1000);
+    this.lastTime = now;
+
+    if (this.gameState === 'playing') {
+      const input = this._readInput();
+      this.accumulator += frameDt;
+
+      // Distribute mouseDeltaX cleanly across physics substeps
+      const steps = Math.max(1, Math.floor(this.accumulator / this.fixedDt));
+      const perStepMouse = input.mouseDeltaX / steps;
+
+      let stepIdx = 0;
+      while (this.accumulator >= this.fixedDt) {
+        const subInput = {
+          ...input,
+          mouseDeltaX: perStepMouse,
+          jumpPressed: stepIdx === 0 && input.jumpPressed,
+        };
+        this.physics.step(this.fixedDt, subInput);
+        this.accumulator -= this.fixedDt;
+        stepIdx++;
+      }
+
+      this.terrain.update(this.physics.pos.z);
+      this.course.update(this.physics.pos.z, frameDt);
+      this.rider.update(this.physics, frameDt);
+      this.particles.update(this.physics, frameDt);
+      this.hud.update(this.physics, input);
+      this.sound.updateContinuous(this.physics, true);
+    } else {
+      this.sound.updateContinuous(this.physics, false);
+      if (this.gameState === 'menu') {
+        this.rider.update(this.physics, frameDt);
+        this.particles.update(this.physics, frameDt);
+      }
+    }
+
+    this._updateCamera(frameDt);
+    this._updateEnvironment();
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new AlpineSurfGame();
+});
