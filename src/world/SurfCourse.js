@@ -1031,15 +1031,38 @@ export class SurfCourse {
    * - 1: Neon Void (glowing synthwave plasma energy sheet & suspended crystal monoliths)
    * - 2: Volcanic Rift (glowing molten lava riverbed & rising ember spires)
    */
+  _buildAbyssFloorMesh(zStart, zEnd, grade, depthBelow, halfWidth, mat) {
+    const segs = 24;
+    const positions = [];
+    const indices = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const z = zStart - t * (zStart - zEnd);
+      const cx = this.terrain.getValleyCenterX(z);
+      const y = z * grade - depthBelow;
+      positions.push(cx - halfWidth, y, z);
+      positions.push(cx + halfWidth, y, z);
+      if (i > 0) {
+        const a = (i - 1) * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return new THREE.Mesh(geo, mat);
+  }
+
   _addAbyssBackdrop(zStart, zEnd, themeIdx, grade) {
     const group = new THREE.Group();
     const spanLen = zStart - zEnd;
-    const zMid = (zStart + zEnd) * 0.5;
-    const cMidX = this.terrain.getValleyCenterX(zMid);
-    const baseYMid = zMid * grade;
 
     if (themeIdx === 0) {
-      // Sea of sunlit low-poly alpine cloudbanks floating 28-44m below the ramps
+      // Sea of sunlit low-poly alpine cloudbanks floating 32-48m below the ramps
       const cloudGeo = new THREE.DodecahedronGeometry(1.0, 1);
       for (let i = 0; i < 24; i++) {
         const s1 = Math.sin(this.runSeed + i * 37.1) * 43758.5453;
@@ -1048,7 +1071,7 @@ export class SurfCourse {
         const r2 = s2 - Math.floor(s2);
         const cz = zStart - (i / 24) * spanLen;
         const cx = this.terrain.getValleyCenterX(cz) + (r1 - 0.5) * 115;
-        const cy = cz * grade - 30 - r2 * 16;
+        const cy = cz * grade - 34 - r2 * 16;
 
         const puff = new THREE.Mesh(cloudGeo, this.cloudMat);
         puff.position.set(cx, cy, cz);
@@ -1056,20 +1079,16 @@ export class SurfCourse {
         group.add(puff);
       }
     } else if (themeIdx === 1) {
-      // Glowing Neon Plasma Abyss plane + floating crystal monoliths far below
-      const slopeAngle = Math.atan(grade);
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(150, spanLen + 30), this.neonVoidMat);
-      plane.position.set(cMidX, baseYMid - 42, zMid);
-      plane.rotation.x = -Math.PI * 0.5 + slopeAngle;
-      group.add(plane);
+      // Glowing Neon Plasma Abyss ribbon following the valley floor 48m below the slope!
+      group.add(this._buildAbyssFloorMesh(zStart + 10, zEnd - 10, grade, 48, 78, this.neonVoidMat));
 
       for (let i = 0; i < 16; i++) {
         const s1 = Math.sin(this.runSeed + i * 53.7) * 43758.5453;
         const r1 = s1 - Math.floor(s1);
         const cz = zStart - (i / 16) * spanLen;
         const side = i % 2 === 0 ? 1 : -1;
-        const cx = this.terrain.getValleyCenterX(cz) + side * (26 + r1 * 32);
-        const cy = cz * grade - 28 - r1 * 10;
+        const cx = this.terrain.getValleyCenterX(cz) + side * (32 + r1 * 28);
+        const cy = cz * grade - 38 - r1 * 10;
 
         const spire = new THREE.Mesh(this.spireGeo, this.crystalMat);
         spire.position.set(cx, cy, cz);
@@ -1078,20 +1097,16 @@ export class SurfCourse {
         group.add(spire);
       }
     } else if (themeIdx === 2) {
-      // Molten Lava Rift glowing far below the ramps + volcanic spires
-      const slopeAngle = Math.atan(grade);
-      const lava = new THREE.Mesh(new THREE.PlaneGeometry(150, spanLen + 30), this.lavaMat);
-      lava.position.set(cMidX, baseYMid - 44, zMid);
-      lava.rotation.x = -Math.PI * 0.5 + slopeAngle;
-      group.add(lava);
+      // Molten Lava Rift glowing 48m below the slope + outer volcanic spires
+      group.add(this._buildAbyssFloorMesh(zStart + 10, zEnd - 10, grade, 48, 78, this.lavaMat));
 
       for (let i = 0; i < 14; i++) {
         const s1 = Math.sin(this.runSeed + i * 73.1) * 43758.5453;
         const r1 = s1 - Math.floor(s1);
         const cz = zStart - (i / 14) * spanLen;
         const side = i % 2 === 0 ? 1 : -1;
-        const cx = this.terrain.getValleyCenterX(cz) + side * (28 + r1 * 28);
-        const cy = cz * grade - 32;
+        const cx = this.terrain.getValleyCenterX(cz) + side * (32 + r1 * 26);
+        const cy = cz * grade - 40;
 
         const spire = new THREE.Mesh(this.spireGeo, this.rockMat);
         spire.position.set(cx, cy, cz);
@@ -1099,20 +1114,16 @@ export class SurfCourse {
         group.add(spire);
       }
     } else {
-      // Aurora Abyss: glowing emerald aurora mist plane + suspended icy crystal monoliths!
-      const slopeAngle = Math.atan(grade);
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(150, spanLen + 30), this.auroraVoidMat);
-      plane.position.set(cMidX, baseYMid - 42, zMid);
-      plane.rotation.x = -Math.PI * 0.5 + slopeAngle;
-      group.add(plane);
+      // Aurora Abyss: glowing emerald aurora floor 48m below the slope + outer icy crystal monoliths!
+      group.add(this._buildAbyssFloorMesh(zStart + 10, zEnd - 10, grade, 48, 78, this.auroraVoidMat));
 
       for (let i = 0; i < 18; i++) {
         const s1 = Math.sin(this.runSeed + i * 61.9) * 43758.5453;
         const r1 = s1 - Math.floor(s1);
         const cz = zStart - (i / 18) * spanLen;
         const side = i % 2 === 0 ? 1 : -1;
-        const cx = this.terrain.getValleyCenterX(cz) + side * (24 + r1 * 34);
-        const cy = cz * grade - 26 - r1 * 12;
+        const cx = this.terrain.getValleyCenterX(cz) + side * (32 + r1 * 28);
+        const cy = cz * grade - 38 - r1 * 10;
 
         const spire = new THREE.Mesh(this.spireGeo, this.iceCrystalMat);
         spire.position.set(cx, cy, cz);
