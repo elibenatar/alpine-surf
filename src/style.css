@@ -905,6 +905,22 @@ kbd {
   line-height: 1.3;
 }
 
+/* Pure CSS instant mobile fallback on coarse touch devices (unless user explicitly forces desktop) */
+@media (any-pointer: coarse), (hover: none) {
+  body:not(.force-desktop) .desktop-guide,
+  body:not(.force-desktop) .controls-mini,
+  body:not(.force-desktop) .key-visual,
+  body:not(.force-desktop) .desktop-only {
+    display: none !important;
+  }
+  body:not(.force-desktop) .mobile-guide {
+    display: grid;
+  }
+  body:not(.force-desktop) .mobile-hud-actions {
+    display: flex;
+  }
+}
+
 /* Mobile / Touch Mode Styling */
 body.is-mobile .desktop-guide,
 body.is-mobile .controls-mini,

@@ -1,15 +1,16 @@
 /**
- * Single-thumb floating touch controller for mobile phones & tablets:
- * - Touch & hold anywhere on canvas to anchor a floating virtual stick
+ * Bulletproof single-thumb floating touch controller for mobile phones & tablets (Android Chrome / Pixel / iOS Safari):
+ * - Detects mobile via (any-pointer: coarse), (hover: none), userAgentData.mobile, UA, maxTouchPoints, or first touch/pointerType==='touch'
+ * - Touch & hold anywhere on gameplay screen to anchor a floating virtual stick
  * - Slide Left / Right -> analog carve, CS-surf ramp lock, & synced air-strafing
  * - Slide Up / Down -> Tuck / Brake on snow, Frontflip / Backflip in mid-air
  * - Dynamic anchor follow lets you reverse Left <-> Right or Up <-> Down instantly!
  * - Double-tap (or tap POP button) jumps; optional GRAB pill holds aerial grabs
  */
 export class TouchController {
-  constructor(canvas, onMobileDetected) {
+  constructor(canvas, onModeChange) {
     this.canvas = canvas;
-    this.onMobileDetected = onMobileDetected;
+    this.onModeChange = onModeChange;
 
     this.isMobile = this._detectMobile();
     this.enabled = false; // true only while gameState === 'playing'
@@ -29,8 +30,9 @@ export class TouchController {
     this.grabHeld = false;
 
     this.maxRadius = 56;
-    this.deadzone = 9;
+    this.deadzone = 8;
 
+    this.appEl = document.getElementById('app') || document.body;
     this.padEl = document.getElementById('touch-pad-visual');
     this.knobEl = document.getElementById('touch-knob');
     this.actionBtnsEl = document.getElementById('mobile-action-btns');
@@ -38,26 +40,38 @@ export class TouchController {
     this.btnPop = document.getElementById('btn-touch-pop');
     this.btnGrab = document.getElementById('btn-touch-grab');
 
-    if (this.isMobile) {
-      document.body.classList.add('is-mobile');
-    }
-
+    this._applyBodyClass();
     this._bindEvents();
   }
 
   _detectMobile() {
-    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    const touchPoints = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
-    const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-    return Boolean(coarse || uaMobile || (touchPoints && window.innerWidth <= 1024));
+    const anyCoarse =
+      window.matchMedia &&
+      (window.matchMedia('(any-pointer: coarse)').matches ||
+        window.matchMedia('(pointer: coarse)').matches ||
+        window.matchMedia('(hover: none)').matches);
+    const uaDataMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
+    const touchPoints = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+    const uaMobile = /Android|Pixel|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent || '');
+    return Boolean(anyCoarse || uaDataMobile || uaMobile || (touchPoints && Math.min(window.innerWidth, window.innerHeight) <= 1024));
+  }
+
+  _applyBodyClass() {
+    document.body.classList.toggle('is-mobile', this.isMobile);
+    document.body.classList.toggle('force-desktop', !this.isMobile);
+  }
+
+  setMobileMode(flag) {
+    if (this.isMobile === flag) return;
+    this.isMobile = flag;
+    this._applyBodyClass();
+    this.setPlaying(this.enabled);
+    if (this.onModeChange) this.onModeChange(this.isMobile);
   }
 
   _activateMobileMode() {
     if (!this.isMobile) {
-      this.isMobile = true;
-      document.body.classList.add('is-mobile');
-      if (this.onMobileDetected) this.onMobileDetected();
-      this.setPlaying(this.enabled);
+      this.setMobileMode(true);
     }
   }
 
@@ -87,22 +101,33 @@ export class TouchController {
     if (this.btnGrab) this.btnGrab.classList.remove('pressed');
   }
 
+  _isInteractiveTarget(target) {
+    if (!target || typeof target.closest !== 'function') return false;
+    return Boolean(target.closest('button, .overlay, .mobile-hud-actions, .mobile-action-btns'));
+  }
+
   _bindEvents() {
-    // Activate mobile mode automatically if user touches anywhere on the document
+    // Activate mobile mode automatically on any real touch or touch-pointer anywhere
     window.addEventListener(
       'touchstart',
-      () => {
-        this._activateMobileMode();
+      () => this._activateMobileMode(),
+      { passive: true }
+    );
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'touch') this._activateMobileMode();
       },
       { passive: true }
     );
 
-    // Canvas floating single-touch stick
-    this.canvas.addEventListener(
+    // Floating single-touch stick bound on #app (ignores buttons & overlays so no touch is ever missed!)
+    this.appEl.addEventListener(
       'touchstart',
       (e) => {
         this._activateMobileMode();
         if (!this.enabled) return;
+        if (this._isInteractiveTarget(e.target)) return;
         e.preventDefault();
 
         if (!this.hasTouchedOnce) {
@@ -133,7 +158,7 @@ export class TouchController {
       { passive: false }
     );
 
-    this.canvas.addEventListener(
+    this.appEl.addEventListener(
       'touchmove',
       (e) => {
         if (!this.enabled || this.stickTouchId === null) return;
@@ -190,8 +215,8 @@ export class TouchController {
       }
     };
 
-    this.canvas.addEventListener('touchend', endStick, { passive: true });
-    this.canvas.addEventListener('touchcancel', endStick, { passive: true });
+    window.addEventListener('touchend', endStick, { passive: true });
+    window.addEventListener('touchcancel', endStick, { passive: true });
 
     // Optional POP button
     if (this.btnPop) {

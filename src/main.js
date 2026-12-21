@@ -15,7 +15,10 @@ class AlpineSurfGame {
     this.selectedRider = 'snowboard';
 
     // Mobile / Touch controller (auto-detects phone/tablet + activates on first touch)
-    this.touch = new TouchController(this.canvas, () => this._applyMobilePerformanceTuning());
+    this.touch = new TouchController(this.canvas, (isMobile) => {
+      this._applyMobilePerformanceTuning();
+      this._syncModeButton(isMobile);
+    });
 
     this._initRendererAndScene();
     this._initLightingAndSky();
@@ -227,7 +230,7 @@ class AlpineSurfGame {
     });
 
     window.addEventListener('mousemove', (e) => {
-      if (this.gameState === 'playing') {
+      if (this.gameState === 'playing' && !this.touch.isMobile) {
         if (this.pointerLocked || this.mouseButtons.has(0)) {
           this.mouseDeltaX += e.movementX || 0;
         }
@@ -235,6 +238,7 @@ class AlpineSurfGame {
     });
 
     this.canvas.addEventListener('mousedown', (e) => {
+      if (this.touch.isMobile) return;
       this.mouseButtons.add(e.button);
       if (this.gameState === 'playing' && !this.pointerLocked && e.button === 0) {
         this._requestPointerLock();
@@ -283,10 +287,25 @@ class AlpineSurfGame {
     document.getElementById('btn-retry').addEventListener('click', () => this.startRun(true));
     document.getElementById('btn-crash-menu').addEventListener('click', () => this.returnToMenu());
 
+    const btnMode = document.getElementById('btn-mode-toggle');
+    if (btnMode) {
+      this._syncModeButton(this.touch.isMobile);
+      btnMode.addEventListener('click', () => {
+        this.touch.setMobileMode(!this.touch.isMobile);
+      });
+    }
+
     const btnMobPause = document.getElementById('btn-mobile-pause');
     if (btnMobPause) btnMobPause.addEventListener('click', () => this.pauseGame());
     const btnMobRestart = document.getElementById('btn-mobile-restart');
     if (btnMobRestart) btnMobRestart.addEventListener('click', () => this.startRun(false));
+  }
+
+  _syncModeButton(isMobile) {
+    const btnMode = document.getElementById('btn-mode-toggle');
+    if (btnMode) {
+      btnMode.textContent = isMobile ? '📱 TOUCH MODE' : '⌨️ DESKTOP MODE';
+    }
   }
 
   _applyMobilePerformanceTuning() {
@@ -553,6 +572,9 @@ class AlpineSurfGame {
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  new AlpineSurfGame();
-});
+const bootGame = () => new AlpineSurfGame();
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', bootGame);
+} else {
+  bootGame();
+}
