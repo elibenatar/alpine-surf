@@ -102,7 +102,7 @@ export class SurfPhysics {
     this.coyoteTimer = 0;
     this.jumpBuffer = 0;
     this.lastRampId = null;
-    this.onStartDeck = true;
+    this.onStartDeck = Boolean(this.course.startPlatform);
     this.strafeSync = 0;
     this.speedGainRate = 0;
 
@@ -384,7 +384,17 @@ export class SurfPhysics {
       }
     }
 
-    // 7. Check Aerial Boost Rings & Tree/Rock Obstacles
+    // 7. Check Aerial Boost Rings, Stage Transition Portals & Tree/Rock Obstacles
+    const stageCrossed = this.course.checkStageTransition(this.pos.z);
+    if (stageCrossed) {
+      const isClearingSurf = stageCrossed.zone === 'downhill';
+      const bonus = isClearingSurf ? 1200 : 500;
+      this.score += bonus;
+      this.comboMultiplier = Math.min(8.0, this.comboMultiplier + (isClearingSurf ? 0.5 : 0.25));
+      this.comboDecayTimer = 5.5;
+      this._emit('stage_transition', { ...stageCrossed, bonus });
+    }
+
     const hitRing = this.course.checkRings(this.pos);
     if (hitRing) {
       const boost = 6.8;

@@ -19,7 +19,10 @@ export class SurfCourse {
     this.ramps = [];
     this.rings = [];
     this.obstacles = [];
+    this.decorations = []; // Slalom trail gates, stage portal arches (visual only)
+    this.stagePortals = []; // { z, stageNum, zone: 'surf' | 'downhill', passed }
     this.nextSpawnZ = -22;
+    this.nextStageIdx = 0;
     this.patternIndex = 0;
     this.patternBag = [];
     this.runSeed = Math.random() * 10000;
@@ -229,15 +232,29 @@ export class SurfCourse {
     for (const obs of this.obstacles) {
       this.scene.remove(obs.mesh);
     }
+    for (const dec of this.decorations) {
+      this.scene.remove(dec.mesh);
+      dec.mesh.traverse((c) => {
+        if (c.geometry && !this._isSharedGeo(c.geometry)) c.geometry.dispose();
+      });
+    }
     this.ramps = [];
     this.rings = [];
     this.obstacles = [];
-    this.nextSpawnZ = -22;
+    this.decorations = [];
+    this.stagePortals = [];
+    this.nextSpawnZ = this.map.mode === 'staged' ? 0 : -22;
+    this.nextStageIdx = 0;
     this.patternIndex = 0;
     this.patternBag = [];
     this.runSeed = Math.floor(Math.random() * 100000);
 
-    this._buildStartPlatform();
+    if (this.map.mode === 'staged') {
+      // Staged Gauntlet starts right on the snowy mountain summit trail with a downhill start gate!
+      this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
+    } else {
+      this._buildStartPlatform();
+    }
   }
 
   _isSharedGeo(geo) {
@@ -342,10 +359,41 @@ export class SurfCourse {
   }
 
   getSpawnPoint() {
+    if (this.map.mode === 'staged') {
+      const x = this.terrain.getValleyCenterX(0);
+      const y = this.terrain.getHeight(x, 0) + 0.92;
+      return new THREE.Vector3(x, y, 2.0);
+    }
     if (!this.startPlatform) this._buildStartPlatform();
     const sp = this.startPlatform;
     const spawnZ = 1.5;
     return new THREE.Vector3(sp.x, sp.evalY(spawnZ) + 0.92, spawnZ);
+  }
+
+  /**
+   * Returns current stage number & zone for staged maps ('downhill' | 'surf'), or null for endless maps.
+   */
+  getCurrentStageInfo(playerZ) {
+    if (this.map.mode !== 'staged') return null;
+    const dist = Math.max(0, -playerZ);
+    const cycle = 700;
+    const stageNum = Math.floor(dist / cycle) + 1;
+    const inCycle = dist % cycle;
+    const zone = inCycle < 325 ? 'downhill' : 'surf';
+    return { stageNum, zone };
+  }
+
+  /**
+   * Checks if player just crossed a stage transition portal archway.
+   */
+  checkStageTransition(playerZ) {
+    for (const p of this.stagePortals) {
+      if (!p.passed && playerZ <= p.z) {
+        p.passed = true;
+        return p;
+      }
+    }
+    return null;
   }
 
   queryStartPlatform(pos, radius = 0.9) {
@@ -363,9 +411,15 @@ export class SurfCourse {
   }
 
   update(playerZ, dt) {
-    const spawnHorizon = playerZ - 620;
-    while (this.nextSpawnZ > spawnHorizon) {
-      this._spawnNextSetpiece();
+    const spawnHorizon = playerZ - 640;
+    if (this.map.mode === 'staged') {
+      while (this.nextSpawnZ > spawnHorizon) {
+        this._spawnStagedCycle();
+      }
+    } else {
+      while (this.nextSpawnZ > spawnHorizon) {
+        this._spawnNextSetpiece();
+      }
     }
 
     for (const ring of this.rings) {
@@ -402,6 +456,402 @@ export class SurfCourse {
       }
       return true;
     });
+
+    this.decorations = this.decorations.filter((d) => {
+      if (d.z > cleanupZ) {
+        this.scene.remove(d.mesh);
+        d.mesh.traverse((c) => {
+          if (c.geometry && !this._isSharedGeo(c.geometry)) c.geometry.dispose();
+        });
+        return false;
+      }
+      return true;
+    });
+
+    this.stagePortals = this.stagePortals.filter((p) => p.z <= cleanupZ);
+  }
+
+  /**
+   * Generates one complete 700m ALPINE GAUNTLET cycle:
+   * - Part A (0..325m): Pure Downhill Freeride — pine glades, boulder lines, slalom ski gates & kickers (ZERO surf ramps)
+   * - Transition (310..330m): Glowing Cyan SURF ZONE portal arch + cliff drop-in launch ramp
+   * - Part B (330..700m): Pure Unobstructed CS-Surf Chasm — 4 chained surf ramps + boost rings (ZERO trees/boulders!)
+   * - Exit (694m): Glowing Gold DOWNHILL STAGE portal arch leading cleanly into the next mountain forest descent
+   */
+  _spawnStagedCycle() {
+    const stageIdx = this.nextStageIdx++;
+    const stageNum = stageIdx + 1;
+    const zBase = -stageIdx * 700; // Matches Terrain.js 700m cycle exactly!
+
+    const rand = (k) => {
+      const s = Math.sin(this.runSeed + stageIdx * 131.7 + k * 47.9) * 43758.5453;
+      return s - Math.floor(s);
+    };
+
+    // =========================================================================
+    // PART A: PURE DOWNHILL FREERIDE SECTION (zBase down to zBase - 315)
+    // =========================================================================
+    const slalomWaypoints = [];
+    const safeStart = stageIdx === 0 ? 34 : 18;
+    let curSide = rand(1) > 0.5 ? 1 : -1;
+
+    // Carve an inviting S-curve slalom line through the pine forest!
+    for (let d = safeStart; d <= 275; d += 38) {
+      const gz = zBase - d;
+      const valleyX = this.terrain.getValleyCenterX(gz);
+      const offset = curSide * (10 + rand(d) * 14);
+      const gx = valleyX + offset;
+      slalomWaypoints.push({ x: gx, z: gz, side: curSide });
+      this._addSlalomGate(gx, gz, curSide > 0);
+      curSide *= -1;
+    }
+
+    // Place 2 fun freeride snow kickers + aerial boost rings inside the downhill run
+    for (const kd of [115, 225]) {
+      const kz = zBase - kd;
+      const cX = this.terrain.getValleyCenterX(kz);
+      const kx = cX + (rand(kd + 3) - 0.5) * 18;
+      const rot = -this.terrain.getValleySlopeX(kz - 10) * 0.72;
+      this._addRamp({
+        type: 'kicker',
+        x: kx,
+        z: kz,
+        length: 19,
+        halfWidth: 6.2,
+        peakHeight: 5.2,
+        elevOffset: -0.3,
+        rotY: rot,
+        lipLift: 0,
+      });
+      this._addRing(kx, this.terrain.getHeight(kx, kz - 26) + 9.2, kz - 26);
+    }
+
+    // Populate dense alpine pine glades & granite boulders while carving a clean corridor through the slalom gates!
+    this._scatterDownhillGlade(zBase - (stageIdx === 0 ? 28 : 12), zBase - 295, slalomWaypoints, stageIdx);
+
+    // =========================================================================
+    // TRANSITION: CLIFF DROP-IN LAUNCHER & GLOWING CYAN SURF ZONE PORTAL (zBase - 312)
+    // =========================================================================
+    const zLaunch = zBase - 300;
+    const xLaunch = this.terrain.getValleyCenterX(zLaunch - 10);
+    const rotL = -this.terrain.getValleySlopeX(zLaunch - 10) * 0.72;
+
+    // Wide groomed launch apron leading cleanly over the glacial gorge lip!
+    this._addRamp({
+      type: 'kicker',
+      x: xLaunch,
+      z: zLaunch,
+      length: 22,
+      halfWidth: 10.5,
+      peakHeight: 4.8,
+      elevOffset: -0.2,
+      rotY: rotL,
+      lipLift: 0,
+    });
+
+    const zPortalSurf = zBase - 322;
+    this._addStagePortal(this.terrain.getValleyCenterX(zPortalSurf), zPortalSurf, 'surf');
+    this.stagePortals.push({ z: zPortalSurf, stageNum, zone: 'surf', passed: false });
+
+    // =========================================================================
+    // PART B: PURE CS-SURF CHASM STAGE (zBase - 332 down to zBase - 690)
+    // ZERO trees, ZERO boulders — pure uninterrupted surf flow!
+    // =========================================================================
+    const surfStyle = stageIdx % 3;
+    let zCur = zBase - 334;
+    let side = rand(17) > 0.5 ? 1 : -1;
+
+    // Ramp 1: Wide inviting entry wedge aligned cleanly with the cliff launch lip!
+    const len1 = 74;
+    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 5.2;
+    this._addRamp({
+      type: 'wedge',
+      x: x1,
+      z: zCur,
+      length: len1,
+      halfWidth: 11.2,
+      peakHeight: 13.4,
+      elevOffset: 3.4, // Elevated over the -5.5m gorge floor!
+      rotY: -this.terrain.getValleySlopeX(zCur - len1 * 0.5) * 0.72,
+      lipLift: 1.0,
+    });
+
+    const zRing1 = zCur - len1 - 15;
+    const xRing1 = this.terrain.getValleyCenterX(zRing1) - side * 5.5;
+    this._addRing(xRing1, this.terrain.getHeight(xRing1, zRing1) + 12.2, zRing1);
+
+    zCur -= len1 + 29;
+    side *= -1;
+
+    if (surfStyle === 0) {
+      // Pure alternating surf walls + final central spine (3 chained ramps!)
+      for (let s = 0; s < 2; s++) {
+        const len = 64;
+        const cX = this.terrain.getValleyCenterX(zCur - len * 0.5);
+        const rot = -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72;
+        this._addRamp({
+          type: side > 0 ? 'left_ramp' : 'right_ramp',
+          x: cX + side * 12.5,
+          z: zCur,
+          length: len,
+          halfWidth: 11.0,
+          peakHeight: 13.2,
+          elevOffset: 3.2,
+          rotY: rot + side * 0.05,
+          lipLift: 1.0,
+        });
+
+        const zr = zCur - len - 14;
+        const xr = this.terrain.getValleyCenterX(zr);
+        this._addRing(xr, this.terrain.getHeight(xr, zr) + 12.0, zr);
+
+        zCur -= len + 28;
+        side *= -1;
+      }
+
+      // Final hero surf wedge launching cleanly back onto the next Downhill stage!
+      const lenFin = 68;
+      const xFin = this.terrain.getValleyCenterX(zCur - lenFin * 0.5);
+      this._addRamp({
+        type: 'wedge',
+        x: xFin,
+        z: zCur,
+        length: lenFin,
+        halfWidth: 11.2,
+        peakHeight: 13.4,
+        elevOffset: 2.2,
+        rotY: -this.terrain.getValleySlopeX(zCur - lenFin * 0.5) * 0.72,
+        lipLift: 1.1,
+      });
+    } else if (surfStyle === 1) {
+      // Twin half-pipe surf corridor + hyper-boost ring tunnel!
+      const lenHP = 92;
+      const vMid = this.terrain.getValleyCenterX(zCur - lenHP * 0.5);
+      const rotHP = -this.terrain.getValleySlopeX(zCur - lenHP * 0.5) * 0.72;
+      this._addRamp({
+        type: 'right_ramp',
+        x: vMid - 19,
+        z: zCur,
+        length: lenHP,
+        halfWidth: 11.2,
+        peakHeight: 13.4,
+        elevOffset: 3.0,
+        rotY: rotHP,
+        lipLift: 1.0,
+      });
+      this._addRamp({
+        type: 'left_ramp',
+        x: vMid + 19,
+        z: zCur - 6,
+        length: lenHP,
+        halfWidth: 11.2,
+        peakHeight: 13.4,
+        elevOffset: 3.0,
+        rotY: rotHP,
+        lipLift: 1.0,
+      });
+      for (const f of [0.3, 0.75]) {
+        const zr = zCur - lenHP * f;
+        const xr = this.terrain.getValleyCenterX(zr);
+        this._addRing(xr, this.terrain.getHeight(xr, zr) + 11.5, zr);
+      }
+
+      zCur -= lenHP + 30;
+      // Second sweeping wall + exit boost rings
+      const lenEnd = 104;
+      const xEnd = this.terrain.getValleyCenterX(zCur - lenEnd * 0.5) + side * 10;
+      const rotEnd = -this.terrain.getValleySlopeX(zCur - lenEnd * 0.5) * 0.72;
+      this._addRamp({
+        type: side > 0 ? 'left_ramp' : 'right_ramp',
+        x: xEnd,
+        z: zCur,
+        length: lenEnd,
+        halfWidth: 11.4,
+        peakHeight: 13.6,
+        elevOffset: 2.4,
+        rotY: rotEnd,
+        lipLift: 1.15,
+      });
+      const zr2 = zCur - lenEnd * 0.55;
+      this._addRing(xEnd - side * 4.5, this.terrain.getHeight(xEnd, zr2) + 11.0, zr2);
+    } else {
+      // Rapid 3-wedge offset surf staircase!
+      for (let s = 0; s < 3; s++) {
+        const len = 58;
+        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + side * 11;
+        this._addRamp({
+          type: 'wedge',
+          x: xW,
+          z: zCur,
+          length: len,
+          halfWidth: 10.6,
+          peakHeight: 12.6,
+          elevOffset: 3.4 - s * 0.6,
+          rotY: -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72,
+          lipLift: 1.0,
+        });
+        const zr = zCur - len - 13;
+        const xr = this.terrain.getValleyCenterX(zr);
+        this._addRing(xr, this.terrain.getHeight(xr, zr) + 11.8, zr);
+        zCur -= len + 25;
+        side *= -1;
+      }
+    }
+
+    // Recovery floor kicker midway through the gorge so even if you drop off a ramp, you can hop back up!
+    const zRec = zBase - 525;
+    const xRec = this.terrain.getValleyCenterX(zRec);
+    this._addRamp({
+      type: 'kicker',
+      x: xRec,
+      z: zRec,
+      length: 20,
+      halfWidth: 7.0,
+      peakHeight: 5.5,
+      elevOffset: -0.2,
+      rotY: -this.terrain.getValleySlopeX(zRec) * 0.72,
+      lipLift: 0,
+    });
+
+    // Exit Portal Gate transitioning cleanly into the next Downhill stage!
+    const zPortalDown = zBase - 694;
+    this._addStagePortal(this.terrain.getValleyCenterX(zPortalDown), zPortalDown, 'downhill');
+    this.stagePortals.push({ z: zPortalDown, stageNum: stageNum + 1, zone: 'downhill', passed: false });
+
+    this.nextSpawnZ = zBase - 700;
+  }
+
+  /**
+   * Builds a giant illuminated canyon portal archway marking SURF ZONE (cyan) or DOWNHILL STAGE (gold).
+   */
+  _addStagePortal(x, z, zone) {
+    const y = this.terrain.getHeight(x, z);
+    const group = new THREE.Group();
+    const halfSpan = 16;
+    const height = 13.5;
+
+    const accentMat = zone === 'surf' ? this.surfEdgeMat : this.kickerLipMat;
+    const postGeo = new THREE.BoxGeometry(0.95, height + 6, 0.95);
+
+    for (const s of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, this.deckFrameMat);
+      post.position.set(x + s * halfSpan, y + height * 0.5 - 2.0, z);
+      group.add(post);
+
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.35, height, 1.05), accentMat);
+      strip.position.set(x + s * (halfSpan - 0.35), y + height * 0.5, z);
+      group.add(strip);
+    }
+
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(halfSpan * 2 + 1.2, 1.1, 1.1), accentMat);
+    topBar.position.set(x, y + height, z);
+    group.add(topBar);
+
+    this.scene.add(group);
+    this.decorations.push({ z, mesh: group });
+  }
+
+  /**
+   * Adds a classic alpine downhill slalom ski gate (pair of bright orange/blue poles with flag)
+   */
+  _addSlalomGate(x, z, isOrange) {
+    const group = new THREE.Group();
+    const poleMat = isOrange ? this.kickerLipMat : this.surfEdgeMat;
+    const gateHalf = 5.5;
+    for (const s of [-1, 1]) {
+      const px = x + s * gateHalf;
+      const py = this.terrain.getHeight(px, z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 4.2, 6), poleMat);
+      pole.position.set(px, py + 1.9, z);
+      group.add(pole);
+
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.08), poleMat);
+      flag.position.set(px - s * 0.55, py + 3.4, z);
+      group.add(flag);
+    }
+    this.scene.add(group);
+    this.decorations.push({ z, mesh: group });
+  }
+
+  /**
+   * Populates a rich alpine downhill forest with pine glades & boulders,
+   * automatically carving a playable sinuous trail through the slalom waypoints!
+   */
+  _scatterDownhillGlade(zStart, zEnd, waypoints, stageIdx) {
+    const stepZ = 10;
+    const perRow = Math.min(8, 5 + stageIdx); // Gets slightly denser in Stage 2, 3+!
+
+    for (let z = zStart; z > zEnd; z -= stepZ) {
+      const valleyX = this.terrain.getValleyCenterX(z);
+
+      // Find interpolated slalom trail center at this z so the forest frames a thrilling readable path!
+      let trailX = valleyX;
+      if (waypoints.length > 0) {
+        let best = waypoints[0];
+        let bestD = Infinity;
+        for (const wp of waypoints) {
+          const d = Math.abs(wp.z - z);
+          if (d < bestD) {
+            bestD = d;
+            best = wp;
+          }
+        }
+        trailX = best.x;
+      }
+
+      for (let i = 0; i < perRow; i++) {
+        const s1 = Math.sin(this.runSeed + z * 17.31 + i * 83.7) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const s2 = Math.sin(this.runSeed + z * 31.19 + i * 127.3) * 43758.5453;
+        const r2 = s2 - Math.floor(s2);
+
+        const offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.9);
+        const x = valleyX + offsetX;
+        const zOff = z + (r2 - 0.5) * 7.5;
+
+        // Keep an exciting ~7.5m carved corridor clear through the slalom gate line!
+        if (Math.abs(x - trailX) < 7.2) continue;
+        if (this._isNearAnyRamp(x, zOff, 10.5)) continue;
+
+        const y = this.terrain.getHeight(x, zOff);
+        const isRock = r2 > 0.72;
+
+        if (isRock) {
+          const scale = 1.5 + r1 * 2.1;
+          const mesh = new THREE.Mesh(this.rockGeo, this.rockMat);
+          mesh.position.set(x, y + scale * 0.45, zOff);
+          mesh.scale.set(scale * 1.2, scale * 0.9, scale);
+          mesh.rotation.set(r1 * 3, r2 * 6, r1 * 2);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          this.scene.add(mesh);
+
+          this.obstacles.push({
+            type: 'rock',
+            x,
+            y,
+            z: zOff,
+            radius: scale * 0.9,
+            height: scale * 1.15,
+            mesh,
+          });
+        } else {
+          const tree = this._createPineTree(0.9 + r1 * 0.75);
+          tree.position.set(x, y - 1.15, zOff);
+          this.scene.add(tree);
+
+          this.obstacles.push({
+            type: 'tree',
+            x,
+            y,
+            z: zOff,
+            radius: 0.95,
+            height: 7.5 * (0.9 + r1 * 0.75),
+            mesh: tree,
+          });
+        }
+      }
+    }
   }
 
   _nextPatternName(idx) {

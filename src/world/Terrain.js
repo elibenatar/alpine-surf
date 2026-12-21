@@ -78,7 +78,23 @@ export class AlpineTerrain {
     const startFlatten = Math.exp(-Math.pow(z / 30, 2));
     const finalRollers = rollers * (1 - startFlatten * 0.75);
 
-    return baseSlope + finalRollers + bowl + wall;
+    // On staged maps (Alpine Gauntlet), subtly carve a deeper glacial gorge floor during Pure Surf stages
+    // so the surf ramps feel elevated & dramatic, then smoothly rise back up for Downhill forest runs!
+    let gorgeDrop = 0;
+    if (this.map.mode === 'staged' && z < -20) {
+      const cycle = 700; // 330m Downhill + 370m Pure Surf per stage cycle
+      const dist = -z;
+      const inCycle = dist % cycle;
+      if (inCycle > 315 && inCycle < 685) {
+        const edgeIn = Math.min(1, (inCycle - 315) / 28);
+        const edgeOut = Math.min(1, (685 - inCycle) / 28);
+        const env = Math.min(edgeIn, edgeOut);
+        const centerMask = Math.max(0, 1 - Math.pow(dx / (WORLD.CANYON_HALF_WIDTH * 0.85), 2));
+        gorgeDrop = -5.5 * env * centerMask;
+      }
+    }
+
+    return baseSlope + finalRollers + bowl + wall + gorgeDrop;
   }
 
   getNormal(x, z, out = new THREE.Vector3()) {

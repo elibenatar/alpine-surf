@@ -156,6 +156,26 @@ html, body, #app {
   flex: 1;
 }
 
+.stage-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  background: rgba(16, 30, 44, 0.78);
+  border: 1px solid rgba(255, 190, 59, 0.55);
+  color: var(--gold);
+  backdrop-filter: blur(8px);
+}
+
+.stage-pill.is-surf {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  box-shadow: 0 0 18px rgba(56, 232, 255, 0.35);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -506,6 +526,11 @@ kbd {
   grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-bottom: 16px;
+}
+
+.map-card-featured {
+  grid-column: 1 / -1;
+  background: linear-gradient(135deg, rgba(255, 190, 59, 0.12), rgba(56, 232, 255, 0.08));
 }
 
 .map-card {
@@ -1129,7 +1154,27 @@ body.is-mobile .telemetry-cluster {
     max-width: 92vw;
     z-index: 6;
   }
-  .status-pill {
+  .stage-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  background: rgba(16, 30, 44, 0.78);
+  border: 1px solid rgba(255, 190, 59, 0.55);
+  color: var(--gold);
+  backdrop-filter: blur(8px);
+}
+
+.stage-pill.is-surf {
+  border-color: var(--cyan);
+  color: var(--cyan);
+  box-shadow: 0 0 18px rgba(56, 232, 255, 0.35);
+}
+
+.status-pill {
     font-size: 11px;
     padding: 5px 12px;
   }

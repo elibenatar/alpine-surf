@@ -21,6 +21,7 @@ export class HUD {
 
       surfBadge: document.getElementById('surf-badge'),
       surfBadgeText: document.getElementById('surf-badge-text'),
+      stagePill: document.getElementById('stage-pill'),
       trickBanner: document.getElementById('trick-banner'),
       trickPoints: document.getElementById('trick-points'),
       trickNames: document.getElementById('trick-names'),
@@ -197,7 +198,7 @@ export class HUD {
     this.showScreen('crashed');
   }
 
-  update(physics, input) {
+  update(physics, input, stageInfo = null) {
     // Score, Distance, Multiplier
     const curScore = Math.floor(physics.score);
     const mapRec = this.getMapRecord(this.currentMapId);
@@ -205,6 +206,20 @@ export class HUD {
     this.el.best.textContent = Math.max(curScore, Math.floor(mapRec.bestScore)).toLocaleString();
     this.el.distance.textContent = `${Math.floor(physics.distance).toLocaleString()} m`;
     this.el.mult.textContent = `${physics.comboMultiplier.toFixed(1)}x`;
+
+    // Stage zone pill (for Alpine Gauntlet alternating Downhill / Pure Surf sections)
+    if (this.el.stagePill) {
+      if (stageInfo) {
+        this.el.stagePill.classList.remove('hidden');
+        const isSurf = stageInfo.zone === 'surf';
+        this.el.stagePill.classList.toggle('is-surf', isSurf);
+        this.el.stagePill.textContent = isSurf
+          ? `⚡ STAGE ${stageInfo.stageNum} · PURE SURF`
+          : `🌲 STAGE ${stageInfo.stageNum} · DOWNHILL`;
+      } else {
+        this.el.stagePill.classList.add('hidden');
+      }
+    }
 
     // Speedometer (km/h + Source u/s!)
     const kmh = Math.round(physics.speed * 3.6);

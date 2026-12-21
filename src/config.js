@@ -104,9 +104,34 @@ export const MAPS = {
     aurora: true,
     patterns: ['slalom_weave', 'sky_bridge', 'step_down_surf', 'ring_tunnel', 'halfpipe_corridor', 'canyon_mega_kickers'],
   },
+
+  gauntlet: {
+    id: 'gauntlet',
+    name: 'ALPINE GAUNTLET',
+    tier: 'STAGE RUN',
+    icon: '🏁',
+    accent: '#ffbe3b',
+    desc: 'Alternating stages: dodge trees & slalom gates downhill, then launch into pure CS-surf chasms!',
+    mode: 'staged',
+    slopeGrade: 0.222,
+    valleyAmp1: 26,
+    valleyAmp2: 18,
+    rollerScale: 1.0,
+    treeDensity: 6,
+    obstacleTheme: 'alpine',
+    sky: { top: 0x113a73, mid: 0x5ca9e6, horizon: 0xffe4b8, bg: 0x6eb6ea, fog: 0x94c9ee, fogDensity: 0.0021 },
+    lights: { hemiSky: 0xe3f4ff, hemiGround: 0x4e6e96, hemiInt: 0.98, sun: 0xfff0d4, sunInt: 1.9 },
+    terrainColors: { bright: 0xf7fbff, shadow: 0xc5ddf5, track: 0xb2e6ff, rock: 0x43566e, peakSnow: 0xf0f8ff, peakTint: 0xffd5a6 },
+    rampColors: { grad0: '#0b4f7d', grad1: '#1d9ae0', grad2: '#75eeff', chevron: 'rgba(255,255,255,0.52)', rail: '#d4fcff', emissive: 0x0b4469, edge: 0x38e8ff, edgeEmissive: 0x1bd4ff, base: 0x4b7fa3 },
+    ringColor: 0xffcf40,
+    ringEmissive: 0xff9d00,
+    snowColor: 0xffffff,
+    aurora: false,
+    patterns: [],
+  },
 };
 
-export const MAP_ORDER = ['glacier', 'cyber', 'canyon', 'aurora'];
+export const MAP_ORDER = ['gauntlet', 'glacier', 'cyber', 'canyon', 'aurora'];
 
 export const SURF_PHYSICS = {
   // Source Engine Standable Threshold (gamemovement.cpp: normal.y >= 0.70 is standable ground, < 0.70 is SURF!)

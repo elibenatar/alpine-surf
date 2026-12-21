@@ -14,7 +14,7 @@ class AlpineSurfGame {
     this.canvas = document.getElementById('game-canvas');
     this.gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'crashed'
     this.selectedRider = 'snowboard';
-    this.selectedMap = 'glacier';
+    this.selectedMap = 'gauntlet';
 
     // Mobile / Touch controller (auto-detects phone/tablet + activates on first touch)
     this.touch = new TouchController(this.canvas, (isMobile) => {
@@ -253,6 +253,15 @@ class AlpineSurfGame {
         this.particles.burst(this.physics.pos, 32, 0xffcf40, 14);
         const trickName = this.rider.triggerRingTrick();
         this.hud.pushToast(`${trickName}! +${data.points}`, 'gold');
+      } else if (type === 'stage_transition') {
+        this.sound.playTrickBanked(2.0);
+        if (data.zone === 'surf') {
+          this.particles.burst(this.physics.pos, 36, 0x38e8ff, 15);
+          this.hud.pushToast(`⚡ STAGE ${data.stageNum} · PURE SURF ZONE! +${data.bonus}`, 'cyan');
+        } else {
+          this.particles.burst(this.physics.pos, 36, 0xffbe3b, 15);
+          this.hud.pushToast(`🌲 STAGE ${data.stageNum} · DOWNHILL DESCENT! +${data.bonus}`, 'gold');
+        }
       } else if (type === 'trick_pop') {
         this.sound.playTrickPop();
       } else if (type === 'trick_banked') {
@@ -661,7 +670,7 @@ class AlpineSurfGame {
       this.course.update(this.physics.pos.z, frameDt);
       this.rider.update(this.physics, frameDt);
       this.particles.update(this.physics, frameDt);
-      this.hud.update(this.physics, input);
+      this.hud.update(this.physics, input, this.course.getCurrentStageInfo(this.physics.pos.z));
       this.sound.updateContinuous(this.physics, true);
     } else {
       this.sound.updateContinuous(this.physics, false);
