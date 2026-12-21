@@ -43,6 +43,9 @@ export class SurfPhysics {
     this.lastRampId = null;
     this.activeRail = null;
     this.railType = null;       // 'steel' | 'log'
+    this.railShape = null;      // 'straight' | 'box' | 'rainbow' | 'dfd' | 'battleship' | 'c_rail' | 's_rail' | 'double_barrel'
+    this.railLabel = '';
+    this.railPointsMult = 1.0;
     this.railYaw = 0;           // World heading of active rail
     this.grindSide = 1;         // +1 or -1 boardslide direction
     this.grindTime = 0;
@@ -114,6 +117,9 @@ export class SurfPhysics {
     this.lastRampId = null;
     this.activeRail = null;
     this.railType = null;
+    this.railShape = null;
+    this.railLabel = '';
+    this.railPointsMult = 1.0;
     this.grindTime = 0;
     this.grindPoints = 0;
     this.railCooldown = 0;
@@ -244,10 +250,14 @@ export class SurfPhysics {
     let onStandableGround = false;
     this.onStartDeck = false;
 
-    if (railHit && this.vel.y <= 5.5) {
+    const maxRailVy = this.state === 'GRINDING' ? 14.0 : 5.5;
+    if (railHit && this.vel.y <= maxRailVy) {
       onRail = true;
       this.activeRail = railHit.rail;
       this.railType = railHit.type;
+      this.railShape = railHit.shape || 'straight';
+      this.railLabel = railHit.label || (railHit.type === 'log' ? 'TIMBER LOG' : 'RAIL GRIND');
+      this.railPointsMult = railHit.pointsMult || 1.0;
       this.railYaw = railHit.rotY;
       const pull = Math.min(1, dt * 24);
       this.pos.x += (railHit.centerX - this.pos.x) * pull;
@@ -375,7 +385,7 @@ export class SurfPhysics {
       if (!manualTurning) {
         this.yaw += (this.railYaw - this.yaw) * Math.min(1, dt * 8.0);
       }
-      this.grindPoints += 340 * this.profile.trickMultiplier * dt;
+      this.grindPoints += 340 * this.profile.trickMultiplier * this.railPointsMult * dt;
       this.comboDecayTimer = 4.5;
       this.strafeSync = Math.min(1, this.strafeSync + dt * 4.0);
       // Store A/D balance input in carveLean (used by RiderMesh for upper-body counter-balance sway!)
@@ -813,18 +823,24 @@ export class SurfPhysics {
   }
 
   _finishGrind(addExitPop) {
+    const wasArch = this.railShape === 'rainbow' || this.railShape === 'battleship';
     if (this.grindPoints > 35) {
       const pts = Math.round(this.grindPoints * this.comboMultiplier);
       this.score += pts;
       if (pts > this.bestCombo) this.bestCombo = pts;
-      const label = this.railType === 'log' ? 'LOG SLIDE' : 'RAIL GRIND';
+      const label = this.railLabel || (this.railType === 'log' ? 'LOG SLIDE' : 'RAIL GRIND');
       this._emit('rail_end', { points: pts, label, type: this.railType });
     }
     if (addExitPop && this.grindTime > 0.15) {
-      this.vel.y = Math.max(this.vel.y + 3.2, 4.5);
+      this.vel.y = wasArch
+        ? Math.max(this.vel.y + 4.0, 5.8)
+        : Math.max(this.vel.y + 3.2, 4.5);
     }
     this.activeRail = null;
     this.railType = null;
+    this.railShape = null;
+    this.railLabel = '';
+    this.railPointsMult = 1.0;
     this.grindTime = 0;
     this.grindPoints = 0;
   }

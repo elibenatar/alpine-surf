@@ -240,6 +240,25 @@ export class SurfCourse {
       roughness: 0.22,
       metalness: 0.72,
     });
+    this.steelRailMagentaMat = new THREE.MeshStandardMaterial({
+      color: 0xff5ed8,
+      emissive: 0xc81ea8,
+      emissiveIntensity: 0.6,
+      roughness: 0.22,
+      metalness: 0.72,
+    });
+    this.steelRailMintMat = new THREE.MeshStandardMaterial({
+      color: 0x4dffb8,
+      emissive: 0x16b87c,
+      emissiveIntensity: 0.55,
+      roughness: 0.22,
+      metalness: 0.72,
+    });
+    this.boxDeckMat = new THREE.MeshStandardMaterial({
+      color: 0x1c2c42,
+      roughness: 0.28,
+      metalness: 0.35,
+    });
     this.steelPostMat = new THREE.MeshStandardMaterial({
       color: 0x1f2e42,
       roughness: 0.55,
@@ -829,9 +848,9 @@ export class SurfCourse {
       this._addTrailRibbon(mainTrail);
       trailCorridors.push(mainTrail);
 
-      // Scatter 3-5 grindable fallen forest timber logs right along/beside the trail + 2 bonus kickers!
+      // Scatter grindable fallen forest timber logs (straight & curved, varied lengths) + bonus kickers!
       let logIdx = 0;
-      for (let d = 95; d <= playLen - 55; d += 120) {
+      for (let d = 95; d <= playLen - 55; d += 115) {
         const lz = zStart - d;
         const tx = this._sampleTrailX(mainTrail, lz);
         const rot = -this.terrain.getValleySlopeX(lz - 10) * 0.72;
@@ -850,11 +869,16 @@ export class SurfCourse {
           this._addRing(tx, this.terrain.getHeight(tx, lz - 25) + 9.2, lz - 25);
         } else {
           const logSide = logIdx % 2 === 0 ? 1 : -1;
+          const lenTiers = [15, 22, 32];
+          const logLen = lenTiers[Math.floor(rand(d + 5) * lenTiers.length)];
+          const isCurved = rand(d + 13) > 0.52;
           this._addRail({
             type: 'log',
+            shape: isCurved ? 'c_rail' : 'straight',
+            curveDir: rand(d + 19) > 0.5 ? 1 : -1,
             x: tx + logSide * 2.2,
             z: lz,
-            length: 20 + Math.round(rand(d + 5) * 10),
+            length: logLen,
             height: 1.05,
             rotY: rot + logSide * 0.05,
           });
@@ -883,8 +907,26 @@ export class SurfCourse {
       trailCorridors.push(parkTrail);
 
       // Rhythmic slopestyle sequence filling the entire 450-800m park:
-      // Long Steel Rail -> Big-Air Park Kicker + Ring -> Twin Parallel Rails -> Kicker + Ring!
+      // Varied Shape & Length Rail -> Big-Air Park Kicker + Ring -> Twin Feature Combo!
+      const parkColors = ['gold', 'cyan', 'magenta', 'mint'];
+      const soloPool = [
+        { shape: 'rainbow', minL: 24, maxL: 32, h: 1.15 },
+        { shape: 'dfd', minL: 30, maxL: 38, h: 1.25 },
+        { shape: 'c_rail', minL: 26, maxL: 34, h: 1.25 },
+        { shape: 's_rail', minL: 32, maxL: 40, h: 1.25 },
+        { shape: 'battleship', minL: 28, maxL: 36, h: 1.1 },
+        { shape: 'double_barrel', minL: 24, maxL: 34, h: 1.3 },
+        { shape: 'box', minL: 18, maxL: 26, h: 1.1 },
+        { shape: 'straight', minL: 18, maxL: 40, h: 1.3 },
+      ];
+      // Deterministic shuffle per park chunk so every visit feels fresh
+      const shuffledSolo = soloPool
+        .map((spec, idx) => ({ spec, key: rand(idx * 17 + 31) }))
+        .sort((a, b) => a.key - b.key)
+        .map((e) => e.spec);
+
       let featureIdx = 0;
+      let soloIdx = 0;
       for (let d = 58; d <= playLen - 52; d += 68) {
         const fz = zStart - d;
         const cx = this._sampleTrailX(parkTrail, fz);
@@ -892,17 +934,21 @@ export class SurfCourse {
         const kind = featureIdx % 3;
 
         if (kind === 0) {
-          // Long glowing center steel down-rail (26-34m!)
-          const rLen = 26 + Math.round(rand(d) * 8);
+          const spec = shuffledSolo[soloIdx % shuffledSolo.length];
+          const rLen = Math.round(spec.minL + rand(d + 7) * (spec.maxL - spec.minL));
+          const col = parkColors[(soloIdx + stageIdx) % parkColors.length];
           this._addRail({
             type: 'steel',
-            colorVariant: featureIdx % 2 === 0 ? 'gold' : 'cyan',
+            shape: spec.shape,
+            colorVariant: col,
+            curveDir: rand(d + 23) > 0.5 ? 1 : -1,
             x: cx,
             z: fz,
             length: rLen,
-            height: 1.3,
+            height: spec.h,
             rotY: rot,
           });
+          soloIdx++;
         } else if (kind === 1) {
           // Big-air slopestyle park kicker + boost ring!
           this._addRamp({
@@ -918,26 +964,102 @@ export class SurfCourse {
           });
           this._addRing(cx, this.terrain.getHeight(cx, fz - 27) + 10.2, fz - 27);
         } else {
-          // Twin side-by-side park steel rails (choose left or right rail, or pop transfer between them!)
-          const rLen = 28;
-          this._addRail({
-            type: 'steel',
-            colorVariant: 'cyan',
-            x: cx - 5.2,
-            z: fz,
-            length: rLen,
-            height: 1.25,
-            rotY: rot,
-          });
-          this._addRail({
-            type: 'steel',
-            colorVariant: 'gold',
-            x: cx + 5.2,
-            z: fz - 4,
-            length: rLen,
-            height: 1.45,
-            rotY: rot,
-          });
+          // Twin side-by-side park combo lines (choose left or right, or transfer mid-air!)
+          const comboPick = Math.floor(rand(d + 41) * 4);
+          const colA = parkColors[(featureIdx + 1) % parkColors.length];
+          const colB = parkColors[(featureIdx + 2) % parkColors.length];
+          if (comboPick === 0) {
+            // Forgiving funbox next to a long pro straight rail
+            this._addRail({
+              type: 'steel',
+              shape: 'box',
+              colorVariant: colA,
+              x: cx - 5.2,
+              z: fz,
+              length: 20 + Math.round(rand(d + 3) * 6),
+              height: 1.05,
+              rotY: rot,
+            });
+            this._addRail({
+              type: 'steel',
+              shape: 'straight',
+              colorVariant: colB,
+              x: cx + 5.4,
+              z: fz - 3,
+              length: 30 + Math.round(rand(d + 9) * 8),
+              height: 1.4,
+              rotY: rot,
+            });
+          } else if (comboPick === 1) {
+            // Twin opposite C-rails curving apart like a slopestyle wishbone!
+            const cLen = 28 + Math.round(rand(d + 11) * 6);
+            this._addRail({
+              type: 'steel',
+              shape: 'c_rail',
+              curveDir: -1,
+              colorVariant: colA,
+              x: cx - 4.2,
+              z: fz,
+              length: cLen,
+              height: 1.25,
+              rotY: rot,
+            });
+            this._addRail({
+              type: 'steel',
+              shape: 'c_rail',
+              curveDir: 1,
+              colorVariant: colB,
+              x: cx + 4.2,
+              z: fz,
+              length: cLen,
+              height: 1.25,
+              rotY: rot,
+            });
+          } else if (comboPick === 2) {
+            // Double barrel paired with a rainbow arch
+            this._addRail({
+              type: 'steel',
+              shape: 'double_barrel',
+              colorVariant: colA,
+              x: cx - 5.2,
+              z: fz,
+              length: 26 + Math.round(rand(d + 15) * 6),
+              height: 1.25,
+              rotY: rot,
+            });
+            this._addRail({
+              type: 'steel',
+              shape: 'rainbow',
+              colorVariant: colB,
+              x: cx + 5.2,
+              z: fz - 2,
+              length: 26 + Math.round(rand(d + 17) * 6),
+              height: 1.15,
+              rotY: rot,
+            });
+          } else {
+            // Battleship + Down-Flat-Down pro street duel
+            this._addRail({
+              type: 'steel',
+              shape: 'battleship',
+              colorVariant: colA,
+              x: cx - 5.6,
+              z: fz,
+              length: 30,
+              height: 1.1,
+              rotY: rot,
+            });
+            this._addRail({
+              type: 'steel',
+              shape: 'dfd',
+              colorVariant: colB,
+              x: cx + 5.6,
+              z: fz - 3,
+              length: 34,
+              height: 1.25,
+              rotY: rot,
+            });
+          }
         }
         featureIdx++;
       }
@@ -990,14 +1112,30 @@ export class SurfCourse {
           this._addRing(kx, this.terrain.getHeight(kx, kz - 24) + 9.5, kz - 24);
         } else {
           const rx = this._sampleTrailX(rightTrail, kz);
-          this._addRail({
-            type: 'log',
-            x: rx,
-            z: kz,
-            length: 22,
-            height: 1.05,
-            rotY: rot,
-          });
+          const pick = rand(d + 29);
+          if (pick > 0.68) {
+            this._addRail({
+              type: 'steel',
+              shape: pick > 0.84 ? 'battleship' : 'rainbow',
+              colorVariant: pick > 0.84 ? 'mint' : 'magenta',
+              x: rx,
+              z: kz,
+              length: 26 + Math.round(rand(d + 13) * 8),
+              height: 1.15,
+              rotY: rot,
+            });
+          } else {
+            this._addRail({
+              type: 'log',
+              shape: pick > 0.34 ? 'c_rail' : 'straight',
+              curveDir: rand(d + 19) > 0.5 ? 1 : -1,
+              x: rx,
+              z: kz,
+              length: 16 + Math.round(rand(d + 5) * 14),
+              height: 1.05,
+              rotY: rot,
+            });
+          }
         }
         bIdx++;
       }
@@ -1022,19 +1160,25 @@ export class SurfCourse {
       this._addTrailRibbon(parkTrail);
       trailCorridors.push(parkTrail);
 
+      const bowlJibs = ['box', 'rainbow', 'double_barrel', 'c_rail', 's_rail'];
+      const bowlColors = ['cyan', 'gold', 'magenta', 'mint'];
       let pIdx = 0;
       for (let d = 70; d <= playLen - 50; d += 76) {
         const kz = zStart - d;
         const kx = this._sampleTrailX(parkTrail, kz);
         const rot = -this.terrain.getValleySlopeX(kz) * 0.72;
         if (pIdx % 3 === 2) {
+          const shape = bowlJibs[Math.floor(rand(d + 31) * bowlJibs.length)];
+          const colorVariant = bowlColors[pIdx % bowlColors.length];
           this._addRail({
             type: 'steel',
-            colorVariant: 'cyan',
+            shape,
+            colorVariant,
+            curveDir: rand(d + 17) > 0.5 ? 1 : -1,
             x: kx,
             z: kz,
-            length: 26,
-            height: 1.3,
+            length: 20 + Math.round(rand(d + 7) * 16),
+            height: shape === 'box' ? 1.05 : 1.25,
             rotY: rot,
           });
         } else {
@@ -1080,9 +1224,11 @@ export class SurfCourse {
         const tx = this._sampleTrailX(chuteTrail, lz);
         this._addRail({
           type: 'log',
+          shape: rand(d + 11) > 0.5 ? 'c_rail' : 'straight',
+          curveDir: rand(d + 23) > 0.5 ? 1 : -1,
           x: tx,
           z: lz,
-          length: 20,
+          length: 16 + Math.round(rand(d + 5) * 12),
           height: 1.0,
           rotY: -this.terrain.getValleySlopeX(lz) * 0.72,
         });
@@ -1331,137 +1477,343 @@ export class SurfCourse {
   }
 
   /**
-   * Builds a grindable Terrain Park steel rail OR snow-dusted fallen forest timber log,
-   * complete with a small snow-packed entry lip so riding onto it feels natural and buttery!
+   * Builds a parametric multi-shape grindable jib (steel rail, box, double barrel, or forest log).
+   * Both the 3D mesh and collision query sample the EXACT same world-space centerline points!
+   *
+   * Supported shapes:
+   *   'straight'      — classic linear steel down-rail (short/med/pro lengths)
+   *   'box'           — wide forgiving funbox deck with twin glowing coping rails
+   *   'rainbow'       — arched upward rainbow rail (+height peak mid-span)
+   *   'dfd'           — down-flat-down kinked street handrail
+   *   'battleship'    — up-flat-down symmetrical wide box/tube
+   *   'c_rail'        — horizontally sweeping C-curved rail
+   *   's_rail'        — flowing horizontal S-curve rail
+   *   'double_barrel' — twin parallel round steel pipes
+   *   'log'           — natural fallen alpine pine log (straight, curved, or arched!)
    */
   _addRail(cfg) {
     const {
-      type = 'steel', // 'steel' | 'log'
-      colorVariant = 'gold',
+      type = 'steel',         // 'steel' | 'log'
+      shape = type === 'log' ? 'straight' : 'straight',
+      colorVariant = 'gold',  // 'gold' | 'cyan' | 'magenta' | 'mint'
       x,
       z,
       length = 24,
       height = 1.25,
       rotY = 0,
+      curveDir = 1,           // +1 or -1 for C-rail / S-rail / curved log
     } = cfg;
+
+    const metaMap = {
+      straight: { label: type === 'log' ? 'TIMBER LOG' : 'RAIL GRIND', mult: 1.0, width: type === 'log' ? 0.56 : 0.34, latCapture: 1.4 },
+      box: { label: 'FUNBOX', mult: 0.95, width: 1.5, latCapture: 1.75 },
+      rainbow: { label: 'RAINBOW RAIL', mult: 1.4, width: 0.36, latCapture: 1.45 },
+      dfd: { label: 'DOWN-FLAT-DOWN', mult: 1.5, width: 0.34, latCapture: 1.45 },
+      battleship: { label: 'BATTLESHIP', mult: 1.35, width: 0.88, latCapture: 1.55 },
+      c_rail: { label: type === 'log' ? 'CURVED LOG' : 'C-RAIL', mult: 1.45, width: type === 'log' ? 0.56 : 0.36, latCapture: 1.5 },
+      s_rail: { label: 'S-RAIL', mult: 1.65, width: 0.36, latCapture: 1.55 },
+      double_barrel: { label: 'DOUBLE BARREL', mult: 1.3, width: 0.84, latCapture: 1.55 },
+    };
+    const meta = metaMap[shape] || metaMap.straight;
 
     const cosY = Math.cos(rotY);
     const sinY = Math.sin(rotY);
-    const endX = x - sinY * length;
-    const endZ = z - cosY * length;
+    const segs =
+      shape === 'straight' || shape === 'box' || shape === 'double_barrel'
+        ? 10
+        : shape === 'dfd' || shape === 'battleship'
+        ? 24
+        : 22;
 
-    const startYRaw = this.terrain.getHeight(x, z);
-    const endYRaw = this.terrain.getHeight(endX, endZ);
+    // 1. Sample exact centerline curve in world space (shared by visual mesh + collision!)
+    const startRawY = this.terrain.getHeight(x, z);
+    const endXApprox = x - sinY * length;
+    const endZApprox = z - cosY * length;
+    const endRawY = this.terrain.getHeight(endXApprox, endZApprox);
+    const midXApprox = x - sinY * (length * 0.5);
+    const midZApprox = z - cosY * (length * 0.5);
+    const midGroundY = this.terrain.getHeight(midXApprox, midZApprox);
+    const midChordY = (startRawY + endRawY) * 0.5;
+    const chordLift = Math.max(0, midGroundY - midChordY);
 
+    const points = [];
+    let minX = Infinity, maxX = -Infinity;
+    let minZ = Infinity, maxZ = -Infinity;
+
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const u = t * length;
+
+      // Horizontal lateral offset in rail-local X (for C-rail & S-rail!)
+      let lx = 0;
+      if (shape === 'c_rail') {
+        lx = curveDir * Math.sin(t * Math.PI) * (length * 0.17 + 1.4);
+      } else if (shape === 's_rail') {
+        lx = curveDir * Math.sin(t * Math.PI * 2) * (length * 0.1 + 1.1);
+      }
+
+      const wx = x + lx * cosY - u * sinY;
+      const wz = z - lx * sinY - u * cosY;
+
+      // Base linear slope from start -> end with roller clearance
+      const baseLineY = startRawY + (endRawY - startRawY) * t + chordLift;
+      const localGroundY = this.terrain.getHeight(wx, wz);
+
+      // Vertical shape profile offset relative to height
+      let hOff = height;
+      if (shape === 'rainbow') {
+        // Big stylish arched rainbow (+2.6m to +3.6m peak!)
+        const arch = Math.min(3.8, 2.2 + length * 0.045);
+        hOff = height * 0.9 + Math.sin(t * Math.PI) * arch;
+      } else if (shape === 'dfd') {
+        // True world-level Down-Flat-Down kinked street handrail!
+        const drop = Math.max(0, startRawY - endRawY);
+        const flatHalf = 0.16 * drop;
+        let kink = 0;
+        if (t < 0.34) {
+          kink = -(t / 0.34) * flatHalf;
+        } else if (t <= 0.66) {
+          kink = (t - 0.5) * drop;
+        } else {
+          kink = ((1 - t) / 0.34) * flatHalf;
+        }
+        hOff = height + 0.65 + kink;
+      } else if (shape === 'battleship') {
+        // True Up-Flat-Down symmetrical wide battleship feature!
+        const peak = Math.min(3.5, Math.max(2.2, Math.abs(endRawY - startRawY) * 0.35 + 0.8));
+        let bOff = 0;
+        if (t < 0.28) bOff = (t / 0.28) * peak;
+        else if (t <= 0.72) bOff = peak;
+        else bOff = ((1 - t) / 0.28) * peak;
+        hOff = height * 0.85 + bOff;
+      } else if (shape === 'box') {
+        hOff = Math.max(0.75, height * 0.72);
+      }
+
+      const wy = Math.max(baseLineY + hOff, localGroundY + 0.62);
+      points.push(new THREE.Vector3(wx, wy, wz));
+      if (wx < minX) minX = wx;
+      if (wx > maxX) maxX = wx;
+      if (wz < minZ) minZ = wz;
+      if (wz > maxZ) maxZ = wz;
+    }
+
+    // 2. Build 3D visual mesh directly from those exact centerline points!
     const group = new THREE.Group();
-    const midU = length * 0.5;
-    const midX = x - sinY * midU;
-    const midZ = z - cosY * midU;
+    const curve = new THREE.CatmullRomCurve3(points);
+    const tubeSegs = Math.max(14, segs * 2);
 
-    // Ensure the straight rail chord never dips into a snow roller mid-span
-    const midGroundY = this.terrain.getHeight(midX, midZ);
-    const midChordY = (startYRaw + endYRaw) * 0.5;
-    const extraClearance = Math.max(0, midGroundY - midChordY);
-    const startY = startYRaw + extraClearance;
-    const endY = endYRaw + extraClearance;
-    const slopePerM = (endY - startY) / length;
-    const midTopY = startY + midU * slopePerM + height;
-
-    // Compute exact 3D bar length & pitch angle along the mountain slope.
-    // NOTE: In Three.js (-Z forward/downhill), NEGATIVE rotation.x pitches the -Z end DOWNHILL!
-    const dyTotal = endY - startY;
-    const bar3DLength = Math.hypot(length, dyTotal);
-    const pitchAngle = Math.atan2(dyTotal, length); // negative when sloping downhill
-
-    const barGroup = new THREE.Group();
-    barGroup.position.set(midX, midTopY, midZ);
-    barGroup.rotation.order = 'YXZ';
-    barGroup.rotation.y = rotY;
-    barGroup.rotation.x = pitchAngle;
+    const railMat =
+      type === 'log'
+        ? this.logBarkMat
+        : colorVariant === 'cyan'
+        ? this.steelRailCyanMat
+        : colorVariant === 'magenta'
+        ? this.steelRailMagentaMat
+        : colorVariant === 'mint'
+        ? this.steelRailMintMat
+        : this.steelRailMat;
 
     if (type === 'log') {
-      // Natural fallen alpine pine timber log with a flush snow cap stripe right at y = 0
+      // Natural fallen timber log following exact curve + flush snow stripe along top
+      const logRadius = 0.43;
+      const logPts = points.map((p) => new THREE.Vector3(p.x, p.y - logRadius, p.z));
+      const logCurve = new THREE.CatmullRomCurve3(logPts);
       const logMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.46, bar3DLength, 8),
+        new THREE.TubeGeometry(logCurve, tubeSegs, logRadius, 8, false),
         this.logBarkMat
       );
-      logMesh.rotation.x = Math.PI * 0.5;
-      logMesh.position.y = -0.44;
       logMesh.castShadow = true;
       logMesh.receiveShadow = true;
-      barGroup.add(logMesh);
+      group.add(logMesh);
 
-      const snowCap = new THREE.Mesh(
-        new THREE.BoxGeometry(0.56, 0.14, bar3DLength * 0.96),
+      const capPts = points.map((p) => new THREE.Vector3(p.x, p.y - 0.06, p.z));
+      const capCurve = new THREE.CatmullRomCurve3(capPts);
+      const capMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(capCurve, tubeSegs, 0.16, 5, false),
         this.pineSnowMat
       );
-      snowCap.position.y = -0.07;
-      barGroup.add(snowCap);
-    } else {
-      // Sleek glowing Terrain Park steel down-rail (top face flush at y = 0)
-      const mat = colorVariant === 'cyan' ? this.steelRailCyanMat : this.steelRailMat;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, bar3DLength), mat);
-      bar.position.y = -0.11;
-      bar.castShadow = true;
-      barGroup.add(bar);
+      capMesh.scale.y = 1.0;
+      group.add(capMesh);
+    } else if (shape === 'box' || shape === 'battleship') {
+      // Wide composite deck + glowing metal edge coping rails on both sides!
+      const halfW = meta.width * 0.5;
+      const deckThick = shape === 'battleship' ? 0.55 : 0.48;
+      const positions = [];
+      const indices = [];
 
-      // Vertical dark steel support stanchions grounded directly into the snow below each post
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        const prev = points[Math.max(0, i - 1)];
+        const next = points[Math.min(points.length - 1, i + 1)];
+        const tx = next.x - prev.x;
+        const tz = next.z - prev.z;
+        const tLen = Math.hypot(tx, tz) || 1;
+        // Horizontal right vector perpendicular to local tangent
+        const rx = -tz / tLen;
+        const rz = tx / tLen;
+
+        // 4 cross-section vertices per slice (top-L, top-R, bot-L, bot-R)
+        positions.push(p.x - rx * halfW, p.y, p.z - rz * halfW);
+        positions.push(p.x + rx * halfW, p.y, p.z + rz * halfW);
+        positions.push(p.x - rx * halfW, p.y - deckThick, p.z - rz * halfW);
+        positions.push(p.x + rx * halfW, p.y - deckThick, p.z + rz * halfW);
+
+        if (i > 0) {
+          const b = (i - 1) * 4;
+          const n = i * 4;
+          // Top face
+          indices.push(b, b + 1, n, b + 1, n + 1, n);
+          // Left side
+          indices.push(b + 2, b, n + 2, b, n, n + 2);
+          // Right side
+          indices.push(b + 1, b + 3, n + 1, b + 3, n + 3, n + 1);
+        }
+      }
+      const deckGeo = new THREE.BufferGeometry();
+      deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      deckGeo.setIndex(indices);
+      deckGeo.computeVertexNormals();
+      const deckMesh = new THREE.Mesh(deckGeo, this.boxDeckMat);
+      deckMesh.castShadow = true;
+      deckMesh.receiveShadow = true;
+      group.add(deckMesh);
+
+      // Glowing side coping tubes
+      for (const s of [-1, 1]) {
+        const edgePts = points.map((p, i) => {
+          const prev = points[Math.max(0, i - 1)];
+          const next = points[Math.min(points.length - 1, i + 1)];
+          const tx = next.x - prev.x;
+          const tz = next.z - prev.z;
+          const tLen = Math.hypot(tx, tz) || 1;
+          const rx = -tz / tLen;
+          const rz = tx / tLen;
+          return new THREE.Vector3(p.x + rx * s * halfW, p.y - 0.05, p.z + rz * s * halfW);
+        });
+        const edgeCurve = new THREE.CatmullRomCurve3(edgePts);
+        group.add(new THREE.Mesh(new THREE.TubeGeometry(edgeCurve, tubeSegs, 0.09, 6, false), railMat));
+      }
+    } else if (shape === 'double_barrel') {
+      // Twin parallel round steel pipes side-by-side!
+      const barrelOffset = 0.34;
+      for (const s of [-1, 1]) {
+        const bPts = points.map((p, i) => {
+          const prev = points[Math.max(0, i - 1)];
+          const next = points[Math.min(points.length - 1, i + 1)];
+          const tx = next.x - prev.x;
+          const tz = next.z - prev.z;
+          const tLen = Math.hypot(tx, tz) || 1;
+          const rx = -tz / tLen;
+          const rz = tx / tLen;
+          return new THREE.Vector3(p.x + rx * s * barrelOffset, p.y - 0.14, p.z + rz * s * barrelOffset);
+        });
+        const bCurve = new THREE.CatmullRomCurve3(bPts);
+        const mesh = new THREE.Mesh(new THREE.TubeGeometry(bCurve, tubeSegs, 0.14, 7, false), railMat);
+        mesh.castShadow = true;
+        group.add(mesh);
+      }
+    } else {
+      // Classic single steel tube following exact straight / rainbow / DFD / C-rail / S-rail curve!
+      const tubeRadius = 0.16;
+      const tubePts = points.map((p) => new THREE.Vector3(p.x, p.y - tubeRadius, p.z));
+      const tubeCurve = new THREE.CatmullRomCurve3(tubePts);
+      const barMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(tubeCurve, tubeSegs, tubeRadius, 7, false),
+        railMat
+      );
+      barMesh.castShadow = true;
+      group.add(barMesh);
+
+      // Subtle flat top wear ribbon so the grinding surface pops visually against snow
+      const topLinePts = points.map((p) => new THREE.Vector3(p.x, p.y - 0.02, p.z));
+      const topCurve = new THREE.CatmullRomCurve3(topLinePts);
+      group.add(
+        new THREE.Mesh(
+          new THREE.TubeGeometry(topCurve, tubeSegs, 0.06, 5, false),
+          this.deckMat
+        )
+      );
+    }
+
+    // Support stanchions grounded cleanly to actual terrain beneath every steel feature!
+    if (type !== 'log') {
       const postCount = Math.max(3, Math.floor(length / 7));
       for (let i = 0; i <= postCount; i++) {
-        const u = (i / postCount) * length;
-        const px = x - sinY * u;
-        const pz = z - cosY * u;
-        const pyTop = startY + u * slopePerM + height - 0.16;
-        const pyGround = this.terrain.getHeight(px, pz) - 0.8;
-        const postH = Math.max(0.8, pyTop - pyGround);
+        const ptIdx = Math.round((i / postCount) * (points.length - 1));
+        const p = points[ptIdx];
+        const pyGround = this.terrain.getHeight(p.x, p.z) - 0.7;
+        const pyTop = p.y - (shape === 'box' || shape === 'battleship' ? 0.35 : 0.18);
+        const postH = Math.max(0.5, pyTop - pyGround);
         const post = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.09, 0.11, postH, 6),
+          new THREE.CylinderGeometry(0.08, 0.11, postH, 6),
           this.steelPostMat
         );
-        post.position.set(px, pyGround + postH * 0.5, pz);
+        post.position.set(p.x, pyGround + postH * 0.5, p.z);
         group.add(post);
       }
     }
-    group.add(barGroup);
 
-    // Subtle snow-packed entry bump right before the start of the rail/log
+    // Flush snow-packed entry bump directly leading onto points[0]!
+    const p0 = points[0];
+    const p1 = points[Math.min(1, points.length - 1)];
+    const entryDirX = p1.x - p0.x;
+    const entryDirZ = p1.z - p0.z;
+    const eLen = Math.hypot(entryDirX, entryDirZ) || 1;
+    const entryRotY = Math.atan2(-entryDirX / eLen, -entryDirZ / eLen);
     const bumpLen = 4.4;
-    const bumpX = x + sinY * (bumpLen * 0.48);
-    const bumpZ = z + cosY * (bumpLen * 0.48);
+    const bumpX = p0.x - (entryDirX / eLen) * (bumpLen * 0.48);
+    const bumpZ = p0.z - (entryDirZ / eLen) * (bumpLen * 0.48);
     const bumpGroundY = this.terrain.getHeight(bumpX, bumpZ);
-    const bumpTopY = startY + height * 0.9;
+    const bumpTopY = p0.y - 0.04;
+    const bumpW = shape === 'box' || shape === 'battleship' ? meta.width + 0.5 : type === 'log' ? 1.5 : 1.8;
     const bump = new THREE.Mesh(
-      new THREE.BoxGeometry(type === 'log' ? 1.55 : 1.85, Math.max(0.45, height * 0.72), bumpLen),
+      new THREE.BoxGeometry(bumpW, Math.max(0.42, (bumpTopY - bumpGroundY) * 0.65), bumpLen),
       this.kickerMat
     );
-    bump.position.set(bumpX, (bumpGroundY + bumpTopY) * 0.5 - height * 0.3, bumpZ);
+    bump.position.set(bumpX, (bumpGroundY + bumpTopY) * 0.5 - 0.25, bumpZ);
     bump.rotation.order = 'YXZ';
-    bump.rotation.y = rotY;
-    // Positive rotation.x raises the -Z (rail entry) edge toward the start of the rail
-    bump.rotation.x = Math.atan2(Math.max(0.35, bumpTopY - bumpGroundY), bumpLen);
+    bump.rotation.y = entryRotY;
+    bump.rotation.x = Math.atan2(Math.max(0.28, bumpTopY - bumpGroundY), bumpLen);
     group.add(bump);
 
     this.scene.add(group);
 
-    // Precompute unit downhill tangent & perpendicular upward normal along the rail slope
-    const tLen = Math.hypot(-sinY, slopePerM, -cosY) || 1;
-    const tangent = new THREE.Vector3(-sinY / tLen, slopePerM / tLen, -cosY / tLen);
-    const normal = new THREE.Vector3(sinY * slopePerM, 1, cosY * slopePerM).normalize();
+    // Precompute segment tangents, perpendicular normals, & yaws for ultra-fast collision!
+    const segData = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      const dVec = new THREE.Vector3().subVectors(b, a);
+      const len = dVec.length() || 1;
+      const tangent = dVec.clone().divideScalar(len);
+      // Upward normal perpendicular to tangent with zero side-roll (right = tangent x worldUp -> normal = right x tangent)
+      const segYaw = Math.atan2(-tangent.x, -tangent.z);
+      const right = new THREE.Vector3(Math.cos(segYaw), 0, -Math.sin(segYaw));
+      const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();
+      if (normal.y < 0) normal.negate();
+      segData.push({ a, b, tangent, normal, rotY: segYaw });
+    }
 
     const rail = {
       type,
+      shape,
+      label: meta.label,
+      pointsMult: meta.mult,
+      latCapture: meta.latCapture,
       x,
-      y: startY,
       z,
-      endZ: Math.min(z, endZ),
+      minX: minX - 2.5,
+      maxX: maxX + 2.5,
+      endZ: minZ,
+      maxZ,
       length,
-      height,
       rotY,
       cosY,
       sinY,
-      slopePerM,
-      tangent,
-      normal,
+      points,
+      segData,
+      curve,
       mesh: group,
     };
 
@@ -1470,45 +1822,62 @@ export class SurfCourse {
   }
 
   /**
-   * Analytical local-space rail lock query for smooth, snag-free rail & log grinding!
+   * Analytical segment-closest-point query supporting straight, rainbow, DFD kink,
+   * battleship, C-rail, S-rail, funbox, double-barrel, and curved/straight logs!
    */
   queryRailContact(pos, activeRail = null) {
+    let bestHit = null;
+    let bestDistSq = Infinity;
+
     for (let i = 0; i < this.rails.length; i++) {
       const r = this.rails[i];
-      if (pos.z > r.z + 3 || pos.z < r.endZ - 3) continue;
+      if (pos.z > r.maxZ + 2.0 || pos.z < r.endZ - 2.0) continue;
+      if (pos.x < r.minX || pos.x > r.maxX) continue;
 
-      const dx = pos.x - r.x;
-      const dz = pos.z - r.z;
-      const lx = dx * r.cosY - dz * r.sinY;
-      const u = -(dx * r.sinY + dz * r.cosY);
+      const latBand = activeRail === r ? r.latCapture + 0.5 : r.latCapture;
+      const latBandSq = latBand * latBand;
 
-      if (u < -0.4 || u > r.length + 0.25) continue;
+      for (let s = 0; s < r.segData.length; s++) {
+        const seg = r.segData[s];
+        const abx = seg.b.x - seg.a.x;
+        const abz = seg.b.z - seg.a.z;
+        const abLenSq = abx * abx + abz * abz;
+        if (abLenSq < 1e-6) continue;
 
-      const latBand = activeRail === r ? 1.85 : 1.35;
-      if (Math.abs(lx) > latBand) continue;
+        let t = ((pos.x - seg.a.x) * abx + (pos.z - seg.a.z) * abz) / abLenSq;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
 
-      const clampedU = Math.max(0, Math.min(r.length, u));
-      const railTopY = r.y + clampedU * r.slopePerM + r.height;
-      const dy = pos.y - railTopY;
+        const cx = seg.a.x + abx * t;
+        const cz = seg.a.z + abz * t;
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > latBandSq) continue;
 
-      // Capture cleanly onto top of rail/log
-      if (dy <= 1.55 && dy >= -0.7) {
-        const centerX = r.x - clampedU * r.sinY;
-        const centerZ = r.z - clampedU * r.cosY;
-        return {
-          rail: r,
-          type: r.type,
-          railTopY,
-          centerX,
-          centerZ,
-          u: clampedU,
-          tangent: r.tangent,
-          normal: r.normal,
-          rotY: r.rotY,
-        };
+        const railTopY = seg.a.y + (seg.b.y - seg.a.y) * t;
+        const dy = pos.y - railTopY;
+        if (dy > 1.6 || dy < -0.78) continue;
+
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          bestHit = {
+            rail: r,
+            type: r.type,
+            shape: r.shape,
+            label: r.label,
+            pointsMult: r.pointsMult,
+            railTopY,
+            centerX: cx,
+            centerZ: cz,
+            tangent: seg.tangent,
+            normal: seg.normal,
+            rotY: seg.rotY,
+          };
+        }
       }
     }
-    return null;
+    return bestHit;
   }
 
   /**
@@ -2863,12 +3232,7 @@ export class SurfCourse {
     }
     for (let i = 0; i < this.rails.length; i++) {
       const r = this.rails[i];
-      if (z > r.z + 10 || z < r.endZ - 10) continue;
-      const dx = x - r.x;
-      const dz = z - r.z;
-      const lx = dx * r.cosY - dz * r.sinY;
-      const u = -(dx * r.sinY + dz * r.cosY);
-      if (u > -8 && u < r.length + 10 && Math.abs(lx) < 5.5) {
+      if (z < r.maxZ + 8 && z > r.endZ - 8 && x > r.minX - 3.5 && x < r.maxX + 3.5) {
         return true;
       }
     }

@@ -268,8 +268,7 @@ export class HUD {
     // Surf Lock / Rail Grind Badge!
     if (physics.state === 'GRINDING') {
       this.el.surfBadge.classList.remove('hidden');
-      this.el.surfBadgeText.textContent =
-        physics.railType === 'log' ? '🪵 LOG SLIDE · POP TO EXIT' : '⚡ RAIL GRIND · POP TO EXIT';
+      this.el.surfBadgeText.textContent = `${physics.railType === 'log' ? '🪵' : '⚡'} ${physics.railLabel || 'RAIL GRIND'} · POP TO EXIT`;
     } else if (physics.state === 'SURFING') {
       this.el.surfBadge.classList.remove('hidden');
       const keyHint = input.isMobile
@@ -293,7 +292,8 @@ export class HUD {
       this.el.trickBanner.classList.remove('hidden');
       const liveGrindPts = Math.round(physics.grindPoints * physics.comboMultiplier);
       this.el.trickPoints.textContent = `+${liveGrindPts.toLocaleString()}`;
-      this.el.trickNames.textContent = physics.railType === 'log' ? 'FOREST LOG SLIDE' : 'PARK RAIL GRIND';
+      this.el.trickNames.textContent =
+        physics.railLabel || (physics.railType === 'log' ? 'FOREST LOG SLIDE' : 'PARK RAIL GRIND');
     } else {
       const liveTrick = physics.getLiveTrickSummary();
       if (liveTrick) {
