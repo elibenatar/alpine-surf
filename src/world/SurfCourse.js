@@ -848,42 +848,42 @@ export class SurfCourse {
       this._addTrailRibbon(mainTrail);
       trailCorridors.push(mainTrail);
 
-      // Scatter grindable fallen forest timber logs (straight & curved, varied lengths) + bonus kickers!
-      let logIdx = 0;
-      for (let d = 95; d <= playLen - 55; d += 115) {
-        const lz = zStart - d;
-        const tx = this._sampleTrailX(mainTrail, lz);
-        const rot = -this.terrain.getValleySlopeX(lz - 10) * 0.72;
-        if (logIdx % 3 === 2) {
-          this._addRamp({
-            type: 'kicker',
-            x: tx,
-            z: lz,
-            length: 19,
-            halfWidth: Math.max(5.4, 7.2 - diff * 1.4),
-            peakHeight: 5.2,
-            elevOffset: -0.3,
-            rotY: rot,
-            lipLift: 0,
-          });
-          this._addRing(tx, this.terrain.getHeight(tx, lz - 25) + 9.2, lz - 25);
-        } else {
-          const logSide = logIdx % 2 === 0 ? 1 : -1;
-          const lenTiers = [15, 22, 32];
-          const logLen = lenTiers[Math.floor(rand(d + 5) * lenTiers.length)];
-          const isCurved = rand(d + 13) > 0.52;
-          this._addRail({
-            type: 'log',
-            shape: isCurved ? 'c_rail' : 'straight',
-            curveDir: rand(d + 19) > 0.5 ? 1 : -1,
-            x: tx + logSide * 2.2,
-            z: lz,
-            length: logLen,
-            height: 1.05,
-            rotY: rot + logSide * 0.05,
-          });
-        }
-        logIdx++;
+      // Keep the main forest trail pure, fast carving!
+      // Add 1 or 2 optional off-path side spurs leading to bonus timber logs + keep 2 generous kickers on main path.
+      const numSidePaths = length >= 580 ? 2 : 1;
+      for (let s = 0; s < numSidePaths; s++) {
+        const frac = numSidePaths === 1 ? 0.45 : s === 0 ? 0.28 : 0.64;
+        const dEntry = Math.round(Math.max(55, Math.min(playLen - 165, playLen * frac)));
+        const side = (s + Math.floor(rand(71) * 2)) % 2 === 0 ? 1 : -1;
+        const lenTiers = [15, 22, 32];
+        const logLen = lenTiers[Math.floor(rand(dEntry + 5) * lenTiers.length)];
+        const isCurved = rand(dEntry + 13) > 0.5;
+        this._addForestSideRailPath(mainTrail, zStart - dEntry, side, {
+          type: 'log',
+          shape: isCurved ? 'c_rail' : 'straight',
+          curveDir: rand(dEntry + 19) > 0.5 ? 1 : -1,
+          length: logLen,
+          height: 1.05,
+        }, trailCorridors);
+      }
+
+      // A couple of fun spaced-out powder kickers + boost rings on the main trail
+      for (let d = 175; d <= playLen - 90; d += 240) {
+        const kz = zStart - d;
+        const tx = this._sampleTrailX(mainTrail, kz);
+        const rot = -this.terrain.getValleySlopeX(kz - 10) * 0.72;
+        this._addRamp({
+          type: 'kicker',
+          x: tx,
+          z: kz,
+          length: 19,
+          halfWidth: Math.max(5.4, 7.2 - diff * 1.4),
+          peakHeight: 5.2,
+          elevOffset: -0.3,
+          rotY: rot,
+          lipLift: 0,
+        });
+        this._addRing(tx, this.terrain.getHeight(tx, kz - 25) + 9.2, kz - 25);
       }
 
       this._scatterTerrainStage(zStart - (ch.index === 0 ? 30 : 14), zPlayEnd, trailCorridors, {
@@ -1219,19 +1219,20 @@ export class SurfCourse {
       this._addTrailRibbon(chuteTrail);
       trailCorridors.push(chuteTrail);
 
-      for (let d = 120; d <= playLen - 60; d += 155) {
-        const lz = zStart - d;
-        const tx = this._sampleTrailX(chuteTrail, lz);
-        this._addRail({
+      // Keep the tight speed chute clear for rapid slalom carving!
+      // Carve 1 optional off-path bonus timber log pocket (2 on very long chutes).
+      const chuteSidePaths = length >= 660 ? 2 : 1;
+      for (let s = 0; s < chuteSidePaths; s++) {
+        const frac = chuteSidePaths === 1 ? 0.44 : s === 0 ? 0.28 : 0.62;
+        const dEntry = Math.round(Math.max(55, Math.min(playLen - 165, playLen * frac)));
+        const side = (s + Math.floor(rand(89) * 2)) % 2 === 0 ? 1 : -1;
+        this._addForestSideRailPath(chuteTrail, zStart - dEntry, side, {
           type: 'log',
-          shape: rand(d + 11) > 0.5 ? 'c_rail' : 'straight',
-          curveDir: rand(d + 23) > 0.5 ? 1 : -1,
-          x: tx,
-          z: lz,
-          length: 16 + Math.round(rand(d + 5) * 12),
+          shape: rand(dEntry + 11) > 0.5 ? 'c_rail' : 'straight',
+          curveDir: rand(dEntry + 23) > 0.5 ? 1 : -1,
+          length: 16 + Math.round(rand(dEntry + 5) * 12),
           height: 1.0,
-          rotY: -this.terrain.getValleySlopeX(lz) * 0.72,
-        });
+        }, trailCorridors);
       }
 
       this._scatterTerrainStage(zStart - 16, zPlayEnd, trailCorridors, {
@@ -1795,6 +1796,26 @@ export class SurfCourse {
       segData.push({ a, b, tangent, normal, rotY: segYaw });
     }
 
+    // Precompute horizontal entry & exit vectors for guaranteed obstacle-free approach/landing cones
+    const firstSeg = segData[0];
+    const lastSeg = segData[segData.length - 1];
+    const enLen = Math.hypot(firstSeg.tangent.x, firstSeg.tangent.z) || 1;
+    const entryNormX = firstSeg.tangent.x / enLen;
+    const entryNormZ = firstSeg.tangent.z / enLen;
+    const exLen = Math.hypot(lastSeg.tangent.x, lastSeg.tangent.z) || 1;
+    const exitDirX = lastSeg.tangent.x / exLen;
+    const exitDirZ = lastSeg.tangent.z / exLen;
+    const entryPt = points[0];
+    const exitPt = points[points.length - 1];
+    const exitRunwayLen = 48;
+    const entryRunwayLen = 18;
+
+    // Broad-phase AABB covering rail body + entry approach + 48m widening exit landing cone
+    const rMinX = Math.min(minX, exitPt.x + exitDirX * exitRunwayLen, entryPt.x - entryNormX * entryRunwayLen) - 13;
+    const rMaxX = Math.max(maxX, exitPt.x + exitDirX * exitRunwayLen, entryPt.x - entryNormX * entryRunwayLen) + 13;
+    const rMinZ = Math.min(minZ, exitPt.z + exitDirZ * exitRunwayLen, entryPt.z - entryNormZ * entryRunwayLen) - 13;
+    const rMaxZ = Math.max(maxZ, exitPt.z + exitDirZ * exitRunwayLen, entryPt.z - entryNormZ * entryRunwayLen) + 13;
+
     const rail = {
       type,
       shape,
@@ -1807,6 +1828,18 @@ export class SurfCourse {
       maxX: maxX + 2.5,
       endZ: minZ,
       maxZ,
+      clearMinX: rMinX,
+      clearMaxX: rMaxX,
+      clearMinZ: rMinZ,
+      clearMaxZ: rMaxZ,
+      entryPt,
+      entryDirX: entryNormX,
+      entryDirZ: entryNormZ,
+      entryRunwayLen,
+      exitPt,
+      exitDirX,
+      exitDirZ,
+      exitRunwayLen,
       length,
       rotY,
       cosY,
@@ -2025,9 +2058,13 @@ export class SurfCourse {
   /**
    * Adds an interactive alpine ski-trail gate (twin poles + flags that turn emerald when carved through!)
    */
-  _addSlalomGate(x, z, isOrange, gateHalf = 6.2) {
+  _addSlalomGate(x, z, isOrange, gateHalf = 6.2, trackStreak = true) {
     const group = new THREE.Group();
-    const poleMat = isOrange ? this.kickerLipMat : this.surfEdgeMat;
+    const poleMat = !trackStreak
+      ? this.steelRailMat
+      : isOrange
+      ? this.kickerLipMat
+      : this.surfEdgeMat;
     const meshes = [];
 
     for (const s of [-1, 1]) {
@@ -2046,14 +2083,16 @@ export class SurfCourse {
 
     this.scene.add(group);
     this.decorations.push({ z, mesh: group });
-    this.slalomGates.push({
-      x,
-      z,
-      halfWidth: gateHalf,
-      passed: false,
-      missed: false,
-      meshes,
-    });
+    if (trackStreak) {
+      this.slalomGates.push({
+        x,
+        z,
+        halfWidth: gateHalf,
+        passed: false,
+        missed: false,
+        meshes,
+      });
+    }
   }
 
   /**
@@ -2093,6 +2132,55 @@ export class SurfCourse {
     const mesh = new THREE.Mesh(geo, this.trailRibbonMat);
     this.scene.add(mesh);
     this.decorations.push({ z: waypoints[waypoints.length - 1].z, mesh });
+  }
+
+  /**
+   * Carves an optional off-path bonus side spur branching off a forest trail,
+   * leading through a clear pocket to a single grindable log, then rejoining downstream!
+   */
+  _addForestSideRailPath(mainTrail, zEntry, side, logCfg, trailCorridors) {
+    const logLen = logCfg.length || 22;
+    const branchOutDist = 42;
+    const railZStart = zEntry - branchOutDist;
+    const railZEnd = railZStart - logLen;
+    const rejoinZ = railZEnd - 52;
+
+    const mainEntryX = this._sampleTrailX(mainTrail, zEntry);
+    const mainMidX = this._sampleTrailX(mainTrail, (railZStart + railZEnd) * 0.5);
+    const mainExitX = this._sampleTrailX(mainTrail, rejoinZ);
+
+    // Push the bonus log cleanly off the main flagged line into a carved side glade
+    const lateralOffset = side * (16 + Math.min(4, Math.max(0, (30 - logLen) * 0.15)));
+    const spurX = mainMidX + lateralOffset;
+    const valleySlope = this.terrain.getValleySlopeX(railZStart - logLen * 0.5);
+    const rotY = -valleySlope * 0.72;
+
+    // 1. Place the bonus timber log right in the heart of the side path
+    this._addRail({
+      ...logCfg,
+      x: spurX,
+      z: railZStart,
+      rotY,
+    });
+
+    // 2. Build a smooth side-trail ribbon & carved obstacle corridor branching out and rejoining
+    const railEndX = spurX - Math.sin(rotY) * logLen;
+    const sideWaypoints = [
+      { x: mainEntryX, z: zEntry, halfWidth: 6.5 },
+      { x: mainEntryX + lateralOffset * 0.55, z: zEntry - 20, halfWidth: 6.8 },
+      { x: spurX, z: railZStart, halfWidth: 7.4 },
+      { x: (spurX + railEndX) * 0.5, z: (railZStart + railZEnd) * 0.5, halfWidth: 7.4 },
+      { x: railEndX, z: railZEnd, halfWidth: 8.4 },
+      { x: railEndX - lateralOffset * 0.35, z: railZEnd - 24, halfWidth: 8.2 },
+      { x: mainExitX, z: rejoinZ, halfWidth: 6.8 },
+    ];
+    this._addTrailRibbon(sideWaypoints);
+    trailCorridors.push(sideWaypoints);
+
+    // 3. Drop a visual gold-accented turnoff marker pair at the fork (does NOT break main-trail streak!)
+    const forkX = mainEntryX + lateralOffset * 0.42;
+    const forkZ = zEntry - 12;
+    this._addSlalomGate(forkX, forkZ, side > 0, 5.2, false);
   }
 
   _sampleTrailX(trail, z) {
@@ -2152,6 +2240,8 @@ export class SurfCourse {
         const basePad = mode === 'chute_slalom' ? 7.8 : mode === 'dense_timber' ? 9.4 : 9.6;
         const pad = Math.max(5.6, basePad - diff * 2.8);
         for (const tr of trailCorridors) {
+          // Guard short side-spur corridors so they don't carve outside their own Z span!
+          if (zOff > tr[0].z + 8 || zOff < tr[tr.length - 1].z - 10) continue;
           const tx = this._sampleTrailX(tr, zOff);
           if (Math.abs(x - tx) < pad) {
             inCorridor = true;
@@ -3232,8 +3322,41 @@ export class SurfCourse {
     }
     for (let i = 0; i < this.rails.length; i++) {
       const r = this.rails[i];
-      if (z < r.maxZ + 8 && z > r.endZ - 8 && x > r.minX - 3.5 && x < r.maxX + 3.5) {
-        return true;
+      // Fast broad-phase check covering rail body + approach + 48m exit landing cone
+      if (x < r.clearMinX || x > r.clearMaxX || z < r.clearMinZ || z > r.clearMaxZ) continue;
+
+      // 1. Directional exit landing cone straight ahead of the rail lip (48m long, widening 7m -> 11.5m half-width)
+      const exDx = x - r.exitPt.x;
+      const exDz = z - r.exitPt.z;
+      const alongExit = exDx * r.exitDirX + exDz * r.exitDirZ;
+      if (alongExit >= -2 && alongExit <= r.exitRunwayLen) {
+        const perpExit = Math.abs(-exDx * r.exitDirZ + exDz * r.exitDirX);
+        const coneHalfW = 7.0 + (alongExit / r.exitRunwayLen) * 4.5;
+        if (perpExit <= coneHalfW) return true;
+      }
+
+      // 2. Approach setup corridor behind points[0] (18m long, 6.5m half-width)
+      const enDx = x - r.entryPt.x;
+      const enDz = z - r.entryPt.z;
+      const alongEntry = -(enDx * r.entryDirX + enDz * r.entryDirZ);
+      if (alongEntry >= -2 && alongEntry <= r.entryRunwayLen) {
+        const perpEntry = Math.abs(-enDx * r.entryDirZ + enDz * r.entryDirX);
+        if (perpEntry <= 6.5) return true;
+      }
+
+      // 3. Exact distance along every segment of the rail (handles straight, C-rail, & S-rail curves!)
+      const bodyPadSq = 6.2 * 6.2;
+      for (let s = 0; s < r.segData.length; s++) {
+        const seg = r.segData[s];
+        const abx = seg.b.x - seg.a.x;
+        const abz = seg.b.z - seg.a.z;
+        const abLenSq = abx * abx + abz * abz || 1;
+        let t = ((x - seg.a.x) * abx + (z - seg.a.z) * abz) / abLenSq;
+        if (t < 0) t = 0;
+        else if (t > 1) t = 1;
+        const dx = x - (seg.a.x + abx * t);
+        const dz = z - (seg.a.z + abz * t);
+        if (dx * dx + dz * dz < bodyPadSq) return true;
       }
     }
     return false;
