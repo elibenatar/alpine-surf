@@ -84,7 +84,7 @@ export class AlpineTerrain {
     const finalRollers = rollers * (1 - startFlatten * 0.75);
 
     // On staged maps (Alpine Gauntlet), drop the valley floor sharply into a deep -72m chasm
-    // across the exact [zStart, zEnd] span of each variable-length Pure Surf chunk (350-650m)!
+    // across the exact [zStart, zEnd] span of each variable-length Pure Surf chunk (700-1300m)!
     let gorgeDrop = 0;
     if (this.map.mode === 'staged' && this.chunkProvider && z < -20) {
       const ch = this.chunkProvider(z);

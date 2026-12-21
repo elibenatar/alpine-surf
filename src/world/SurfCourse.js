@@ -24,7 +24,7 @@ export class SurfCourse {
     this.slalomGates = []; // Interactive flagged trail gates!
     this.stagePortals = []; // { z, stageNum, zone: 'surf' | 'downhill', downhillTheme, surfTheme, passed }
 
-    // Modular Variable-Length Chunk Timeline (450-800m Downhill <-> 350-650m Surf Chasms!)
+    // Modular Variable-Length Chunk Timeline (900-1600m Downhill <-> 700-1300m Surf Chasms!)
     this.chunkTimeline = [];
     this.nextTimelineZ = 0;
     this.nextChunkIdx = 0;
@@ -378,8 +378,8 @@ export class SurfCourse {
     this._weatherHoldLeft = 1;
 
     if (this.map.mode === 'staged') {
-      // Pre-populate timeline ahead of terrain chunks before spawning the starting gate!
-      this._ensureTimelineToZ(-1800);
+      // Pre-populate timeline well ahead of terrain chunks before spawning the starting gate!
+      this._ensureTimelineToZ(-3400);
       this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
     } else {
       this._buildStartPlatform();
@@ -501,8 +501,8 @@ export class SurfCourse {
 
   /**
    * Lazily extends the variable-length staged chunk timeline well past targetZ:
-   * - Downhill Ski Chunks: 450m to 800m (5 archetypes including Terrain Park!)
-   * - Suspended Surf Chasm Chunks: 350m to 650m (4 rotating void themes!)
+   * - Downhill Ski Chunks: 900m to 1600m (5 archetypes including Terrain Park!)
+   * - Suspended Surf Chasm Chunks: 700m to 1300m (4 rotating void themes!)
    * - Weather smoothly shifts every 1-2 chunks between 'clear', 'light', and 'medium' snowfall!
    */
   _ensureTimelineToZ(targetZ) {
@@ -528,10 +528,10 @@ export class SurfCourse {
       const s2 = Math.sin(this.runSeed + idx * 113.7 + 41.9) * 43758.5453;
       const r2 = s2 - Math.floor(s2);
 
-      // Variable chunk lengths per user spec!
+      // Variable chunk lengths (doubled for spacious, unhurried alpine flow!)
       const length = isDownhill
-        ? Math.round(450 + r1 * 350) // 450m .. 800m downhill ski chunk!
-        : Math.round(350 + r1 * 300); // 350m .. 650m suspended surf chunk!
+        ? Math.round(900 + r1 * 700) // 900m .. 1600m downhill ski chunk!
+        : Math.round(700 + r1 * 600); // 700m .. 1300m suspended surf chunk!
 
       const zStart = this.nextTimelineZ;
       const zEnd = zStart - length;
@@ -572,10 +572,10 @@ export class SurfCourse {
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
     if (z > 0) {
-      this._ensureTimelineToZ(-1200);
+      this._ensureTimelineToZ(-2400);
       return this.chunkTimeline[0] || null;
     }
-    this._ensureTimelineToZ(z - 1100);
+    this._ensureTimelineToZ(z - 2200);
     for (let i = 0; i < this.chunkTimeline.length; i++) {
       const ch = this.chunkTimeline[i];
       if (z <= ch.zStart && z > ch.zEnd) return ch;
@@ -725,10 +725,10 @@ export class SurfCourse {
   }
 
   update(playerZ, dt) {
-    const spawnHorizon = playerZ - 820;
+    const spawnHorizon = playerZ - 900;
     if (this.map.mode === 'staged') {
       // Keep timeline pre-generated well ahead of Terrain chunks!
-      this._ensureTimelineToZ(playerZ - 1600);
+      this._ensureTimelineToZ(playerZ - 3200);
       while (
         this.nextSpawnChunkIdx < this.chunkTimeline.length &&
         this.chunkTimeline[this.nextSpawnChunkIdx].zStart > spawnHorizon
@@ -808,7 +808,7 @@ export class SurfCourse {
   }
 
   /**
-   * Builds a variable-length Downhill Ski Chunk (450m to 800m!) across 5 archetypes:
+   * Builds a variable-length Downhill Ski Chunk (900m to 1600m!) across 5 archetypes:
    *   0: TIMBERLINE GLADES (dense pine woods + sinuous flagged trail + fallen timber grind logs)
    *   1: TERRAIN PARK      (slopestyle steel rails, twin rails, big-air park kickers & boost rings)
    *   2: BOULDER RUN       (granite avalanche field + split dual flagged trails + timber logs)
@@ -849,11 +849,12 @@ export class SurfCourse {
       trailCorridors.push(mainTrail);
 
       // Keep the main forest trail pure, fast carving!
-      // Add 1 or 2 optional off-path side spurs leading to bonus timber logs + keep 2 generous kickers on main path.
-      const numSidePaths = length >= 580 ? 2 : 1;
+      // Spread 2-3 optional off-path bonus timber log spurs well apart across the 900-1600m forest!
+      const numSidePaths = length >= 1250 ? 3 : 2;
+      const logZones = [];
       for (let s = 0; s < numSidePaths; s++) {
-        const frac = numSidePaths === 1 ? 0.45 : s === 0 ? 0.28 : 0.64;
-        const dEntry = Math.round(Math.max(55, Math.min(playLen - 165, playLen * frac)));
+        const frac = numSidePaths === 2 ? (s === 0 ? 0.24 : 0.68) : s === 0 ? 0.18 : s === 1 ? 0.48 : 0.78;
+        const dEntry = Math.round(Math.max(70, Math.min(playLen - 200, playLen * frac)));
         const side = (s + Math.floor(rand(71) * 2)) % 2 === 0 ? 1 : -1;
         const lenTiers = [15, 22, 32];
         const logLen = lenTiers[Math.floor(rand(dEntry + 5) * lenTiers.length)];
@@ -865,10 +866,12 @@ export class SurfCourse {
           length: logLen,
           height: 1.05,
         }, trailCorridors);
+        logZones.push({ start: dEntry - 20, end: dEntry + 42 + logLen + 55 });
       }
 
-      // A couple of fun spaced-out powder kickers + boost rings on the main trail
-      for (let d = 175; d <= playLen - 90; d += 240) {
+      // Widely spaced powder kickers + boost rings on the main trail — NEVER placed beside a side log!
+      for (let d = 160; d <= playLen - 110; d += 320) {
+        if (logZones.some((lz) => d >= lz.start - 95 && d <= lz.end + 95)) continue;
         const kz = zStart - d;
         const tx = this._sampleTrailX(mainTrail, kz);
         const rot = -this.terrain.getValleySlopeX(kz - 10) * 0.72;
@@ -895,7 +898,7 @@ export class SurfCourse {
       // 1: TERRAIN PARK — Slopestyle steel down-rails, twin parallel rails, big-air kickers & rings!
       const parkTrail = [];
       const gateHalf = Math.max(5.5, 7.8 - diff * 1.6);
-      for (let d = safeStart; d <= playLen - 26; d += 56) {
+      for (let d = safeStart; d <= playLen - 26; d += 76) {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
         const gx = valleyX + curSide * (6 + rand(d) * 7);
@@ -906,8 +909,8 @@ export class SurfCourse {
       this._addTrailRibbon(parkTrail);
       trailCorridors.push(parkTrail);
 
-      // Rhythmic slopestyle sequence filling the entire 450-800m park:
-      // Varied Shape & Length Rail -> Big-Air Park Kicker + Ring -> Twin Feature Combo!
+      // Spacious slopestyle flow across the full 900-1600m park:
+      // Varied Shape & Length Rail -> generous landing/carve -> Big-Air Kicker + Ring -> Twin Feature Combo!
       const parkColors = ['gold', 'cyan', 'magenta', 'mint'];
       const soloPool = [
         { shape: 'rainbow', minL: 24, maxL: 32, h: 1.15 },
@@ -927,7 +930,7 @@ export class SurfCourse {
 
       let featureIdx = 0;
       let soloIdx = 0;
-      for (let d = 58; d <= playLen - 52; d += 68) {
+      for (let d = 80; d <= playLen - 90; d += 125) {
         const fz = zStart - d;
         const cx = this._sampleTrailX(parkTrail, fz);
         const rot = -this.terrain.getValleySlopeX(fz - 14) * 0.72;
@@ -1093,7 +1096,7 @@ export class SurfCourse {
       trailCorridors.push(leftTrail, rightTrail);
 
       let bIdx = 0;
-      for (let d = 105; d <= playLen - 55; d += 115) {
+      for (let d = 140; d <= playLen - 95; d += 185) {
         const kz = zStart - d;
         const rot = -this.terrain.getValleySlopeX(kz) * 0.72;
         if (bIdx % 2 === 0) {
@@ -1163,7 +1166,7 @@ export class SurfCourse {
       const bowlJibs = ['box', 'rainbow', 'double_barrel', 'c_rail', 's_rail'];
       const bowlColors = ['cyan', 'gold', 'magenta', 'mint'];
       let pIdx = 0;
-      for (let d = 70; d <= playLen - 50; d += 76) {
+      for (let d = 95; d <= playLen - 85; d += 140) {
         const kz = zStart - d;
         const kx = this._sampleTrailX(parkTrail, kz);
         const rot = -this.terrain.getValleySlopeX(kz) * 0.72;
@@ -1220,11 +1223,11 @@ export class SurfCourse {
       trailCorridors.push(chuteTrail);
 
       // Keep the tight speed chute clear for rapid slalom carving!
-      // Carve 1 optional off-path bonus timber log pocket (2 on very long chutes).
-      const chuteSidePaths = length >= 660 ? 2 : 1;
+      // Carve 1-2 widely spaced off-path bonus timber log pockets across the 900-1600m chute!
+      const chuteSidePaths = length >= 1200 ? 2 : 1;
       for (let s = 0; s < chuteSidePaths; s++) {
-        const frac = chuteSidePaths === 1 ? 0.44 : s === 0 ? 0.28 : 0.62;
-        const dEntry = Math.round(Math.max(55, Math.min(playLen - 165, playLen * frac)));
+        const frac = chuteSidePaths === 1 ? 0.45 : s === 0 ? 0.28 : 0.68;
+        const dEntry = Math.round(Math.max(70, Math.min(playLen - 200, playLen * frac)));
         const side = (s + Math.floor(rand(89) * 2)) % 2 === 0 ? 1 : -1;
         this._addForestSideRailPath(chuteTrail, zStart - dEntry, side, {
           type: 'log',
@@ -1276,7 +1279,7 @@ export class SurfCourse {
   }
 
   /**
-   * Builds a variable-length Suspended Pure CS-Surf Chasm Chunk (350m to 650m!)
+   * Builds a variable-length Suspended Pure CS-Surf Chasm Chunk (700m to 1300m!)
    * Dynamically fills the entire chasm with rotating floating surf architectures over Cloud / Neon / Lava / Aurora voids!
    */
   _buildSurfChunk(ch) {
