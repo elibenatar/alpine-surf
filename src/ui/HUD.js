@@ -207,10 +207,16 @@ export class HUD {
     this.el.distance.textContent = `${Math.floor(physics.distance).toLocaleString()} m`;
     this.el.mult.textContent = `${physics.comboMultiplier.toFixed(1)}x`;
 
-    // Stage / Difficulty Zone Pill (shows climbing difficulty on both Staged and Endless maps!)
+    // Stage / Difficulty Zone Pill (shows Terrain Park, Timberline, Surf Chasms, & weather cue!)
     if (this.el.stagePill) {
       if (stageInfo) {
         this.el.stagePill.classList.remove('hidden');
+        const weatherTag =
+          stageInfo.weather === 'medium'
+            ? ' · ❄️ SNOWFALL'
+            : stageInfo.weather === 'light'
+            ? ' · 🌨️ FLURRIES'
+            : '';
         if (stageInfo.staged) {
           const isSurf = stageInfo.zone === 'surf';
           this.el.stagePill.classList.toggle('is-surf', isSurf);
@@ -223,16 +229,24 @@ export class HUD {
                 : stageInfo.surfTheme === 'AURORA ABYSS'
                 ? '🌌'
                 : '☁️';
-            this.el.stagePill.textContent = `${icon} LV.${stageInfo.stageNum} · ${stageInfo.surfTheme}`;
+            this.el.stagePill.textContent = `${icon} LV.${stageInfo.stageNum} · ${stageInfo.surfTheme}${weatherTag}`;
           } else {
             const dTheme = stageInfo.downhillTheme || 'DOWNHILL';
             const dIcon =
-              dTheme === 'BOULDER RUN' ? '🪨' : dTheme === 'POWDER BOWL' ? '🏔️' : dTheme === 'CHUTE SLALOM' ? '❄️' : '🌲';
-            this.el.stagePill.textContent = `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}`;
+              dTheme === 'TERRAIN PARK'
+                ? '🏂'
+                : dTheme === 'BOULDER RUN'
+                ? '🪨'
+                : dTheme === 'POWDER BOWL'
+                ? '🏔️'
+                : dTheme === 'CHUTE SLALOM'
+                ? '❄️'
+                : '🌲';
+            this.el.stagePill.textContent = `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}${weatherTag}`;
           }
         } else {
           this.el.stagePill.classList.toggle('is-surf', stageInfo.stageNum >= 3);
-          this.el.stagePill.textContent = `⛰️ ZONE LV.${stageInfo.stageNum}`;
+          this.el.stagePill.textContent = `⛰️ ZONE LV.${stageInfo.stageNum}${weatherTag}`;
         }
       } else {
         this.el.stagePill.classList.add('hidden');
@@ -251,8 +265,12 @@ export class HUD {
     const vig = Math.max(0, Math.min(1, (physics.speed - 36) / 38));
     this.el.speedVignette.style.opacity = vig.toFixed(2);
 
-    // Surf Lock Badge with intuitive CS-Surf key or mobile touch hint!
-    if (physics.state === 'SURFING') {
+    // Surf Lock / Rail Grind Badge!
+    if (physics.state === 'GRINDING') {
+      this.el.surfBadge.classList.remove('hidden');
+      this.el.surfBadgeText.textContent =
+        physics.railType === 'log' ? '🪵 LOG SLIDE · POP TO EXIT' : '⚡ RAIL GRIND · POP TO EXIT';
+    } else if (physics.state === 'SURFING') {
       this.el.surfBadge.classList.remove('hidden');
       const keyHint = input.isMobile
         ? physics.surfFaceSide > 0
@@ -270,20 +288,29 @@ export class HUD {
       this.el.surfBadge.classList.add('hidden');
     }
 
-    // Live Airborne Trick Banner
-    const liveTrick = physics.getLiveTrickSummary();
-    if (liveTrick) {
+    // Live Airborne Trick / Rail Grind Banner
+    if (physics.state === 'GRINDING' && physics.grindPoints > 15) {
       this.el.trickBanner.classList.remove('hidden');
-      this.el.trickPoints.textContent = `+${liveTrick.points.toLocaleString()}`;
-      this.el.trickNames.textContent = liveTrick.labels.slice(-3).join(' · ');
+      const liveGrindPts = Math.round(physics.grindPoints * physics.comboMultiplier);
+      this.el.trickPoints.textContent = `+${liveGrindPts.toLocaleString()}`;
+      this.el.trickNames.textContent = physics.railType === 'log' ? 'FOREST LOG SLIDE' : 'PARK RAIL GRIND';
     } else {
-      this.el.trickBanner.classList.add('hidden');
+      const liveTrick = physics.getLiveTrickSummary();
+      if (liveTrick) {
+        this.el.trickBanner.classList.remove('hidden');
+        this.el.trickPoints.textContent = `+${liveTrick.points.toLocaleString()}`;
+        this.el.trickNames.textContent = liveTrick.labels.slice(-3).join(' · ');
+      } else {
+        this.el.trickBanner.classList.add('hidden');
+      }
     }
 
     // CS Strafe Sync Bar + Live Keypress Visualizer
     const syncPct = Math.round(physics.strafeSync * 100);
     this.el.syncFill.style.width = `${syncPct}%`;
-    if (physics.state === 'SURFING') {
+    if (physics.state === 'GRINDING') {
+      this.el.syncLabel.textContent = physics.railType === 'log' ? 'LOG GRIND' : 'RAIL GRIND';
+    } else if (physics.state === 'SURFING') {
       this.el.syncLabel.textContent = syncPct > 50 ? 'RAMP LOCK' : 'STRAFE IN';
     } else if (physics.state === 'AIRBORNE') {
       this.el.syncLabel.textContent = syncPct > 35 ? `AIR SYNC ${syncPct}%` : 'AIRBORNE';

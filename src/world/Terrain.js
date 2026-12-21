@@ -11,6 +11,7 @@ export class AlpineTerrain {
   constructor(scene) {
     this.scene = scene;
     this.map = MAPS.glacier;
+    this.chunkProvider = null; // Callback: (z) => { kind, zStart, zEnd, surfThemeIdx } | null
     this.chunks = new Map();
     this.peakGroups = new Map();
     this.chunkLength = WORLD.CHUNK_LENGTH;
@@ -36,6 +37,10 @@ export class AlpineTerrain {
   setMap(mapConfig) {
     this.map = mapConfig || MAPS.glacier;
     this.reset();
+  }
+
+  setChunkProvider(fn) {
+    this.chunkProvider = fn;
   }
 
   getValleyCenterX(z) {
@@ -78,21 +83,22 @@ export class AlpineTerrain {
     const startFlatten = Math.exp(-Math.pow(z / 30, 2));
     const finalRollers = rollers * (1 - startFlatten * 0.75);
 
-    // On staged maps (Alpine Gauntlet), drop the entire valley floor sharply into a deep bottomless chasm (-72m!)
-    // during Pure Surf stages so the surf ramps float dramatically suspended in mid-air between mountain cliffs!
+    // On staged maps (Alpine Gauntlet), drop the valley floor sharply into a deep -72m chasm
+    // across the exact [zStart, zEnd] span of each variable-length Pure Surf chunk (350-650m)!
     let gorgeDrop = 0;
-    if (this.map.mode === 'staged' && z < -20) {
-      const cycle = 700; // 325m Downhill + 375m Suspended Pure Surf Chasm per stage cycle
-      const dist = -z;
-      const inCycle = dist % cycle;
-      if (inCycle > 323 && inCycle < 684) {
-        const edgeIn = Math.min(1, (inCycle - 323) / 12);
-        const edgeOut = Math.min(1, (684 - inCycle) / 16);
-        const env = Math.min(edgeIn, edgeOut);
-        // Smooth S-curve cliff drop across the entire playable valley width
-        const smoothEnv = env * env * (3 - 2 * env);
-        const valleyMask = Math.max(0, 1 - Math.pow(dx / (WORLD.CANYON_HALF_WIDTH * 1.15), 4));
-        gorgeDrop = -72.0 * smoothEnv * valleyMask;
+    if (this.map.mode === 'staged' && this.chunkProvider && z < -20) {
+      const ch = this.chunkProvider(z);
+      if (ch && ch.kind === 'surf') {
+        const distInto = ch.zStart - z; // 0 at cliff entry -> ch.length at exit cliff
+        const distFromEnd = z - ch.zEnd;
+        if (distInto > 2 && distFromEnd > 6) {
+          const edgeIn = Math.min(1, (distInto - 2) / 12);
+          const edgeOut = Math.min(1, (distFromEnd - 6) / 16);
+          const env = Math.min(edgeIn, edgeOut);
+          const smoothEnv = env * env * (3 - 2 * env);
+          const valleyMask = Math.max(0, 1 - Math.pow(dx / (WORLD.CANYON_HALF_WIDTH * 1.15), 4));
+          gorgeDrop = -72.0 * smoothEnv * valleyMask;
+        }
       }
     }
 
@@ -187,9 +193,9 @@ export class AlpineTerrain {
         const dropBelowSlope = nominalY - y;
 
         if (this.map.mode === 'staged' && dropBelowSlope > 10) {
-          // Deep abyssal chasm shading — rotates across 4 void themes (Cloud -> Neon -> Lava -> Aurora)!
-          const stageIdx = Math.floor(Math.max(0, -z) / 700);
-          const themeIdx = stageIdx % 4;
+          // Deep abyssal chasm shading — reads exact themeIdx from the active variable-length surf chunk!
+          const ch = this.chunkProvider ? this.chunkProvider(z) : null;
+          const themeIdx = ch && ch.surfThemeIdx !== undefined ? ch.surfThemeIdx : 0;
           const abyssCol =
             themeIdx === 0
               ? colorAbyssCloud

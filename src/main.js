@@ -52,11 +52,11 @@ class AlpineSurfGame {
     this._bindInputs();
     this._bindUI();
 
-    // Initial world population so menu background shows live 3D start platform + first ramp!
+    // Initial world population so menu background shows live 3D start trail!
     this._applyMapTheme(MAPS[this.selectedMap]);
     this.hud.setSelectedMap(this.selectedMap);
-    this.terrain.update(0);
     this.course.reset();
+    this.terrain.update(0);
     this.course.update(0, 0);
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
@@ -253,6 +253,23 @@ class AlpineSurfGame {
         this.particles.burst(this.physics.pos, 32, 0xffcf40, 14);
         const trickName = this.rider.triggerRingTrick();
         this.hud.pushToast(`${trickName}! +${data.points}`, 'gold');
+      } else if (type === 'rail_start') {
+        this.sound.playRailLock(data.type);
+        this.particles.burst(
+          this.physics.pos,
+          16,
+          data.type === 'log' ? 0xd9a773 : 0xffbe3b,
+          9
+        );
+      } else if (type === 'rail_end') {
+        this.sound.playTrickPop();
+        this.particles.burst(
+          this.physics.pos,
+          18,
+          data.type === 'log' ? 0xd9a773 : 0xffbe3b,
+          10
+        );
+        this.hud.pushToast(`${data.label}! +${data.points.toLocaleString()}`, 'gold');
       } else if (type === 'trail_gate') {
         this.sound.playTrailGate(data.streak);
         this.particles.burst(this.physics.pos, 16, 0x4dffb8, 9);
@@ -286,7 +303,15 @@ class AlpineSurfGame {
         } else {
           const dTheme = data.downhillTheme || 'DOWNHILL';
           const dIcon =
-            dTheme === 'BOULDER RUN' ? '🪨' : dTheme === 'POWDER BOWL' ? '🏔️' : dTheme === 'CHUTE SLALOM' ? '❄️' : '🌲';
+            dTheme === 'TERRAIN PARK'
+              ? '🏂'
+              : dTheme === 'BOULDER RUN'
+              ? '🪨'
+              : dTheme === 'POWDER BOWL'
+              ? '🏔️'
+              : dTheme === 'CHUTE SLALOM'
+              ? '❄️'
+              : '🌲';
           this.particles.burst(this.physics.pos, 36, 0xffbe3b, 15);
           this.hud.pushToast(`${dIcon} STAGE ${data.stageNum} · ${dTheme}! +${data.bonus}`, 'gold');
         }
@@ -486,8 +511,9 @@ class AlpineSurfGame {
     this.course.reset();
     this.particles.reset();
 
-    this.terrain.update(0);
+    // Update course timeline BEFORE terrain so cliff chasms align cleanly from frame 0!
     this.course.update(0, 0);
+    this.terrain.update(0);
 
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
@@ -698,8 +724,18 @@ class AlpineSurfGame {
         stepIdx++;
       }
 
-      this.terrain.update(this.physics.pos.z);
+      // Update course timeline BEFORE terrain streaming so variable-length chasms align cleanly!
       this.course.update(this.physics.pos.z, frameDt);
+      this.terrain.update(this.physics.pos.z);
+
+      // Smoothly transition snowfall weather & subtle snow fog density per chunk!
+      const weather = this.course.getWeatherAtZ(this.physics.pos.z);
+      this.particles.setWeather(weather);
+      const baseFog = MAPS[this.selectedMap].sky.fogDensity;
+      const targetFog =
+        weather === 'medium' ? baseFog * 1.48 : weather === 'light' ? baseFog * 1.15 : baseFog * 0.85;
+      this.scene.fog.density += (targetFog - this.scene.fog.density) * Math.min(1, frameDt * 0.8);
+
       this.rider.update(this.physics, frameDt);
       this.particles.update(this.physics, frameDt);
       this.hud.update(this.physics, input, this.course.getCurrentStageInfo(this.physics.pos.z));

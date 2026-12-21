@@ -54,12 +54,20 @@ export class ParticleSystem {
     this.points.frustumCulled = false;
     this.scene.add(this.points);
 
-    // Ambient snowfall surrounding camera
+    // Ambient snowfall surrounding camera (dynamically transitions Clear -> Light -> Medium!)
     this._initSnowfall();
+    this.targetWeatherIntensity = 0.0; // 0 = clear, 0.42 = light, 1.0 = medium
+    this.weatherIntensity = 0.0;
 
     // Persistent fading carve ribbon trail behind rider
     this._initTrail();
     this.surfSparkColor = 0x38e8ff;
+  }
+
+  setWeather(mode) {
+    if (mode === 'clear') this.targetWeatherIntensity = 0.0;
+    else if (mode === 'light') this.targetWeatherIntensity = 0.42;
+    else this.targetWeatherIntensity = 1.0;
   }
 
   setMapTheme(mapConfig) {
@@ -71,21 +79,22 @@ export class ParticleSystem {
   }
 
   _initSnowfall() {
-    this.snowCount = 450;
+    this.snowCount = 650;
     const pos = new Float32Array(this.snowCount * 3);
     for (let i = 0; i < this.snowCount; i++) {
-      pos[i * 3] = (Math.random() - 0.5) * 110;
-      pos[i * 3 + 1] = (Math.random() - 0.5) * 60;
-      pos[i * 3 + 2] = (Math.random() - 0.5) * 110;
+      pos[i * 3] = (Math.random() - 0.5) * 115;
+      pos[i * 3 + 1] = (Math.random() - 0.5) * 62;
+      pos[i * 3 + 2] = (Math.random() - 0.5) * 115;
     }
     this.snowGeo = new THREE.BufferGeometry();
     this.snowGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.snowGeo.setDrawRange(0, 0);
     this.snowMat = new THREE.PointsMaterial({
       color: 0xffffff,
       map: this.spriteTex,
-      size: 0.55,
+      size: 0.58,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.0,
       depthWrite: false,
       alphaTest: 0.02,
     });
@@ -171,9 +180,25 @@ export class ParticleSystem {
     const pos = physics.pos;
     const speed = physics.speed;
 
-    // 1. Emit continuous powder spray (GROUND) or luminous cyan ice sparks (SURFING)
+    // 1. Emit continuous powder spray (GROUND), cyan surf sparks (SURFING), or rail/log grind sparks (GRINDING)!
     if (!physics.crashed && speed > 10) {
-      if (physics.state === 'SURFING') {
+      if (physics.state === 'GRINDING') {
+        const isLog = physics.railType === 'log';
+        const c1 = isLog ? 0xd9a773 : 0xffbe3b;
+        const c2 = isLog ? 0xf4f9ff : 0xfff3b0;
+        for (let i = 0; i < 4; i++) {
+          this.spawn(
+            pos.x + (Math.random() - 0.5) * 0.35,
+            pos.y - 0.78,
+            pos.z + 0.2,
+            (Math.random() - 0.5) * 7.5,
+            2.5 + Math.random() * 4.5,
+            physics.vel.z * 0.15 + 3 + Math.random() * 4,
+            0.28 + Math.random() * 0.25,
+            i % 2 === 0 ? c1 : c2
+          );
+        }
+      } else if (physics.state === 'SURFING') {
         const count = physics.strafeSync > 0.35 ? 4 : 2;
         for (let i = 0; i < count; i++) {
           const col = i % 2 === 0 ? this.surfSparkColor : 0xd6faff;
@@ -239,31 +264,40 @@ export class ParticleSystem {
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
 
-    // 3. Keep ambient snowfall wrapped smoothly around rider
-    const sArr = this.snowGeo.attributes.position.array;
-    for (let i = 0; i < this.snowCount; i++) {
-      let sx = sArr[i * 3];
-      let sy = sArr[i * 3 + 1];
-      let sz = sArr[i * 3 + 2];
+    // 3. Smoothly transition ambient snowfall between Clear (0), Light (0.42), and Medium (1.0)!
+    this.weatherIntensity += (this.targetWeatherIntensity - this.weatherIntensity) * Math.min(1, dt * 0.85);
+    const activeFlakes = Math.round(this.weatherIntensity * this.snowCount);
+    this.snowGeo.setDrawRange(0, activeFlakes);
+    this.snowMat.opacity = Math.min(0.85, this.weatherIntensity * 0.9);
+    this.snowMat.size = 0.48 + this.weatherIntensity * 0.24;
 
-      sy -= (4.2 + (i % 5) * 0.6) * dt;
-      sx += Math.sin(sy * 0.25 + i) * 1.4 * dt;
+    if (activeFlakes > 0) {
+      const sArr = this.snowGeo.attributes.position.array;
+      const windX = 1.6 + this.weatherIntensity * 5.2;
+      const fallMult = 1.0 + this.weatherIntensity * 0.85;
+      for (let i = 0; i < activeFlakes; i++) {
+        let sx = sArr[i * 3];
+        let sy = sArr[i * 3 + 1];
+        let sz = sArr[i * 3 + 2];
 
-      // Wrap into box centered on player
-      if (sx - pos.x > 55) sx -= 110;
-      else if (sx - pos.x < -55) sx += 110;
+        sy -= (4.4 + (i % 5) * 0.65) * fallMult * dt;
+        sx += (Math.sin(sy * 0.25 + i) * 1.4 - windX) * dt;
 
-      if (sy - pos.y > 30) sy -= 60;
-      else if (sy - pos.y < -30) sy += 60;
+        if (sx - pos.x > 57) sx -= 114;
+        else if (sx - pos.x < -57) sx += 114;
 
-      if (sz - pos.z > 55) sz -= 110;
-      else if (sz - pos.z < -55) sz += 110;
+        if (sy - pos.y > 31) sy -= 62;
+        else if (sy - pos.y < -31) sy += 62;
 
-      sArr[i * 3] = sx;
-      sArr[i * 3 + 1] = sy;
-      sArr[i * 3 + 2] = sz;
+        if (sz - pos.z > 57) sz -= 114;
+        else if (sz - pos.z < -57) sz += 114;
+
+        sArr[i * 3] = sx;
+        sArr[i * 3 + 1] = sy;
+        sArr[i * 3 + 2] = sz;
+      }
+      this.snowGeo.attributes.position.needsUpdate = true;
     }
-    this.snowGeo.attributes.position.needsUpdate = true;
 
     // 4. Update glowing flow ribbon trail (bright cyan while surfing/air-strafing!)
     this._trailTimer += dt;
@@ -282,8 +316,11 @@ export class ParticleSystem {
       this.trailGeo.attributes.position.needsUpdate = true;
       this.trailGeo.setDrawRange(0, this.trailPts.length);
 
-      // Tint trail to active map surf color when surfing, mint when air-strafing, soft white on snow
-      if (physics.state === 'SURFING') {
+      // Tint trail gold on rail grinds, active map color on surf, mint on air-strafe, soft white on snow
+      if (physics.state === 'GRINDING') {
+        this.trailMat.color.setHex(physics.railType === 'log' ? 0xd9a773 : 0xffbe3b);
+        this.trailMat.opacity = 0.88;
+      } else if (physics.state === 'SURFING') {
         this.trailMat.color.setHex(this.surfSparkColor);
         this.trailMat.opacity = 0.85;
       } else if (physics.state === 'AIRBORNE' && physics.strafeSync > 0.3) {

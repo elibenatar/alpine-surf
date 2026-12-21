@@ -360,8 +360,11 @@ export class RiderMesh {
     this._targetQuat.setFromUnitVectors(this._worldUp, this._currentUp);
     this.tiltGroup.quaternion.copy(this._targetQuat);
 
-    // 2. Yaw heading & aerial spins
-    this.spinGroup.rotation.y = physics.yaw;
+    // 2. Yaw heading, aerial spins, & stylish sideways Boardslide / Ski-Slide angle when GRINDING!
+    const grindYawOffset =
+      physics.state === 'GRINDING' ? (this.riderType === 'skier' ? 1.25 : 0.65) : 0;
+    this._grindYaw = (this._grindYaw || 0) + (grindYawOffset - (this._grindYaw || 0)) * Math.min(1, dt * 16);
+    this.spinGroup.rotation.y = physics.yaw + this._grindYaw;
 
     // 3. Crash ragdoll tumble vs athletic riding pose
     if (physics.crashed) {

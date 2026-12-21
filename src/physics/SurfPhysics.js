@@ -32,7 +32,7 @@ export class SurfPhysics {
     this.tuckAmount = 0;
     this.crouchBounce = 0;
 
-    // Movement state: 'GROUND' | 'SURFING' | 'AIRBORNE'
+    // Movement state: 'GROUND' | 'SURFING' | 'GRINDING' | 'AIRBORNE'
     this.state = 'GROUND';
     this.prevState = 'GROUND';
     this.surfFaceSide = 0;      // +1 right-facing slope (hold A), -1 left-facing slope (hold D)
@@ -41,6 +41,11 @@ export class SurfPhysics {
     this.coyoteTimer = 0;
     this.jumpBuffer = 0;
     this.lastRampId = null;
+    this.activeRail = null;
+    this.railType = null;       // 'steel' | 'log'
+    this.grindTime = 0;
+    this.grindPoints = 0;
+    this.railCooldown = 0;
     this.onStartDeck = true;
 
     // CS-Surf telemetry
@@ -105,6 +110,11 @@ export class SurfPhysics {
     this.coyoteTimer = 0;
     this.jumpBuffer = 0;
     this.lastRampId = null;
+    this.activeRail = null;
+    this.railType = null;
+    this.grindTime = 0;
+    this.grindPoints = 0;
+    this.railCooldown = 0;
     this.onStartDeck = Boolean(this.course.startPlatform);
     this.strafeSync = 0;
     this.speedGainRate = 0;
@@ -168,6 +178,9 @@ export class SurfPhysics {
     } else if (this.jumpBuffer > 0) {
       this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     }
+    if (this.railCooldown > 0) {
+      this.railCooldown = Math.max(0, this.railCooldown - dt);
+    }
 
     // 1. Update View Yaw: 1:1 Mouse Look + Classic CS-Surf Turnbinds (Q/+left, E/+right, Arrows)
     const prevYaw = this.yaw;
@@ -213,18 +226,30 @@ export class SurfPhysics {
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
 
-    // 2. Detect Surface Contact (Start Deck, Steep CS-Surf Ramps, Kickers, Snow Terrain)
-    const deckHit = this.course.queryStartPlatform(this.pos, 0.94);
-    const rampHit = deckHit ? null : this.course.queryRampContact(this.pos, 0.94);
+    // 2. Detect Surface Contact (Rail/Log, Start Deck, Steep CS-Surf Ramps, Kickers, Snow Terrain)
+    const railHit =
+      this.railCooldown <= 0
+        ? this.course.queryRailContact(this.pos, this.activeRail)
+        : null;
+    const deckHit = railHit ? null : this.course.queryStartPlatform(this.pos, 0.94);
+    const rampHit = railHit || deckHit ? null : this.course.queryRampContact(this.pos, 0.94);
     const groundY = this.terrain.getHeight(this.pos.x, this.pos.z);
     const groundNormal = this.terrain.getNormal(this.pos.x, this.pos.z);
 
+    let onRail = false;
     let onSurfRamp = false;
     let onKicker = false;
     let onStandableGround = false;
     this.onStartDeck = false;
 
-    if (deckHit && this.vel.y <= 6.0) {
+    if (railHit && this.vel.y <= 5.5) {
+      onRail = true;
+      this.activeRail = railHit.rail;
+      this.railType = railHit.type;
+      this.pos.x += (railHit.centerX - this.pos.x) * Math.min(1, dt * 24);
+      this.pos.y = railHit.railTopY + 0.88;
+      this.surfaceNormal.set(0, 1, 0);
+    } else if (deckHit && this.vel.y <= 6.0) {
       onStandableGround = true;
       this.onStartDeck = true;
       this.pos.y = deckHit.surfY + 0.88;
@@ -249,7 +274,7 @@ export class SurfPhysics {
       }
     }
 
-    if (!onSurfRamp && !onStandableGround) {
+    if (!onRail && !onSurfRamp && !onStandableGround) {
       // Grounded snow contour-hugging: if we were already carving on snow (not jumping / not off a kicker),
       // stay planted across gentle snow rollers instead of accidentally launching sky-high!
       const wasCarvingSnow = this.prevState === 'GROUND' && !this.onStartDeck && this.vel.y < 3.2;
@@ -267,7 +292,28 @@ export class SurfPhysics {
     }
 
     // 3. State Transitions & Landing Evaluation
-    if (onSurfRamp) {
+    if (onRail) {
+      if (this.state === 'AIRBORNE') {
+        this._handleLanding(false, null);
+      }
+      if (this.state !== 'GRINDING') {
+        this.grindTime = 0;
+        this.grindPoints = 0;
+        this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.25);
+        this.comboDecayTimer = 4.5;
+        // Crisp speed lock-in along rail tangent
+        const railSpd = Math.max(26, this.vel.length() + 3.0);
+        this.vel.copy(railHit.tangent).multiplyScalar(railSpd);
+        this._emit('rail_start', { type: railHit.type });
+      }
+      this.state = 'GRINDING';
+      this.coyoteTimer = SURF_PHYSICS.JUMP_COYOTE_TIME;
+      this.airTime = 0;
+      this.surfTime = 0;
+      this.surfFaceSide = 0;
+      this.grindTime += dt;
+    } else if (onSurfRamp) {
+      if (this.state === 'GRINDING') this._finishGrind(false);
       if (this.state === 'AIRBORNE') {
         this._handleLanding(true, rampHit);
       }
@@ -276,6 +322,7 @@ export class SurfPhysics {
       this.airTime = 0;
       this.surfTime += dt;
     } else if (onStandableGround) {
+      if (this.state === 'GRINDING') this._finishGrind(false);
       if (this.state === 'AIRBORNE') {
         this._handleLanding(false, rampHit);
       }
@@ -285,6 +332,9 @@ export class SurfPhysics {
       this.surfTime = 0;
       this.surfFaceSide = 0;
     } else {
+      if (this.state === 'GRINDING') {
+        this._finishGrind(true);
+      }
       // Juicy controlled exit pop when riding off the end of a surf ramp
       if (this.state === 'SURFING' && this.surfTime > 0.14) {
         const horiz = Math.hypot(this.vel.x, this.vel.z);
@@ -300,7 +350,17 @@ export class SurfPhysics {
     }
 
     // 4. Execute Exact Movement Physics
-    if (this.state === 'GROUND') {
+    if (this.state === 'GRINDING' && railHit) {
+      // Silky frictionless rail/log grind along exact rail tangent!
+      const curSpd = Math.min(SURF_PHYSICS.MAX_SNOW_SPEED + 10 + this.difficulty * 8, Math.max(26, this.vel.length() + 6.5 * dt));
+      this.vel.copy(railHit.tangent).multiplyScalar(curSpd);
+      this.pos.addScaledVector(this.vel, dt);
+      this.grindPoints += 340 * this.profile.trickMultiplier * dt;
+      this.comboDecayTimer = 4.5;
+      this.strafeSync = Math.min(1, this.strafeSync + dt * 4.0);
+      this.carveLean += (strafeInput * 0.35 - this.carveLean) * Math.min(1, dt * 8);
+      this.tuckAmount += (0.15 - this.tuckAmount) * Math.min(1, dt * 8);
+    } else if (this.state === 'GROUND') {
       this._stepGround(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, onKicker);
       this.pos.addScaledVector(this.vel, dt);
     } else {
@@ -731,12 +791,33 @@ export class SurfPhysics {
     this.tuckAmount += (targetTuck - this.tuckAmount) * Math.min(1, dt * 9);
   }
 
+  _finishGrind(addExitPop) {
+    if (this.grindPoints > 35) {
+      const pts = Math.round(this.grindPoints * this.comboMultiplier);
+      this.score += pts;
+      if (pts > this.bestCombo) this.bestCombo = pts;
+      const label = this.railType === 'log' ? 'LOG SLIDE' : 'RAIL GRIND';
+      this._emit('rail_end', { points: pts, label, type: this.railType });
+    }
+    if (addExitPop && this.grindTime > 0.15) {
+      this.vel.y = Math.max(this.vel.y + 3.2, 4.5);
+    }
+    this.activeRail = null;
+    this.railType = null;
+    this.grindTime = 0;
+    this.grindPoints = 0;
+  }
+
   _executeJump(onKicker) {
     this.jumpBuffer = 0;
     this.coyoteTimer = 0;
 
     const basePop = this.profile.jumpImpulse;
-    if (this.state === 'SURFING') {
+    if (this.state === 'GRINDING') {
+      this._finishGrind(false);
+      this.railCooldown = 0.28;
+      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.85, basePop * 0.95), 14.5);
+    } else if (this.state === 'SURFING') {
       this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.72, basePop * 0.8), 14.8);
       this.vel.x += this.surfaceNormal.x * 3.5;
       this.vel.z += this.surfaceNormal.z * 1.6;

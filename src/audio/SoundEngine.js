@@ -124,7 +124,16 @@ export class SoundEngine {
     this.windFilter.frequency.setTargetAtTime(240 + spdNorm * 1650, now, 0.08);
 
     // Snow carve hiss when grounded
-    if (physics.state === 'GROUND') {
+    if (physics.state === 'GRINDING') {
+      // Metallic rail slide hiss + resonant ring (or warm woody scrape on forest logs!)
+      const isLog = physics.railType === 'log';
+      this.carveGain.gain.setTargetAtTime(0.16, now, 0.04);
+      this.carveFilter.frequency.setTargetAtTime(isLog ? 750 : 3200, now, 0.04);
+      const grindFreq = isLog ? 145 + spdNorm * 60 : 410 + spdNorm * 190;
+      this.surfOsc1.frequency.setTargetAtTime(grindFreq, now, 0.05);
+      this.surfOsc2.frequency.setTargetAtTime(grindFreq * (isLog ? 1.2 : 1.5), now, 0.05);
+      this.surfGain.gain.setTargetAtTime(isLog ? 0.07 : 0.11, now, 0.05);
+    } else if (physics.state === 'GROUND') {
       const carve = 0.2 + Math.abs(physics.carveLean) * 0.8;
       this.carveGain.gain.setTargetAtTime(spdNorm * carve * 0.18, now, 0.05);
       this.carveFilter.frequency.setTargetAtTime(900 + carve * 1400, now, 0.05);
@@ -188,6 +197,15 @@ export class SoundEngine {
 
   playTrickPop() {
     this._playTone(440, 660, 0.11, 'sine', 0.11);
+  }
+
+  playRailLock(type = 'steel') {
+    if (type === 'log') {
+      this._playTone(170, 120, 0.11, 'triangle', 0.18, 0);
+    } else {
+      this._playTone(620, 880, 0.09, 'triangle', 0.16, 0);
+      this._playTone(1240, 960, 0.11, 'sine', 0.1, 0.02);
+    }
   }
 
   playTrailGate(streak = 1) {
