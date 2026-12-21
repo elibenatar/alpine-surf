@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>ALPINE SURF — 3D Freeride &amp; CS-Surf</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -49,15 +51,39 @@
             <span class="label">MULTIPLIER</span>
             <span id="hud-mult" class="value-sm mono accent-cyan">1.0x</span>
           </div>
-          <div class="stat-item">
+          <div class="stat-item desktop-only">
             <span class="label">RIDER</span>
             <span id="hud-rider-tag" class="value-sm">SNOWBOARD</span>
+          </div>
+          <div class="mobile-hud-actions">
+            <button id="btn-mobile-restart" class="icon-btn" aria-label="Restart">↺</button>
+            <button id="btn-mobile-pause" class="icon-btn" aria-label="Pause">⏸</button>
           </div>
         </div>
       </div>
 
       <!-- Floating Event Feed (Clean Catch, Ring Boost, Air Sync) -->
       <div id="event-feed" class="event-feed"></div>
+
+      <!-- Floating Single-Touch Joystick Visual & Mobile Action Pills -->
+      <div id="touch-pad-visual" class="touch-pad-visual hidden">
+        <div class="touch-ring">
+          <span class="dir-hint up">▲</span>
+          <span class="dir-hint down">▼</span>
+          <span class="dir-hint left">◀</span>
+          <span class="dir-hint right">▶</span>
+          <div id="touch-knob" class="touch-knob"></div>
+        </div>
+      </div>
+
+      <div id="mobile-action-btns" class="mobile-action-btns hidden">
+        <button id="btn-touch-grab" class="touch-action-btn grab-btn">GRAB</button>
+        <button id="btn-touch-pop" class="touch-action-btn pop-btn">POP</button>
+      </div>
+
+      <div id="mobile-touch-hint" class="mobile-touch-hint hidden">
+        HOLD &amp; SLIDE ANYWHERE: ◀ ▶ Carve / Surf · ▲ ▼ Tuck / Flips
+      </div>
 
       <!-- Bottom Telemetry: Speedometer + CS Strafe Sync + Controls Hint -->
       <div class="hud-bottom">
@@ -150,7 +176,7 @@
         </div>
 
         <!-- How CS-Surf Works Card -->
-        <div class="surf-guide">
+        <div class="surf-guide desktop-guide">
           <div class="guide-col">
             <div class="guide-title">🧊 SOURCE CS-SURF RAMPS</div>
             <p>Drop off the launch deck onto 50° cyan ice ramps. Use <strong>A</strong> (ramp on left) or <strong>D</strong> (ramp on right) to hug the wall — no W/S needed! Aim smoothly with <strong>Mouse</strong> or <strong>Q / E</strong> turnbinds.</p>
@@ -158,6 +184,16 @@
           <div class="guide-col">
             <div class="guide-title">🌀 AIR-STRAFE &amp; FLIPS</div>
             <p>Air-strafe with <strong>A + Left</strong> or <strong>D + Right</strong> (mouse or <strong>Q / E</strong>) to curve &amp; gain speed between ramps. Hold <strong>W / S</strong> in mid-air for flips and <strong>SHIFT / RMB</strong> for grabs.</p>
+          </div>
+        </div>
+        <div class="surf-guide mobile-guide">
+          <div class="guide-col">
+            <div class="guide-title">📱 SINGLE-THUMB CONTROLS</div>
+            <p><strong>Hold &amp; slide anywhere:</strong> slide <strong>Left / Right</strong> to carve, lock onto cyan surf ramps, and air-strafe zig-zag. Slide <strong>Up / Down</strong> to tuck/brake on snow and throw frontflips/backflips in mid-air.</p>
+          </div>
+          <div class="guide-col">
+            <div class="guide-title">🚀 POP &amp; GRABS</div>
+            <p>Tap <strong>POP</strong> (or double-tap screen) to ollie off snow or ramp lips, and hold <strong>GRAB</strong> mid-air to rack up huge trick combos.</p>
           </div>
         </div>
 
@@ -177,7 +213,7 @@
     <div id="pause-overlay" class="overlay hidden">
       <div class="modal-card">
         <h2>PAUSED</h2>
-        <div class="controls-table">
+        <div class="controls-table desktop-guide">
           <div><kbd>Mouse</kbd> or <kbd>Q</kbd><kbd>E</kbd> / <kbd>←</kbd><kbd>→</kbd></div><div>CS-Surf Look &amp; Turnbinds (+left / +right)</div>
           <div><kbd>A</kbd> / <kbd>D</kbd></div><div>Pure CS-Surf Strafe (Ramp Lock &amp; Air-Strafe)</div>
           <div><kbd>W</kbd> / <kbd>S</kbd></div><div>Frontflip &amp; Backflip (Air) · Tuck &amp; Brake (Snow)</div>
@@ -185,6 +221,12 @@
           <div><kbd>SHIFT</kbd> / <kbd>RMB</kbd> / <kbd>F</kbd></div><div>Hold for Grabs in mid-air</div>
           <div><kbd>R</kbd></div><div>Instant Restart Run</div>
           <div><kbd>ESC</kbd> / <kbd>P</kbd> / <kbd>H</kbd></div><div>Pause / Toggle Controls Bar</div>
+        </div>
+        <div class="controls-table mobile-guide">
+          <div><strong>Hold &amp; Slide ◀ ▶</strong></div><div>Carve · Ramp Surf Lock · Air-Strafe Zig-Zag</div>
+          <div><strong>Hold &amp; Slide ▲ ▼</strong></div><div>Tuck &amp; Brake (Snow) · Frontflip &amp; Backflip (Air)</div>
+          <div><strong>POP / Double-Tap</strong></div><div>Ollie off snow or surf ramp lip</div>
+          <div><strong>GRAB</strong></div><div>Hold in mid-air for trick grabs</div>
         </div>
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">RESUME</button>

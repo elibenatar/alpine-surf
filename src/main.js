@@ -6,12 +6,16 @@ import { RiderMesh } from './entities/RiderMesh.js';
 import { ParticleSystem } from './vfx/Particles.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { HUD } from './ui/HUD.js';
+import { TouchController } from './input/TouchController.js';
 
 class AlpineSurfGame {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
     this.gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'crashed'
     this.selectedRider = 'snowboard';
+
+    // Mobile / Touch controller (auto-detects phone/tablet + activates on first touch)
+    this.touch = new TouchController(this.canvas, () => this._applyMobilePerformanceTuning());
 
     this._initRendererAndScene();
     this._initLightingAndSky();
@@ -64,7 +68,8 @@ class AlpineSurfGame {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = this.touch.isMobile ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -82,11 +87,13 @@ class AlpineSurfGame {
       1100
     );
 
-    window.addEventListener('resize', () => {
+    const handleResize = () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+    };
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
   }
 
   _initLightingAndSky() {
@@ -131,8 +138,9 @@ class AlpineSurfGame {
     // Warm golden-hour directional sun following the player for crisp shadows
     this.sunLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
+    const shadowSize = this.touch.isMobile ? 1024 : 2048;
+    this.sunLight.shadow.mapSize.width = shadowSize;
+    this.sunLight.shadow.mapSize.height = shadowSize;
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 260;
     const d = 85;
@@ -178,6 +186,7 @@ class AlpineSurfGame {
         setTimeout(() => {
           if (this.physics.crashed && this.gameState === 'playing') {
             this.gameState = 'crashed';
+            this.touch.setPlaying(false);
             this.hud.showCrashSummary(this.physics);
           }
         }, 680);
@@ -273,9 +282,21 @@ class AlpineSurfGame {
 
     document.getElementById('btn-retry').addEventListener('click', () => this.startRun(true));
     document.getElementById('btn-crash-menu').addEventListener('click', () => this.returnToMenu());
+
+    const btnMobPause = document.getElementById('btn-mobile-pause');
+    if (btnMobPause) btnMobPause.addEventListener('click', () => this.pauseGame());
+    const btnMobRestart = document.getElementById('btn-mobile-restart');
+    if (btnMobRestart) btnMobRestart.addEventListener('click', () => this.startRun(false));
+  }
+
+  _applyMobilePerformanceTuning() {
+    if (this.renderer) {
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    }
   }
 
   _requestPointerLock() {
+    if (this.touch.isMobile) return;
     try {
       if (this.canvas.requestPointerLock) {
         const res = this.canvas.requestPointerLock();
@@ -321,30 +342,40 @@ class AlpineSurfGame {
     this.camRoll = 0;
 
     this.gameState = 'playing';
+    this.touch.resetStick();
+    this.touch.setPlaying(true);
     this.hud.showScreen('playing');
     this.hud.setSelectedRider(this.selectedRider);
-    this.hud.pushToast('DROP IN · SURF THE CYAN RAMPS!', 'cyan');
+    this.hud.pushToast(
+      this.touch.isMobile ? 'HOLD & SLIDE TO SURF!' : 'DROP IN · SURF THE CYAN RAMPS!',
+      'cyan'
+    );
 
-    if (tryLock) {
+    if (tryLock && !this.touch.isMobile) {
       this._requestPointerLock();
     }
   }
 
   pauseGame() {
     this.gameState = 'paused';
+    this.touch.setPlaying(false);
     this._exitPointerLock();
     this.hud.showScreen('paused');
   }
 
   resumeGame() {
     this.gameState = 'playing';
+    this.touch.setPlaying(true);
     this.hud.showScreen('playing');
-    this._requestPointerLock();
+    if (!this.touch.isMobile) {
+      this._requestPointerLock();
+    }
   }
 
   returnToMenu() {
     this._exitPointerLock();
     this.gameState = 'menu';
+    this.touch.setPlaying(false);
     this.terrain.reset();
     this.course.reset();
     this.particles.reset();
@@ -356,23 +387,33 @@ class AlpineSurfGame {
   }
 
   _readInput() {
+    const touchActive = this.touch.stickTouchId !== null;
+    const touchX = this.touch.axisX;
+    const touchY = this.touch.axisY;
+    const touchJump = this.touch.consumeJump();
+
     const input = {
-      left: this.keys.has('KeyA'),
-      right: this.keys.has('KeyD'),
-      forward: this.keys.has('KeyW') || this.keys.has('ArrowUp'),
-      back: this.keys.has('KeyS') || this.keys.has('ArrowDown'),
+      left: this.keys.has('KeyA') || (touchActive && touchX < -0.2),
+      right: this.keys.has('KeyD') || (touchActive && touchX > 0.2),
+      forward: this.keys.has('KeyW') || this.keys.has('ArrowUp') || (touchActive && touchY > 0.35),
+      back: this.keys.has('KeyS') || this.keys.has('ArrowDown') || (touchActive && touchY < -0.35),
       turnLeft: this.keys.has('ArrowLeft') || this.keys.has('KeyQ'),
       turnRight: this.keys.has('ArrowRight') || this.keys.has('KeyE'),
-      jump: this.keys.has('Space'),
-      jumpPressed: this.jumpQueued,
+      jump: this.keys.has('Space') || this.touch.popHeld,
+      jumpPressed: this.jumpQueued || touchJump,
       grab:
         this.keys.has('ShiftLeft') ||
         this.keys.has('ShiftRight') ||
         this.keys.has('KeyF') ||
-        this.mouseButtons.has(2),
+        this.mouseButtons.has(2) ||
+        this.touch.grabHeld,
       mouseDeltaX: this.mouseDeltaX,
       mouseDrag: this.mouseButtons.has(0),
       pointerLocked: this.pointerLocked,
+      touchActive,
+      touchX,
+      touchY,
+      isMobile: this.touch.isMobile,
     };
 
     // Consume single-step deltas
@@ -449,8 +490,9 @@ class AlpineSurfGame {
     this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 7);
     this.camera.rotation.z += this.camRoll;
 
-    // Speed-driven dynamic FOV warp (64° -> 84° tuned to grounded alpine surf speeds)
-    const targetFov = 64 + Math.min(20, Math.max(0, (speed - 18) * 0.42));
+    // Speed-driven dynamic FOV warp (widen vertical FOV on narrow portrait phones so the valley stays wide!)
+    const baseFov = this.camera.aspect < 0.85 ? 82 : 64;
+    const targetFov = baseFov + Math.min(20, Math.max(0, (speed - 18) * 0.42));
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
   }

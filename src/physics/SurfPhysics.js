@@ -176,13 +176,16 @@ export class SurfPhysics {
       yawDelta += turnBind * SURF_PHYSICS.TURN_BIND_YAWSPEED * dt;
     }
 
-    // Lateral strafe input: A = -1 (left), D = +1 (right)
-    const strafeInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    // Lateral strafe input: A = -1 (left), D = +1 (right), or smooth analog mobile touch (-1..+1)
+    let strafeInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (input.touchActive && Math.abs(input.touchX) > 0.08) {
+      strafeInput = input.touchX;
+    }
 
     // Subtle steering assist when player isn't using mouse/turnbinds (works on snow & smooth air zig-zags)
     const manualTurning = input.pointerLocked || input.mouseDrag || turnBind !== 0;
-    if (!manualTurning && strafeInput !== 0 && this.state !== 'SURFING') {
-      const rate = this.state === 'AIRBORNE' ? 1.05 : 1.15;
+    if (!manualTurning && Math.abs(strafeInput) > 0.05 && this.state !== 'SURFING') {
+      const rate = this.state === 'AIRBORNE' ? (input.touchActive ? 1.45 : 1.05) : 1.25;
       yawDelta -= strafeInput * rate * dt;
     }
 
@@ -440,20 +443,25 @@ export class SurfPhysics {
   _sourceAirAccelerate(dt, strafeInput, actualYawRate, rightX, rightZ, isSurfing) {
     let synced = false;
 
-    if (strafeInput !== 0) {
+    if (Math.abs(strafeInput) > 0.06) {
+      const strafeSign = Math.sign(strafeInput);
+      const strafeMag = Math.min(1, Math.abs(strafeInput));
+
       if (isSurfing) {
         // Exact Source SDK gamemovement.cpp AirAccelerate on surf ramp faces
-        const wishX = rightX * strafeInput;
-        const wishZ = rightZ * strafeInput;
+        // On touch, holding >= 20% left/right snaps cleanly into full ramp-lock adhesion!
+        const surfStrength = strafeMag > 0.2 ? 1.0 : strafeMag / 0.2;
+        const wishX = rightX * strafeSign;
+        const wishZ = rightZ * strafeSign;
 
-        const wishSpeed = SURF_PHYSICS.AIR_WISH_SPEED;
+        const wishSpeed = SURF_PHYSICS.AIR_WISH_SPEED * surfStrength;
         const wishSpdCapped = Math.min(wishSpeed, SURF_PHYSICS.AIR_SPEED_CAP);
 
         const currentSpeed = this.vel.x * wishX + this.vel.z * wishZ;
         const addSpeed = wishSpdCapped - currentSpeed;
 
-        // Pressing INTO the surf ramp face: A (-1) on right face (+1), D (+1) on left face (-1)
-        if (strafeInput === -this.surfFaceSide) {
+        // Pressing INTO the surf ramp face: Left (-1) on right face (+1), Right (+1) on left face (-1)
+        if (strafeSign === -this.surfFaceSide && surfStrength > 0.45) {
           synced = true;
           this.strafeSync = Math.min(1, this.strafeSync + dt * 5.5);
 
@@ -462,7 +470,6 @@ export class SurfPhysics {
           if (curSpd < SURF_PHYSICS.GROOVE_SPEED) {
             const deficit = 1 - curSpd / SURF_PHYSICS.GROOVE_SPEED; // 0..1
             const curveBoost = (0.35 + 0.65 * deficit) * deficit * SURF_PHYSICS.LOW_END_SURF_BOOST;
-            // Push gently along downhill ramp tangent (projected onto ramp plane)
             let tx = this.vel.x;
             let ty = this.vel.y;
             let tz = this.vel.z;
@@ -489,27 +496,20 @@ export class SurfPhysics {
         const hSpd = Math.hypot(this.vel.x, this.vel.z);
 
         if (hSpd < 8.0) {
-          // Low-speed fallback: direct lateral impulse
           const wishX = rightX * strafeInput;
           const wishZ = rightZ * strafeInput;
           this.vel.x += wishX * 22.0 * dt;
           this.vel.z += wishZ * 22.0 * dt;
         } else {
-          // Check CS strafe sync: A (-1) + turning left (yawRate > 0) OR D (+1) + turning right (yawRate < 0)
           const matchingTurn =
-            (strafeInput < 0 && actualYawRate > 0.06) ||
-            (strafeInput > 0 && actualYawRate < -0.06);
+            (strafeSign < 0 && actualYawRate > 0.06) ||
+            (strafeSign > 0 && actualYawRate < -0.06);
 
           const absYawRate = Math.abs(actualYawRate);
 
-          // Curve horizontal velocity smoothly in strafe direction (strictly conserving speed!)
-          // Positive angle rotates velocity left (counter-clockwise in XZ where -Z is forward, +X is right)
-          // Wait: for forward (0, -1), rotating LEFT toward (-1, 0):
-          //   x' = x*cos(a) + z*sin(a), z' = -x*sin(a) + z*cos(a)
-          // Check a > 0 on (0, -1): x' = -sin(a) < 0 (LEFT!), z' = -cos(a) (FWD!). Exact!
           const turnAssist = matchingTurn ? Math.min(absYawRate, 2.2) * 0.55 : 0;
-          const curveRate = (0.95 + turnAssist) * this.profile.airAccelScale;
-          const dAngle = -strafeInput * curveRate * dt; // A (-1) -> +dAngle (LEFT), D (+1) -> -dAngle (RIGHT)
+          const curveRate = (0.95 + turnAssist) * this.profile.airAccelScale * strafeMag;
+          const dAngle = -strafeSign * curveRate * dt;
 
           const cosA = Math.cos(dAngle);
           const sinA = Math.sin(dAngle);
@@ -518,8 +518,6 @@ export class SurfPhysics {
           this.vel.x = newVx;
           this.vel.z = newVz;
 
-          // Reward synced CS air-strafes & zig-zags with crisp tangential speed gain!
-          // Extra low-end curve helps recover speed fast if you dropped below groove speed.
           if (matchingTurn) {
             synced = true;
             this.strafeSync = Math.min(1, this.strafeSync + dt * 5.2);
@@ -527,7 +525,7 @@ export class SurfPhysics {
             const syncQuality = Math.min(1.0, absYawRate / 0.85) * (absYawRate > 4.5 ? 0.5 : 1.0);
             const lowEndDeficit = Math.max(0, 1 - hSpd / SURF_PHYSICS.GROOVE_SPEED);
             const lowEndMult = 1 + lowEndDeficit * SURF_PHYSICS.LOW_END_AIR_BONUS;
-            const speedGain = 6.4 * lowEndMult * syncQuality * this.profile.airAccelScale * dt;
+            const speedGain = 6.4 * lowEndMult * syncQuality * strafeMag * this.profile.airAccelScale * dt;
             const invH = 1 / hSpd;
             this.vel.x += this.vel.x * invH * speedGain;
             this.vel.z += this.vel.z * invH * speedGain;

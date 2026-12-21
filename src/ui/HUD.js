@@ -171,10 +171,16 @@ export class HUD {
     const vig = Math.max(0, Math.min(1, (physics.speed - 36) / 38));
     this.el.speedVignette.style.opacity = vig.toFixed(2);
 
-    // Surf Lock Badge with intuitive CS-Surf key hint!
+    // Surf Lock Badge with intuitive CS-Surf key or mobile touch hint!
     if (physics.state === 'SURFING') {
       this.el.surfBadge.classList.remove('hidden');
-      const keyHint = physics.surfFaceSide > 0 ? 'HOLD A ◀' : 'HOLD D ▶';
+      const keyHint = input.isMobile
+        ? physics.surfFaceSide > 0
+          ? 'HOLD LEFT ◀'
+          : 'HOLD RIGHT ▶'
+        : physics.surfFaceSide > 0
+        ? 'HOLD A ◀'
+        : 'HOLD D ▶';
       this.el.surfBadgeText.textContent =
         physics.strafeSync > 0.45 ? `SURF LOCKED · ${keyHint}` : `SURF RAMP · ${keyHint}`;
     } else if (physics.state === 'AIRBORNE' && physics.strafeSync > 0.45) {

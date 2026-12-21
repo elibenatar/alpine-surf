@@ -25,9 +25,17 @@ npm run preview
 ```
 
 ## Controls
-- **Click Canvas (or hold LMB + drag)** / `←` `→`: Steer & CS air-strafe look
-- `A` / `D`: Carve on snow · Strafe into surf ramps · Air-strafe
-- `W` / `S`: Tuck & brake (on snow) · Frontflip & Backflip (in air)
+### Desktop
+- **Click Canvas (or hold LMB + drag)** / `Q` `E` / `←` `→`: CS-Surf look & turnbinds (`+left` / `+right`)
+- `A` / `D`: Pure CS-Surf lateral strafe (carve, ramp lock, air-strafe)
+- `W` / `S`: Frontflip & Backflip (in air) · Tuck & Brake (on snow)
 - `Space`: Ollie / pop
 - `Shift` / `Right-Click` / `F`: Hold Grab in mid-air
 - `R`: Restart run · `P` / `Esc`: Pause · `H`: Toggle controls bar
+
+### Mobile (Auto-Detected)
+- **Hold & Slide Anywhere (Single Thumb)**:
+  - **Left / Right**: Carve on snow, lock onto cyan surf ramps, and air-strafe zig-zag
+  - **Up / Down**: Tuck / Brake on snow · Frontflip / Backflip in mid-air
+- **POP** button (or **Double-Tap**): Ollie off snow or ramp lips
+- **GRAB** button: Hold in mid-air for trick grabs
