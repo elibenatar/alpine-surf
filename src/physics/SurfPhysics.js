@@ -604,18 +604,18 @@ export class SurfPhysics {
    * Aerial Freeride Tricks (W/S flips, Shift/RMB grabs, spins)
    */
   _stepAirTricks(dt, input, strafeInput, actualYawRate) {
-    if (this.airTime > 0.18) {
+    if (this.airTime > 0.08) {
       this.trickSpinAccum += Math.abs(actualYawRate) * dt;
 
-      // W = Frontflip, S = Backflip (cleanly decoupled from CS-Surf A/D air-strafing!)
+      // W = Frontflip, S = Backflip (fast, snappy response right off the lip!)
       const flipInput = (input.forward ? 1 : 0) - (input.back ? 1 : 0);
       if (flipInput !== 0) {
         this.trickFlipDir = flipInput;
         this.trickFlipAngle += flipInput * this.profile.flipRate * dt;
       } else {
         const wrapped = Math.atan2(Math.sin(this.trickFlipAngle), Math.cos(this.trickFlipAngle));
-        if (Math.abs(wrapped) < 0.78) {
-          this.trickFlipAngle -= wrapped * Math.min(1, dt * 6.5);
+        if (Math.abs(wrapped) < 1.05) {
+          this.trickFlipAngle -= wrapped * Math.min(1, dt * 9.5);
         }
       }
 
