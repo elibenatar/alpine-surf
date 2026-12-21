@@ -1,9 +1,10 @@
-import { WORLD } from '../config.js';
+import { WORLD, MAPS, MAP_ORDER } from '../config.js';
 
 const STORAGE_KEY = 'alpine_surf_records_v1';
 
 export class HUD {
   constructor() {
+    this.currentMapId = 'glacier';
     this.el = {
       hud: document.getElementById('hud'),
       menuOverlay: document.getElementById('menu-overlay'),
@@ -15,6 +16,7 @@ export class HUD {
       best: document.getElementById('hud-best'),
       distance: document.getElementById('hud-distance'),
       mult: document.getElementById('hud-mult'),
+      mapTag: document.getElementById('hud-map-tag'),
       riderTag: document.getElementById('hud-rider-tag'),
 
       surfBadge: document.getElementById('surf-badge'),
@@ -60,13 +62,26 @@ export class HUD {
   }
 
   _loadRecords() {
+    const base = { bestScore: 0, topSpeedKmh: 0, maps: {} };
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        base.bestScore = parsed.bestScore || 0;
+        base.topSpeedKmh = parsed.topSpeedKmh || 0;
+        base.maps = parsed.maps || {};
+        // Migrate legacy Glacier best score if maps.glacier doesn't exist yet
+        if (!base.maps.glacier && base.bestScore > 0) {
+          base.maps.glacier = { bestScore: base.bestScore, topSpeedKmh: base.topSpeedKmh };
+        }
+      }
     } catch {
       // ignore storage errors
     }
-    return { bestScore: 0, topSpeedKmh: 0 };
+    for (const id of MAP_ORDER) {
+      if (!base.maps[id]) base.maps[id] = { bestScore: 0, topSpeedKmh: 0 };
+    }
+    return base;
   }
 
   _saveRecords() {
@@ -77,10 +92,37 @@ export class HUD {
     }
   }
 
+  getMapRecord(mapId = this.currentMapId) {
+    if (!this.records.maps[mapId]) {
+      this.records.maps[mapId] = { bestScore: 0, topSpeedKmh: 0 };
+    }
+    return this.records.maps[mapId];
+  }
+
+  setSelectedMap(mapId) {
+    this.currentMapId = mapId;
+    const mapCfg = MAPS[mapId] || MAPS.glacier;
+    if (this.el.mapTag) {
+      this.el.mapTag.textContent = mapCfg.name;
+    }
+    document.querySelectorAll('.map-card').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.map === mapId);
+    });
+    this.syncMenuRecords();
+  }
+
   syncMenuRecords() {
-    this.el.menuBestScore.textContent = Math.floor(this.records.bestScore).toLocaleString();
-    this.el.menuTopSpeed.textContent = `${Math.round(this.records.topSpeedKmh)} km/h`;
-    this.el.best.textContent = Math.floor(this.records.bestScore).toLocaleString();
+    const rec = this.getMapRecord(this.currentMapId);
+    this.el.menuBestScore.textContent = Math.floor(rec.bestScore).toLocaleString();
+    this.el.menuTopSpeed.textContent = `${Math.round(rec.topSpeedKmh)} km/h`;
+    this.el.best.textContent = Math.floor(rec.bestScore).toLocaleString();
+
+    for (const id of MAP_ORDER) {
+      const span = document.querySelector(`[data-map-best="${id}"]`);
+      if (span) {
+        span.textContent = Math.floor(this.getMapRecord(id).bestScore).toLocaleString();
+      }
+    }
   }
 
   setSelectedRider(riderId) {
@@ -132,15 +174,19 @@ export class HUD {
 
   showCrashSummary(physics) {
     const score = Math.floor(physics.score);
-    const isNewRecord = score > this.records.bestScore && score > 0;
+    const mapRec = this.getMapRecord(this.currentMapId);
+    const isNewRecord = score > mapRec.bestScore && score > 0;
+    if (score > mapRec.bestScore) mapRec.bestScore = score;
+    if (physics.topSpeedKmh > mapRec.topSpeedKmh) mapRec.topSpeedKmh = physics.topSpeedKmh;
     if (score > this.records.bestScore) this.records.bestScore = score;
     if (physics.topSpeedKmh > this.records.topSpeedKmh) {
       this.records.topSpeedKmh = physics.topSpeedKmh;
     }
     this._saveRecords();
 
+    const mapName = (MAPS[this.currentMapId] || MAPS.glacier).name;
     const headlines = ['YARD SALE!', 'POWDER NAP!', 'TOMAHAWKED!', 'EDGE CAUGHT!'];
-    this.el.crashReason.textContent = physics.crashReason || 'WIPEOUT';
+    this.el.crashReason.textContent = `${mapName} · ${physics.crashReason || 'WIPEOUT'}`;
     this.el.crashHeadline.textContent = headlines[score % headlines.length];
     this.el.crashScore.textContent = score.toLocaleString();
     this.el.crashDistance.textContent = `${Math.floor(physics.distance).toLocaleString()} m`;
@@ -154,8 +200,9 @@ export class HUD {
   update(physics, input) {
     // Score, Distance, Multiplier
     const curScore = Math.floor(physics.score);
+    const mapRec = this.getMapRecord(this.currentMapId);
     this.el.score.textContent = curScore.toLocaleString();
-    this.el.best.textContent = Math.max(curScore, Math.floor(this.records.bestScore)).toLocaleString();
+    this.el.best.textContent = Math.max(curScore, Math.floor(mapRec.bestScore)).toLocaleString();
     this.el.distance.textContent = `${Math.floor(physics.distance).toLocaleString()} m`;
     this.el.mult.textContent = `${physics.comboMultiplier.toFixed(1)}x`;
 

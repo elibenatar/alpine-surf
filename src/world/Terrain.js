@@ -1,20 +1,20 @@
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, MAPS } from '../config.js';
 
 /**
- * Deterministic smooth alpine mountain terrain with:
- * - Meandering glacial valley centerline
- * - Flowing snow rollers & gullies
- * - Banked canyon snow walls on left/right edges
- * - Chunked streaming mesh + distant alpine mountain peaks
+ * Deterministic smooth alpine mountain terrain supporting per-map biomes:
+ * - Custom slope grade, valley meander amplitude, and roller intensity per map
+ * - Custom snow/ice/rock/peak vertex color palettes per biome
+ * - Chunked streaming mesh + dramatic flanking mountain peaks
  */
 export class AlpineTerrain {
   constructor(scene) {
     this.scene = scene;
+    this.map = MAPS.glacier;
     this.chunks = new Map();
     this.peakGroups = new Map();
     this.chunkLength = WORLD.CHUNK_LENGTH;
-    this.width = WORLD.CANYON_HALF_WIDTH * 2 + 120; // Includes outer canyon walls
+    this.width = WORLD.CANYON_HALF_WIDTH * 2 + 120;
     this.segX = 48;
     this.segZ = 34;
 
@@ -33,49 +33,41 @@ export class AlpineTerrain {
     });
   }
 
-  /**
-   * Gentle meandering valley centerline X as a function of downhill distance z (z <= 0)
-   */
+  setMap(mapConfig) {
+    this.map = mapConfig || MAPS.glacier;
+    this.reset();
+  }
+
   getValleyCenterX(z) {
-    return (
-      Math.sin(z * 0.0042) * 26 +
-      Math.sin(z * 0.0017 + 1.3) * 18
-    );
+    const a1 = this.map.valleyAmp1 ?? 24;
+    const a2 = this.map.valleyAmp2 ?? 16;
+    return Math.sin(z * 0.0042) * a1 + Math.sin(z * 0.0017 + 1.3) * a2;
   }
 
-  /**
-   * Approximate tangent dx/dz of valley centerline
-   */
   getValleySlopeX(z) {
-    return (
-      Math.cos(z * 0.0042) * 26 * 0.0042 +
-      Math.cos(z * 0.0017 + 1.3) * 18 * 0.0017
-    );
+    const a1 = this.map.valleyAmp1 ?? 24;
+    const a2 = this.map.valleyAmp2 ?? 16;
+    return Math.cos(z * 0.0042) * a1 * 0.0042 + Math.cos(z * 0.0017 + 1.3) * a2 * 0.0017;
   }
 
-  /**
-   * Continuous mountain height at world (x, z).
-   * Downhill is -Z, so height decreases as z becomes more negative.
-   */
   getHeight(x, z) {
-    // Base downhill slope (z is negative downhill)
-    const baseSlope = z * WORLD.SLOPE_GRADE;
+    const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
+    const baseSlope = z * grade;
 
     const centerX = this.getValleyCenterX(z);
     const dx = x - centerX;
     const absDx = Math.abs(dx);
 
-    // Gentle snow undulations & freeride rollers (smooth enough to carve without accidental orbit launches)
+    const rScale = this.map.rollerScale ?? 1.0;
     const rollers =
-      Math.sin(z * 0.018 + dx * 0.014) * 1.05 +
-      Math.cos(dx * 0.05 + z * 0.012) * 0.8 +
-      Math.sin(dx * 0.1 - z * 0.025) * 0.28;
+      (Math.sin(z * 0.018 + dx * 0.014) * 1.05 +
+        Math.cos(dx * 0.05 + z * 0.012) * 0.8 +
+        Math.sin(dx * 0.1 - z * 0.025) * 0.28) *
+      rScale;
 
-    // Soft U-shaped half-pipe valley bowl in the playable canyon
     const bowlNorm = dx / WORLD.CANYON_HALF_WIDTH;
     const bowl = bowlNorm * bowlNorm * 7.5;
 
-    // Steep canyon walls outside the playable width
     let wall = 0;
     const wallStart = WORLD.CANYON_HALF_WIDTH - 10;
     if (absDx > wallStart) {
@@ -83,16 +75,12 @@ export class AlpineTerrain {
       wall = Math.pow(over, 1.52) * 0.42 + Math.sin(z * 0.045 + x * 0.08) * Math.min(over * 0.15, 4.5);
     }
 
-    // Flatten start pad slightly around z in [-25, 25]
     const startFlatten = Math.exp(-Math.pow(z / 30, 2));
     const finalRollers = rollers * (1 - startFlatten * 0.75);
 
     return baseSlope + finalRollers + bowl + wall;
   }
 
-  /**
-   * Finite-difference smooth unit normal at (x, z)
-   */
   getNormal(x, z, out = new THREE.Vector3()) {
     const eps = 0.65;
     const hL = this.getHeight(x - eps, z);
@@ -104,15 +92,11 @@ export class AlpineTerrain {
     return out;
   }
 
-  /**
-   * Stream terrain chunks ahead of and behind playerZ
-   */
   update(playerZ) {
     const currentChunk = Math.floor(-playerZ / this.chunkLength);
     const minChunk = currentChunk - WORLD.CHUNKS_BEHIND;
     const maxChunk = currentChunk + WORLD.CHUNKS_AHEAD;
 
-    // Remove old chunks behind
     for (const [idx, mesh] of this.chunks.entries()) {
       if (idx < minChunk || idx > maxChunk) {
         this.scene.remove(mesh);
@@ -130,7 +114,6 @@ export class AlpineTerrain {
       }
     }
 
-    // Create missing chunks ahead
     for (let idx = minChunk; idx <= maxChunk; idx++) {
       if (!this.chunks.has(idx)) {
         this._createChunk(idx);
@@ -139,8 +122,8 @@ export class AlpineTerrain {
   }
 
   _createChunk(chunkIdx) {
-    const zStart = -chunkIdx * this.chunkLength; // closer to 0 (uphill edge)
-    const zEnd = zStart - this.chunkLength;      // further downhill
+    const zStart = -chunkIdx * this.chunkLength;
+    const zEnd = zStart - this.chunkLength;
     const zMid = (zStart + zEnd) * 0.5;
     const centerMidX = this.getValleyCenterX(zMid);
 
@@ -152,10 +135,11 @@ export class AlpineTerrain {
     const positions = new Float32Array(vertCount * 3);
     const colors = new Float32Array(vertCount * 3);
 
-    const colorSnowBright = new THREE.Color(0xf4f9ff);
-    const colorSnowShadow = new THREE.Color(0xcde2f7);
-    const colorIceTrack = new THREE.Color(0xbce8ff);
-    const colorRock = new THREE.Color(0x4b5d75);
+    const tc = this.map.terrainColors;
+    const colorSnowBright = new THREE.Color(tc.bright);
+    const colorSnowShadow = new THREE.Color(tc.shadow);
+    const colorIceTrack = new THREE.Color(tc.track);
+    const colorRock = new THREE.Color(tc.rock);
     const colorTmp = new THREE.Color();
 
     let ptr = 0;
@@ -174,19 +158,15 @@ export class AlpineTerrain {
         positions[ptr * 3 + 1] = y;
         positions[ptr * 3 + 2] = z;
 
-        // Vertex color shading based on canyon distance & micro-variation
         const absLocal = Math.abs(localX);
-        const sparkle = (Math.sin(x * 0.17 + z * 0.19) * 0.5 + 0.5);
+        const sparkle = Math.sin(x * 0.17 + z * 0.19) * 0.5 + 0.5;
 
         if (absLocal > WORLD.CANYON_HALF_WIDTH + 6) {
-          // Steep alpine rock & snow cliff edges
           const rockMix = Math.min(1, (absLocal - (WORLD.CANYON_HALF_WIDTH + 6)) / 24);
           colorTmp.copy(colorSnowShadow).lerp(colorRock, rockMix * (0.55 + sparkle * 0.35));
         } else if (absLocal < 14) {
-          // Subtle groomed glacial line down the center
-          colorTmp.copy(colorSnowBright).lerp(colorIceTrack, 0.18 + sparkle * 0.12);
+          colorTmp.copy(colorSnowBright).lerp(colorIceTrack, 0.2 + sparkle * 0.14);
         } else {
-          // Powder freeride snow
           colorTmp.copy(colorSnowBright).lerp(colorSnowShadow, sparkle * 0.38);
         }
 
@@ -219,15 +199,16 @@ export class AlpineTerrain {
     this.scene.add(mesh);
     this.chunks.set(chunkIdx, mesh);
 
-    // Add dramatic alpine peaks flanking both sides of the valley
     const peakGroup = this._createFlankPeaks(chunkIdx, zMid, centerMidX);
     this.scene.add(peakGroup);
     this.peakGroups.set(chunkIdx, peakGroup);
   }
 
-  _createFlankPeaks(chunkIdx, zMid, centerX) {
+  _createFlankPeaks(chunkIdx, zMid) {
     const group = new THREE.Group();
     const seedBase = Math.abs(chunkIdx * 73856093 + 19349663);
+    const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
+    const tc = this.map.terrainColors;
 
     const rand = (offset) => {
       const s = Math.sin(seedBase + offset * 127.1) * 43758.5453;
@@ -239,7 +220,7 @@ export class AlpineTerrain {
         const z = zMid + (rand(side * 10 + i * 3) - 0.5) * this.chunkLength;
         const dist = WORLD.CANYON_HALF_WIDTH + 95 + rand(side * 20 + i * 7) * 90;
         const x = this.getValleyCenterX(z) + side * dist;
-        const baseY = z * WORLD.SLOPE_GRADE - 15;
+        const baseY = z * grade - 15;
 
         const radius = 58 + rand(side * 30 + i * 5) * 48;
         const height = 115 + rand(side * 40 + i * 11) * 110;
@@ -248,25 +229,24 @@ export class AlpineTerrain {
         const pos = cone.attributes.position;
         const cols = new Float32Array(pos.count * 3);
 
-        const snowCol = new THREE.Color(0xeef6ff);
-        const duskSnow = new THREE.Color(0xffdfc4);
-        const slateCol = new THREE.Color(0x3a4d66);
+        const snowCol = new THREE.Color(tc.peakSnow);
+        const tintCol = new THREE.Color(tc.peakTint);
+        const slateCol = new THREE.Color(tc.rock);
         const tmp = new THREE.Color();
 
         for (let v = 0; v < pos.count; v++) {
           const vx = pos.getX(v);
           const vy = pos.getY(v);
           const vz = pos.getZ(v);
-          // Slight craggy vertex perturbation
           const hNorm = (vy + height * 0.5) / height;
           if (hNorm < 0.96 && hNorm > 0.05) {
-            const jitter = (Math.sin(vx * 0.13 + vz * 0.17 + i) * 0.12) * radius * (1 - hNorm);
+            const jitter = Math.sin(vx * 0.13 + vz * 0.17 + i) * 0.12 * radius * (1 - hNorm);
             pos.setX(v, vx + jitter);
             pos.setZ(v, vz - jitter * 0.7);
           }
 
           if (hNorm > 0.58) {
-            tmp.copy(snowCol).lerp(duskSnow, (hNorm - 0.58) * 0.7);
+            tmp.copy(snowCol).lerp(tintCol, (hNorm - 0.58) * 0.75);
           } else {
             tmp.copy(slateCol).lerp(snowCol, Math.max(0, (hNorm - 0.32) / 0.26));
           }

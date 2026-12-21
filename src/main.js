@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { MAPS } from './config.js';
 import { AlpineTerrain } from './world/Terrain.js';
 import { SurfCourse } from './world/SurfCourse.js';
 import { SurfPhysics } from './physics/SurfPhysics.js';
@@ -13,6 +14,7 @@ class AlpineSurfGame {
     this.canvas = document.getElementById('game-canvas');
     this.gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'crashed'
     this.selectedRider = 'snowboard';
+    this.selectedMap = 'glacier';
 
     // Mobile / Touch controller (auto-detects phone/tablet + activates on first touch)
     this.touch = new TouchController(this.canvas, (isMobile) => {
@@ -51,6 +53,8 @@ class AlpineSurfGame {
     this._bindUI();
 
     // Initial world population so menu background shows live 3D start platform + first ramp!
+    this._applyMapTheme(MAPS[this.selectedMap]);
+    this.hud.setSelectedMap(this.selectedMap);
     this.terrain.update(0);
     this.course.reset();
     this.course.update(0, 0);
@@ -131,12 +135,16 @@ class AlpineSurfGame {
         }
       `,
     });
+    this.skyMat = skyMat;
     this.skyDome = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.skyDome);
 
+    // Animated Aurora Borealis sky curtains (visible on Aurora Summit!)
+    this._initAurora();
+
     // Hemisphere ambient alpine bounce light
-    const hemi = new THREE.HemisphereLight(0xdbf0ff, 0x5c7ca3, 0.95);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xdbf0ff, 0x5c7ca3, 0.95);
+    this.scene.add(this.hemiLight);
 
     // Warm golden-hour directional sun following the player for crisp shadows
     this.sunLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
@@ -154,6 +162,77 @@ class AlpineSurfGame {
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+  }
+
+  _initAurora() {
+    const geo = new THREE.PlaneGeometry(520, 90, 32, 4);
+    this.auroraMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+      },
+      vertexShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          p.z += sin(p.x * 0.02 + uTime * 0.9) * 26.0;
+          p.y += cos(p.x * 0.015 + uTime * 0.6) * 10.0;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float vertFade = sin(vUv.y * 3.14159);
+          float horizFade = smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);
+          float bands = 0.55 + 0.45 * sin(vUv.x * 26.0 + uTime * 1.4 + sin(vUv.y * 5.0));
+          vec3 col = mix(vec3(0.12, 0.95, 0.65), vec3(0.22, 0.58, 1.0), vUv.y);
+          float alpha = vertFade * horizFade * bands * 0.42;
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    this.auroraMesh = new THREE.Mesh(geo, this.auroraMat);
+    this.auroraMesh.visible = false;
+    this.scene.add(this.auroraMesh);
+  }
+
+  _applyMapTheme(mapCfg) {
+    const s = mapCfg.sky;
+    this.scene.background.setHex(s.bg);
+    this.scene.fog.color.setHex(s.fog);
+    this.scene.fog.density = s.fogDensity;
+
+    if (this.skyMat) {
+      this.skyMat.uniforms.topColor.value.setHex(s.top);
+      this.skyMat.uniforms.midColor.value.setHex(s.mid);
+      this.skyMat.uniforms.horizonColor.value.setHex(s.horizon);
+    }
+
+    const l = mapCfg.lights;
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(l.hemiSky);
+      this.hemiLight.groundColor.setHex(l.hemiGround);
+      this.hemiLight.intensity = l.hemiInt;
+    }
+    if (this.sunLight) {
+      this.sunLight.color.setHex(l.sun);
+      this.sunLight.intensity = l.sunInt;
+    }
+
+    if (this.auroraMesh) {
+      this.auroraMesh.visible = Boolean(mapCfg.aurora);
+    }
+
+    this.terrain.setMap(mapCfg);
+    this.course.setMap(mapCfg);
+    this.particles.setMapTheme(mapCfg);
   }
 
   _bindPhysicsEvents() {
@@ -265,6 +344,22 @@ class AlpineSurfGame {
       this.physics.setProfile(id);
     };
 
+    const selectMap = (mapId) => {
+      if (!MAPS[mapId]) return;
+      this.selectedMap = mapId;
+      this._applyMapTheme(MAPS[mapId]);
+      this.hud.setSelectedMap(mapId);
+      // Immediately regenerate the live 3D menu preview in the new biome!
+      this.terrain.update(0);
+      this.course.update(0, 0);
+      this.physics.reset(this.selectedRider);
+      this.rider.update(this.physics, 0.016);
+    };
+
+    document.querySelectorAll('.map-card').forEach((btn) => {
+      btn.addEventListener('click', () => selectMap(btn.dataset.map));
+    });
+
     document.getElementById('btn-rider-snowboard').addEventListener('click', () => selectRider('snowboard'));
     document.getElementById('btn-rider-skier').addEventListener('click', () => selectRider('skier'));
 
@@ -364,9 +459,11 @@ class AlpineSurfGame {
     this.touch.resetStick();
     this.touch.setPlaying(true);
     this.hud.showScreen('playing');
+    this.hud.setSelectedMap(this.selectedMap);
     this.hud.setSelectedRider(this.selectedRider);
+    const mapTitle = MAPS[this.selectedMap].name;
     this.hud.pushToast(
-      this.touch.isMobile ? 'HOLD & SLIDE TO SURF!' : 'DROP IN · SURF THE CYAN RAMPS!',
+      this.touch.isMobile ? `${mapTitle} · HOLD & SLIDE!` : `${mapTitle} · DROP IN!`,
       'cyan'
     );
 
@@ -516,9 +613,14 @@ class AlpineSurfGame {
     this.camera.updateProjectionMatrix();
   }
 
-  _updateEnvironment() {
+  _updateEnvironment(nowMs) {
     const p = this.physics.pos;
     this.skyDome.position.copy(p);
+
+    if (this.auroraMesh && this.auroraMesh.visible) {
+      this.auroraMesh.position.set(p.x, p.y + 115, p.z - 290);
+      this.auroraMat.uniforms.uTime.value = nowMs * 0.001;
+    }
 
     // Keep directional sun & shadow frustum locked onto rider
     this.sunLight.position.set(p.x + 65, p.y + 85, p.z + 35);
@@ -567,7 +669,7 @@ class AlpineSurfGame {
     }
 
     this._updateCamera(frameDt);
-    this._updateEnvironment();
+    this._updateEnvironment(now);
     this.renderer.render(this.scene, this.camera);
   }
 }

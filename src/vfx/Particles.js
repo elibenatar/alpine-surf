@@ -59,6 +59,15 @@ export class ParticleSystem {
 
     // Persistent fading carve ribbon trail behind rider
     this._initTrail();
+    this.surfSparkColor = 0x38e8ff;
+  }
+
+  setMapTheme(mapConfig) {
+    if (!mapConfig) return;
+    this.surfSparkColor = mapConfig.rampColors.edge;
+    if (this.snowMat) {
+      this.snowMat.color.setHex(mapConfig.snowColor ?? 0xffffff);
+    }
   }
 
   _initSnowfall() {
@@ -167,7 +176,7 @@ export class ParticleSystem {
       if (physics.state === 'SURFING') {
         const count = physics.strafeSync > 0.35 ? 4 : 2;
         for (let i = 0; i < count; i++) {
-          const col = i % 2 === 0 ? 0x38e8ff : 0xd6faff;
+          const col = i % 2 === 0 ? this.surfSparkColor : 0xd6faff;
           this.spawn(
             pos.x + (Math.random() - 0.5) * 0.5,
             pos.y - 0.65,
@@ -273,9 +282,9 @@ export class ParticleSystem {
       this.trailGeo.attributes.position.needsUpdate = true;
       this.trailGeo.setDrawRange(0, this.trailPts.length);
 
-      // Tint trail cyan when surfing, gold when air-strafing fast, soft white on snow
+      // Tint trail to active map surf color when surfing, mint when air-strafing, soft white on snow
       if (physics.state === 'SURFING') {
-        this.trailMat.color.setHex(0x38e8ff);
+        this.trailMat.color.setHex(this.surfSparkColor);
         this.trailMat.opacity = 0.85;
       } else if (physics.state === 'AIRBORNE' && physics.strafeSync > 0.3) {
         this.trailMat.color.setHex(0x4dffb8);

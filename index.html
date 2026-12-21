@@ -52,6 +52,10 @@
             <span id="hud-mult" class="value-sm mono accent-cyan">1.0x</span>
           </div>
           <div class="stat-item desktop-only">
+            <span class="label">LEVEL</span>
+            <span id="hud-map-tag" class="value-sm">GLACIER PEAK</span>
+          </div>
+          <div class="stat-item desktop-only">
             <span class="label">RIDER</span>
             <span id="hud-rider-tag" class="value-sm">SNOWBOARD</span>
           </div>
@@ -145,6 +149,50 @@
           air-strafe between ramps, and throw huge tricks.
         </p>
 
+        <!-- Level Selection -->
+        <div class="section-label">SELECT LEVEL</div>
+        <div class="map-grid" id="map-grid">
+          <button class="map-card active" data-map="glacier" style="--map-accent:#38e8ff">
+            <div class="map-top">
+              <span class="map-icon">🏔️</span>
+              <span class="map-tier">TIER 1 · FLOW</span>
+            </div>
+            <div class="map-name">GLACIER PEAK</div>
+            <div class="map-desc">Wide cyan surf wedges &amp; sunlit powder</div>
+            <div class="map-best mono">BEST <span data-map-best="glacier">0</span></div>
+          </button>
+
+          <button class="map-card" data-map="cyber" style="--map-accent:#ff4fd8">
+            <div class="map-top">
+              <span class="map-icon">🌆</span>
+              <span class="map-tier">TIER 2 · PURE SURF</span>
+            </div>
+            <div class="map-name">NEON CITADEL</div>
+            <div class="map-desc">Twilight kitsune ramps &amp; crystal spires</div>
+            <div class="map-best mono">BEST <span data-map-best="cyber">0</span></div>
+          </button>
+
+          <button class="map-card" data-map="canyon" style="--map-accent:#ff9638">
+            <div class="map-top">
+              <span class="map-icon">🌋</span>
+              <span class="map-tier">TIER 3 · BIG AIR</span>
+            </div>
+            <div class="map-name">SUNSET CANYON</div>
+            <div class="map-desc">Steep gorge, monster kickers &amp; gold spines</div>
+            <div class="map-best mono">BEST <span data-map-best="canyon">0</span></div>
+          </button>
+
+          <button class="map-card" data-map="aurora" style="--map-accent:#4dffb8">
+            <div class="map-top">
+              <span class="map-icon">🌌</span>
+              <span class="map-tier">TIER 4 · EXPERT</span>
+            </div>
+            <div class="map-name">AURORA SUMMIT</div>
+            <div class="map-desc">Northern lights, S-curves &amp; emerald ice</div>
+            <div class="map-best mono">BEST <span data-map-best="aurora">0</span></div>
+          </button>
+        </div>
+
         <!-- Rider Selection -->
         <div class="section-label">SELECT RIDER</div>
         <div class="rider-grid">
@@ -204,9 +252,9 @@
         </div>
 
         <div class="menu-footer">
-          <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
+          <span>Level Best: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.3</span>
+          <span class="mono" style="opacity:0.65">v1.4</span>
         </div>
       </div>
     </div>
@@ -233,7 +281,7 @@
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">RESUME</button>
           <button id="btn-pause-restart" class="btn-secondary">RESTART</button>
-          <button id="btn-pause-menu" class="btn-secondary">CHANGE RIDER</button>
+          <button id="btn-pause-menu" class="btn-secondary">LEVEL / RIDER</button>
         </div>
       </div>
     </div>
@@ -264,7 +312,7 @@
         <div id="new-record-badge" class="record-badge hidden">★ NEW HIGH SCORE ★</div>
         <div class="modal-actions">
           <button id="btn-retry" class="btn-primary">RIDE AGAIN (R)</button>
-          <button id="btn-crash-menu" class="btn-secondary">SWITCH RIDER</button>
+          <button id="btn-crash-menu" class="btn-secondary">CHANGE LEVEL / RIDER</button>
         </div>
       </div>
     </div>

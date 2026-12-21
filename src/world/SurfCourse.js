@@ -1,46 +1,54 @@
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, MAPS } from '../config.js';
 
 /**
- * Generates and manages:
- * - Elevated CS-Surf Start Launch Platform (so player always spawns cleanly ABOVE the first ramp!)
- * - Authentic ~50° Source-engine glacial surf wedges & banked surf walls (normal.y < 0.70)
- * - Freeride snow kickers, aerial boost rings, pine trees, and granite boulders
- *
- * Uses exact analytical local-space collision for zero polygon seam snags ("no ramp bugs").
+ * Generates and manages map-themed CS-Surf courses:
+ * - Elevated start drop-in launch platform themed to the active map
+ * - 8 distinct, shuffled non-repeating setpiece archetypes tailored per map
+ * - Biome-themed ramps (Glacial Cyan, Neon Magenta/Cyan, Sunset Gold, Aurora Emerald)
+ * - Biome-themed obstacles (Alpine Pines, Cyber Crystal Monoliths, Volcanic Spires, Arctic Ice)
+ * - Exact analytical local-space collision ("no ramp bugs")
  */
 export class SurfCourse {
   constructor(scene, terrain) {
     this.scene = scene;
     this.terrain = terrain;
+    this.map = MAPS.glacier;
 
     this.startPlatform = null;
     this.ramps = [];
     this.rings = [];
     this.obstacles = [];
-    this.nextSpawnZ = -20;
+    this.nextSpawnZ = -22;
     this.patternIndex = 0;
+    this.patternBag = [];
+    this.runSeed = Math.random() * 10000;
 
     this._initMaterials();
     this._initSharedGeometries();
+    this._applyMapMaterials();
   }
 
-  _initMaterials() {
-    // Glowing crystalline glacial ice texture with forward surf chevrons
+  setMap(mapConfig) {
+    this.map = mapConfig || MAPS.glacier;
+    this._applyMapMaterials();
+    this.reset();
+  }
+
+  _buildSurfTexture(rc) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
     const grad = ctx.createLinearGradient(0, 0, 256, 0);
-    grad.addColorStop(0, '#0f5580');
-    grad.addColorStop(0.5, '#279cd6');
-    grad.addColorStop(1, '#82ebff');
+    grad.addColorStop(0, rc.grad0);
+    grad.addColorStop(0.5, rc.grad1);
+    grad.addColorStop(1, rc.grad2);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 512);
 
-    // Subtle frosted flow chevrons pointing downhill
-    ctx.strokeStyle = 'rgba(225, 252, 255, 0.42)';
+    ctx.strokeStyle = rc.chevron;
     ctx.lineWidth = 6;
     for (let y = 32; y < 512; y += 64) {
       ctx.beginPath();
@@ -50,22 +58,25 @@ export class SurfCourse {
       ctx.stroke();
     }
 
-    // Crisp illuminated ice rails
-    ctx.fillStyle = 'rgba(195, 252, 255, 0.85)';
+    ctx.fillStyle = rc.rail;
     ctx.fillRect(0, 0, 12, 512);
     ctx.fillRect(244, 0, 12, 512);
 
-    const surfTex = new THREE.CanvasTexture(canvas);
-    surfTex.wrapS = THREE.RepeatWrapping;
-    surfTex.wrapT = THREE.RepeatWrapping;
-    surfTex.repeat.set(1, 3);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 3);
+    return tex;
+  }
+
+  _initMaterials() {
+    this.surfTex = null;
 
     this.surfIceMat = new THREE.MeshStandardMaterial({
-      map: surfTex,
       roughness: 0.15,
-      metalness: 0.18,
+      metalness: 0.2,
       emissive: new THREE.Color(0x0c4264),
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.48,
     });
 
     this.surfEdgeMat = new THREE.MeshStandardMaterial({
@@ -105,14 +116,14 @@ export class SurfCourse {
     this.kickerLipMat = new THREE.MeshStandardMaterial({
       color: 0xff8c2b,
       emissive: 0xff6200,
-      emissiveIntensity: 0.4,
+      emissiveIntensity: 0.45,
       roughness: 0.35,
     });
 
     this.ringMat = new THREE.MeshStandardMaterial({
       color: 0xffcf40,
       emissive: 0xff9d00,
-      emissiveIntensity: 0.8,
+      emissiveIntensity: 0.85,
       roughness: 0.2,
       metalness: 0.4,
     });
@@ -124,10 +135,67 @@ export class SurfCourse {
       roughness: 0.2,
     });
 
+    // Obstacle materials (updated dynamically per biome)
     this.trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3426, roughness: 0.9 });
     this.pineMat = new THREE.MeshStandardMaterial({ color: 0x1d4d3e, roughness: 0.82, flatShading: true });
     this.pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xeef7ff, roughness: 0.72, flatShading: true });
     this.rockMat = new THREE.MeshStandardMaterial({ color: 0x5c6b7c, roughness: 0.88, flatShading: true });
+    this.crystalMat = new THREE.MeshStandardMaterial({
+      color: 0xff4fd8,
+      emissive: 0x7c15a8,
+      emissiveIntensity: 0.55,
+      roughness: 0.18,
+      metalness: 0.35,
+      flatShading: true,
+    });
+    this.iceCrystalMat = new THREE.MeshStandardMaterial({
+      color: 0x55ffd0,
+      emissive: 0x0f7a68,
+      emissiveIntensity: 0.48,
+      roughness: 0.18,
+      metalness: 0.3,
+      flatShading: true,
+    });
+  }
+
+  _applyMapMaterials() {
+    const rc = this.map.rampColors;
+    if (this.surfTex) this.surfTex.dispose();
+    this.surfTex = this._buildSurfTexture(rc);
+    this.surfIceMat.map = this.surfTex;
+    this.surfIceMat.emissive.setHex(rc.emissive);
+    this.surfIceMat.needsUpdate = true;
+
+    this.surfEdgeMat.color.setHex(rc.edge);
+    this.surfEdgeMat.emissive.setHex(rc.edgeEmissive);
+    this.surfBaseMat.color.setHex(rc.base);
+
+    this.ringMat.color.setHex(this.map.ringColor);
+    this.ringMat.emissive.setHex(this.map.ringEmissive);
+
+    // Biome-tuned snow kicker, deck & foliage colors
+    this.kickerMat.color.setHex(this.map.terrainColors.bright);
+    this.deckMat.color.setHex(this.map.terrainColors.bright);
+    this.rockMat.color.setHex(this.map.terrainColors.rock);
+    this.pineSnowMat.color.setHex(this.map.terrainColors.bright);
+
+    if (this.map.obstacleTheme === 'canyon') {
+      this.pineMat.color.setHex(0x3a4a2e);
+      this.kickerLipMat.color.setHex(0xffd166);
+      this.kickerLipMat.emissive.setHex(0xff8800);
+    } else if (this.map.obstacleTheme === 'arctic') {
+      this.pineMat.color.setHex(0x13424a);
+      this.kickerLipMat.color.setHex(0x4dffb8);
+      this.kickerLipMat.emissive.setHex(0x16b87c);
+    } else if (this.map.obstacleTheme === 'crystal') {
+      this.pineMat.color.setHex(0x2d1a54);
+      this.kickerLipMat.color.setHex(0xff4fd8);
+      this.kickerLipMat.emissive.setHex(0xc81ea8);
+    } else {
+      this.pineMat.color.setHex(0x1d4d3e);
+      this.kickerLipMat.color.setHex(0xff8c2b);
+      this.kickerLipMat.emissive.setHex(0xff6200);
+    }
   }
 
   _initSharedGeometries() {
@@ -137,6 +205,7 @@ export class SurfCourse {
     this.cone2Geo = new THREE.ConeGeometry(2.05, 3.8, 7);
     this.cone3Geo = new THREE.ConeGeometry(1.35, 3.0, 7);
     this.rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+    this.spireGeo = new THREE.ConeGeometry(1.4, 9.5, 5);
   }
 
   reset() {
@@ -165,6 +234,8 @@ export class SurfCourse {
     this.obstacles = [];
     this.nextSpawnZ = -22;
     this.patternIndex = 0;
+    this.patternBag = [];
+    this.runSeed = Math.floor(Math.random() * 100000);
 
     this._buildStartPlatform();
   }
@@ -176,30 +247,26 @@ export class SurfCourse {
       geo === this.cone1Geo ||
       geo === this.cone2Geo ||
       geo === this.cone3Geo ||
-      geo === this.rockGeo
+      geo === this.rockGeo ||
+      geo === this.spireGeo
     );
   }
 
-  /**
-   * Builds the elevated CS-Surf drop-in launch deck at z in [+6, -15],
-   * positioned cleanly ABOVE Ramp 1 so the player glides off the lip straight onto Ramp 1's face!
-   */
   _buildStartPlatform() {
     const x = this.terrain.getValleyCenterX(0);
     const zStart = 6;
     const zEnd = -15;
-    const length = zStart - zEnd; // 21m launch deck
+    const length = zStart - zEnd;
     const halfWidth = 6.2;
 
     const groundAt0 = this.terrain.getHeight(x, 0);
-    const yStart = groundAt0 + 10.6; // Cleanly elevated above Ramp 1's entry face
-    const slope = -0.12;             // Smooth -6.8° drop-in pitch
+    const yStart = groundAt0 + 10.6;
+    const slope = -0.12;
 
     const evalDeckY = (z) => yStart + (zStart - z) * slope;
 
     const group = new THREE.Group();
 
-    // Sloped deck slab
     const yMid = evalDeckY((zStart + zEnd) * 0.5);
     const deckAngle = Math.atan(-slope);
     const slab = new THREE.Mesh(
@@ -212,7 +279,6 @@ export class SurfCourse {
     slab.castShadow = true;
     group.add(slab);
 
-    // Illuminated cyan side trim rails & launch lip
     for (const s of [-1, 1]) {
       const rail = new THREE.Mesh(
         new THREE.BoxGeometry(0.24, 0.35, length),
@@ -231,7 +297,6 @@ export class SurfCourse {
     launchLip.position.set(x, lipY + 0.04, zEnd + 0.1);
     group.add(launchLip);
 
-    // Support pillars firmly grounded into the mountain snow below
     const pillarGeo = new THREE.BoxGeometry(0.95, 24, 0.95);
     for (const pz of [zStart - 2.5, zEnd + 2.5]) {
       const py = evalDeckY(pz);
@@ -244,7 +309,6 @@ export class SurfCourse {
       }
     }
 
-    // Sleek overhead CS-surf drop-in arch gate at the launch edge
     const archZ = zEnd + 1.5;
     const archY = evalDeckY(archZ);
     const postGeo = new THREE.BoxGeometry(0.42, 5.2, 0.42);
@@ -262,7 +326,6 @@ export class SurfCourse {
 
     this.scene.add(group);
 
-    // Analytical deck surface normal
     const normal = new THREE.Vector3(0, 1, slope).normalize();
 
     this.startPlatform = {
@@ -278,9 +341,6 @@ export class SurfCourse {
     };
   }
 
-  /**
-   * Returns spawn position cleanly on top of the elevated start deck
-   */
   getSpawnPoint() {
     if (!this.startPlatform) this._buildStartPlatform();
     const sp = this.startPlatform;
@@ -288,9 +348,6 @@ export class SurfCourse {
     return new THREE.Vector3(sp.x, sp.evalY(spawnZ) + 0.92, spawnZ);
   }
 
-  /**
-   * Analytical contact query against the elevated start platform
-   */
   queryStartPlatform(pos, radius = 0.9) {
     const sp = this.startPlatform;
     if (!sp) return null;
@@ -300,10 +357,7 @@ export class SurfCourse {
     const surfY = sp.evalY(pos.z);
     const dy = pos.y - surfY;
     if (dy <= radius && dy >= -2.2) {
-      return {
-        surfY,
-        normal: sp.normal,
-      };
+      return { surfY, normal: sp.normal };
     }
     return null;
   }
@@ -350,9 +404,24 @@ export class SurfCourse {
     });
   }
 
+  _nextPatternName(idx) {
+    // Opening ramp is always a welcoming wedge drop-in directly aligned with the launch deck!
+    if (idx === 0) return 'opening_drop';
+
+    if (this.patternBag.length === 0) {
+      // Shuffled non-repeating bag from this map's signature pattern pool
+      this.patternBag = [...this.map.patterns];
+      for (let i = this.patternBag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.patternBag[i], this.patternBag[j]] = [this.patternBag[j], this.patternBag[i]];
+      }
+    }
+    return this.patternBag.pop();
+  }
+
   /**
-   * Spawns curated CS-Surf flow chains with authentic ~50° surf ramps (normal.y ≈ 0.64 < 0.70)
-   * mixed with freeride big-air kickers & forest powder zones.
+   * Spawns varied, map-themed surf & freeride setpieces using a shuffled non-repeating bag
+   * plus left/right mirroring and subtle length variations so every run feels fresh!
    */
   _spawnNextSetpiece() {
     const idx = this.patternIndex++;
@@ -360,40 +429,38 @@ export class SurfCourse {
     const centerX0 = this.terrain.getValleyCenterX(z0);
 
     const rand = (k) => {
-      const s = Math.sin(idx * 91.7 + k * 41.3) * 43758.5453;
+      const s = Math.sin(this.runSeed + idx * 91.7 + k * 41.3) * 43758.5453;
       return s - Math.floor(s);
     };
 
-    const patternType = idx === 0 ? 0 : idx % 4;
-    let advance = 140;
+    const pattern = this._nextPatternName(idx);
+    const mirror = rand(9) > 0.5 ? 1 : -1;
+    let advance = 130;
 
-    if (patternType === 0) {
-      // CLASSIC CS-SURF A-FRAME WEDGE CHAIN
-      // First ramp sits cleanly below & slightly right of the launch deck so you drop smoothly onto its left face (HOLD D)!
-      const len1 = idx === 0 ? 78 : 70;
-      const x1 = idx === 0 ? centerX0 + 4.8 : centerX0 + (rand(1) - 0.5) * 14;
+    if (pattern === 'opening_drop' || pattern === 'wedge_chain') {
+      const isOpening = pattern === 'opening_drop';
+      const len1 = isOpening ? 78 : 66 + Math.round(rand(1) * 16);
+      const x1 = isOpening ? centerX0 + 4.8 : centerX0 + (rand(2) - 0.5) * 16;
       this._addRamp({
         type: 'wedge',
         x: x1,
         z: z0,
         length: len1,
         halfWidth: 10.2,
-        peakHeight: 12.1, // ~49.9° authentic Source surf angle (normal.y = 0.64)
+        peakHeight: 12.1,
         elevOffset: -0.5,
         rotY: -this.terrain.getValleySlopeX(z0 - len1 * 0.5) * 0.72,
         lipLift: 0.95,
       });
 
-      // Aerial boost ring right along the grounded air-strafe arc from Ramp 1 -> Ramp 2
-      const sideDir = idx === 0 ? -1 : rand(2) > 0.5 ? 1 : -1;
+      const sideDir = isOpening ? -1 : mirror;
       const zMid = z0 - len1 - 17;
       const ringX = this.terrain.getValleyCenterX(zMid) + sideDir * 6.5;
       this._addRing(ringX, this.terrain.getHeight(ringX, zMid) + 8.8, zMid);
 
-      // Ramp 2 positioned for a crisp, grounded alternating CS air-strafe catch!
       const z2 = z0 - len1 - 33;
-      const len2 = 72;
-      const x2 = this.terrain.getValleyCenterX(z2 - len2 * 0.4) + sideDir * 12;
+      const len2 = 68 + Math.round(rand(3) * 14);
+      const x2 = this.terrain.getValleyCenterX(z2 - len2 * 0.4) + sideDir * 12.5;
       this._addRamp({
         type: 'wedge',
         x: x2,
@@ -407,14 +474,12 @@ export class SurfCourse {
       });
 
       this._scatterForest(z0 - 15, z2 - len2 - 12);
-      advance = len1 + 33 + len2 + 32;
-    } else if (patternType === 1) {
-      // TWIN HALF-PIPE SURF CORRIDOR (Left wall + Right wall facing inward + center freeride kicker)
-      const len = 80;
+      advance = len1 + 33 + len2 + 30;
+    } else if (pattern === 'halfpipe_corridor') {
+      const len = 76 + Math.round(rand(1) * 16);
       const valleyMid = this.terrain.getValleyCenterX(z0 - len * 0.5);
       const rot = -this.terrain.getValleySlopeX(z0 - len * 0.5) * 0.72;
 
-      // Left canyon surf wall (right-facing slope -> hold A!)
       this._addRamp({
         type: 'right_ramp',
         x: valleyMid - 21,
@@ -427,7 +492,6 @@ export class SurfCourse {
         lipLift: 1.05,
       });
 
-      // Right canyon surf wall (left-facing slope -> hold D!)
       this._addRamp({
         type: 'left_ramp',
         x: valleyMid + 21,
@@ -440,7 +504,6 @@ export class SurfCourse {
         lipLift: 1.05,
       });
 
-      // Center freeride snow kicker
       const zKick = z0 - 26;
       const xKick = this.terrain.getValleyCenterX(zKick);
       this._addRamp({
@@ -461,16 +524,16 @@ export class SurfCourse {
 
       this._scatterForest(z0 + 5, z0 - len - 22);
       advance = len + 38;
-    } else if (patternType === 2) {
-      // SLALOM SURF WEAVE (3 alternating single-sided 50° CS surf ramps: Left -> Right -> Left)
+    } else if (pattern === 'slalom_weave') {
       let curZ = z0;
-      let side = rand(4) > 0.5 ? 1 : -1;
+      let side = mirror;
+      const count = this.map.id === 'aurora' || this.map.id === 'cyber' ? 4 : 3;
 
-      for (let step = 0; step < 3; step++) {
-        const len = 58;
+      for (let step = 0; step < count; step++) {
+        const len = 54 + Math.round(rand(step + 2) * 12);
         const cX = this.terrain.getValleyCenterX(curZ - len * 0.5);
         const rot = -this.terrain.getValleySlopeX(curZ - len * 0.5) * 0.7;
-        const xPos = cX + side * 12;
+        const xPos = cX + side * (11.5 + rand(step + 6) * 3.5);
 
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
@@ -484,7 +547,7 @@ export class SurfCourse {
           lipLift: 0.95,
         });
 
-        if (step < 2) {
+        if (step < count - 1) {
           const zMid = curZ - len - 14;
           const xMid = this.terrain.getValleyCenterX(zMid);
           this._addRing(xMid, this.terrain.getHeight(xMid, zMid) + 8.4, zMid);
@@ -496,8 +559,172 @@ export class SurfCourse {
 
       this._scatterForest(z0 + 5, curZ - 10);
       advance = z0 - curZ + 22;
+    } else if (pattern === 'step_down_surf') {
+      // Cascading elevated step-down surf walls (high -> mid -> low wide wedge!)
+      let curZ = z0;
+      let side = mirror;
+      const elevs = [3.6, 1.4, -0.4];
+
+      for (let step = 0; step < 3; step++) {
+        const len = 52 + step * 8;
+        const cX = this.terrain.getValleyCenterX(curZ - len * 0.5);
+        const rot = -this.terrain.getValleySlopeX(curZ - len * 0.5) * 0.72;
+        const type = step === 2 ? 'wedge' : side > 0 ? 'left_ramp' : 'right_ramp';
+        const xPos = step === 2 ? cX : cX + side * 12;
+
+        this._addRamp({
+          type,
+          x: xPos,
+          z: curZ,
+          length: len,
+          halfWidth: 10.2,
+          peakHeight: 12.0,
+          elevOffset: elevs[step],
+          rotY: rot,
+          lipLift: step === 2 ? 1.2 : 0.75,
+        });
+
+        const zRing = curZ - len - 13;
+        const xRing = this.terrain.getValleyCenterX(zRing) - side * 4;
+        this._addRing(xRing, this.terrain.getHeight(xRing, zRing) + 9.2 + elevs[step] * 0.5, zRing);
+
+        curZ -= len + 26;
+        side *= -1;
+      }
+
+      this._scatterForest(z0 + 5, curZ - 10);
+      advance = z0 - curZ + 20;
+    } else if (pattern === 'sky_bridge') {
+      // Split High/Low Route: High elevated central surf spine with 2 bonus rings vs low kicker chute!
+      const lenLead = 46;
+      const cX0 = this.terrain.getValleyCenterX(z0 - lenLead * 0.5);
+      const rot0 = -this.terrain.getValleySlopeX(z0 - lenLead * 0.5) * 0.72;
+
+      // Launch ramp feeding up onto the Sky Bridge
+      this._addRamp({
+        type: 'kicker',
+        x: cX0,
+        z: z0,
+        length: 20,
+        halfWidth: 6.5,
+        peakHeight: 5.8,
+        elevOffset: -0.2,
+        rotY: rot0,
+        lipLift: 0,
+      });
+
+      const zBridge = z0 - 34;
+      const lenBridge = 86;
+      const xBridge = this.terrain.getValleyCenterX(zBridge - lenBridge * 0.5);
+      const rotB = -this.terrain.getValleySlopeX(zBridge - lenBridge * 0.5) * 0.72;
+
+      this._addRamp({
+        type: 'wedge',
+        x: xBridge,
+        z: zBridge,
+        length: lenBridge,
+        halfWidth: 9.6,
+        peakHeight: 11.4,
+        elevOffset: 3.4, // Elevated sky-spine!
+        rotY: rotB,
+        lipLift: 1.2,
+      });
+
+      // Twin high-value bonus rings along the sky bridge crest
+      for (const frac of [0.35, 0.85]) {
+        const zr = zBridge - lenBridge * frac;
+        const xr = this.terrain.getValleyCenterX(zr);
+        this._addRing(xr, this.terrain.getHeight(xr, zr) + 14.5, zr);
+      }
+
+      // Low-road flanking freeride kicker on the side
+      const zSide = zBridge - 32;
+      const xSide = this.terrain.getValleyCenterX(zSide) + mirror * 22;
+      this._addRamp({
+        type: 'kicker',
+        x: xSide,
+        z: zSide,
+        length: 19,
+        halfWidth: 6.0,
+        peakHeight: 5.5,
+        elevOffset: -0.3,
+        rotY: rotB,
+        lipLift: 0,
+      });
+
+      this._scatterForest(z0 + 5, zBridge - lenBridge - 18);
+      advance = 34 + lenBridge + 36;
+    } else if (pattern === 'ring_tunnel') {
+      // Long hyper-boost surf wall lined with 3 consecutive rings along the sweet spot!
+      const len = 96;
+      const side = mirror;
+      const cX = this.terrain.getValleyCenterX(z0 - len * 0.5);
+      const rot = -this.terrain.getValleySlopeX(z0 - len * 0.5) * 0.72;
+
+      this._addRamp({
+        type: side > 0 ? 'left_ramp' : 'right_ramp',
+        x: cX + side * 12,
+        z: z0,
+        length: len,
+        halfWidth: 11.2,
+        peakHeight: 13.4,
+        elevOffset: -0.4,
+        rotY: rot,
+        lipLift: 1.15,
+      });
+
+      for (const frac of [0.22, 0.52, 0.82]) {
+        const u = len * frac;
+        const zr = z0 - u * Math.cos(rot);
+        const xr = cX + side * 12 - side * 4.5 - u * Math.sin(rot);
+        this._addRing(xr, this.terrain.getHeight(xr, zr) + 7.2, zr);
+      }
+
+      this._scatterForest(z0 + 5, z0 - len - 18);
+      advance = len + 34;
+    } else if (pattern === 'canyon_mega_kickers') {
+      // Big-Air Freeride Park: 3 staggered kickers + twin angled landing surf walls
+      const rot = -this.terrain.getValleySlopeX(z0 - 35) * 0.72;
+      for (let k = 0; k < 3; k++) {
+        const zk = z0 - k * 34;
+        const xk = this.terrain.getValleyCenterX(zk) + (k - 1) * 14 * mirror;
+        this._addRamp({
+          type: 'kicker',
+          x: xk,
+          z: zk,
+          length: 21,
+          halfWidth: 6.4,
+          peakHeight: 6.0,
+          elevOffset: -0.3,
+          rotY: rot,
+          lipLift: 0,
+        });
+
+        const zr = zk - 24;
+        const xr = this.terrain.getValleyCenterX(zr) + (k - 1) * 13 * mirror;
+        this._addRing(xr, this.terrain.getHeight(xr, zr) + 10.6, zr);
+      }
+
+      // Catch surf wedge at the bottom of the kicker park
+      const zCatch = z0 - 102;
+      const lenCatch = 72;
+      const xCatch = this.terrain.getValleyCenterX(zCatch - lenCatch * 0.5);
+      this._addRamp({
+        type: 'wedge',
+        x: xCatch,
+        z: zCatch,
+        length: lenCatch,
+        halfWidth: 10.8,
+        peakHeight: 12.8,
+        elevOffset: -0.5,
+        rotY: -this.terrain.getValleySlopeX(zCatch - lenCatch * 0.5) * 0.72,
+        lipLift: 1.1,
+      });
+
+      this._scatterForest(z0 + 5, zCatch - lenCatch - 15);
+      advance = 102 + lenCatch + 34;
     } else {
-      // FREERIDE POWDER PARK (Twin kickers + long hero central CS Surf Spine)
+      // powder_park: Twin kickers + hero central surf spine
       const zK = z0;
       const cX = this.terrain.getValleyCenterX(zK);
       const rot = -this.terrain.getValleySlopeX(zK - 20) * 0.72;
@@ -546,7 +773,7 @@ export class SurfCourse {
       this._addRing(xEndRing, this.terrain.getHeight(xEndRing, zEndRing) + 9.8, zEndRing);
 
       this._scatterForest(z0 + 5, zEndRing - 15);
-      advance = 46 + lenSpine + 44;
+      advance = 46 + lenSpine + 42;
     }
 
     this.nextSpawnZ -= advance;
@@ -569,7 +796,7 @@ export class SurfCourse {
       peakHeight,
       elevOffset = -0.5,
       rotY = 0,
-      lipLift = 1.6,
+      lipLift = 1.0,
     } = cfg;
 
     const baseY = this.terrain.getHeight(x, z) + elevOffset;
@@ -611,7 +838,6 @@ export class SurfCourse {
       return spineY + ramp.peakHeight * Math.pow(t, 1.65);
     }
 
-    // Subtle upward launch curve in the final 18% of the ramp
     let lipExtra = 0;
     if (t > 0.82 && ramp.lipLift > 0) {
       const lt = (t - 0.82) / 0.18;
@@ -696,7 +922,6 @@ export class SurfCourse {
       return new THREE.Mesh(geo, isKicker ? this.kickerMat : this.surfBaseMat);
     };
 
-    // Front & back end-caps so wedges look like solid sculpted glacial prisms (never hollow underneath!)
     const buildEndCap = (uFixed) => {
       const lxs =
         ramp.type === 'wedge'
@@ -770,7 +995,6 @@ export class SurfCourse {
       group.add(buildEndCap(0));
       group.add(buildEndCap(ramp.length));
 
-      // Glowing neon cyan crest rail along the top spine
       const spinePts = [];
       for (let iu = 0; iu <= segU; iu++) {
         const u = (iu / segU) * ramp.length;
@@ -790,10 +1014,6 @@ export class SurfCourse {
     return group;
   }
 
-  /**
-   * Analytical surface collision query for surf ramps & kickers.
-   * Cleanly rejects underside penetrations so players NEVER get sucked under a ramp!
-   */
   queryRampContact(pos, radius = 0.9) {
     let bestHit = null;
     let minAbsDist = Infinity;
@@ -816,12 +1036,10 @@ export class SurfCourse {
 
       const surfY = this._evalRampSurfaceY(r, clampedLx, clampedU);
 
-      // Compute exact analytical normal on the face
       const eps = 0.25;
       let sampleLxA = clampedLx;
       let sampleLxB = clampedLx;
       if (r.type === 'wedge') {
-        // Stay strictly on one side of the spine when differentiating!
         if (clampedLx >= 0) {
           sampleLxA = Math.max(0, clampedLx - eps);
           sampleLxB = Math.min(r.maxLx, clampedLx + eps);
@@ -858,11 +1076,9 @@ export class SurfCourse {
       const normal = new THREE.Vector3(nx / nLen, ny / nLen, nz / nLen);
       if (normal.y < 0) normal.negate();
 
-      // Signed perpendicular distance from the surf plane
       const dy = pos.y - surfY;
       const signedDist = dy * normal.y;
 
-      // Capture only from the TOP / surfable side of the ramp (tight underside guard prevents clipping under)
       if (signedDist <= radius && signedDist >= -2.4) {
         const absD = Math.abs(signedDist);
         if (absD < minAbsDist) {
@@ -882,7 +1098,7 @@ export class SurfCourse {
             penetration: radius - signedDist,
             u: clampedU,
             lx: clampedLx,
-            faceSide, // +1 right-facing slope (hold A), -1 left-facing slope (hold D)
+            faceSide,
             isKicker: r.type === 'kicker',
             nearExit: clampedU > r.length * 0.88,
           };
@@ -929,32 +1145,71 @@ export class SurfCourse {
 
   _scatterForest(zStart, zEnd) {
     const stepZ = 14;
+    const count = this.map.treeDensity ?? 4;
+    const theme = this.map.obstacleTheme || 'alpine';
+
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
-      const count = 4;
 
       for (let i = 0; i < count; i++) {
-        const s1 = Math.sin(z * 13.37 + i * 71.1) * 43758.5453;
+        const s1 = Math.sin(this.runSeed + z * 13.37 + i * 71.1) * 43758.5453;
         const r1 = s1 - Math.floor(s1);
-        const s2 = Math.sin(z * 29.73 + i * 113.9) * 43758.5453;
+        const s2 = Math.sin(this.runSeed + z * 29.73 + i * 113.9) * 43758.5453;
         const r2 = s2 - Math.floor(s2);
 
         const offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.9);
         const x = valleyX + offsetX;
         const zOff = z + (r2 - 0.5) * 10;
 
-        // Keep start platform & Ramp 1 drop zone completely clear
         if (zOff > -65 && Math.abs(offsetX) < 26) continue;
         if (this._isNearAnyRamp(x, zOff, 12.5)) continue;
 
         const y = this.terrain.getHeight(x, zOff);
-        const isRock = r2 > 0.78;
+        const isRock = r2 > 0.76;
 
-        if (isRock) {
+        if (theme === 'crystal' && !isRock) {
+          // Neon Citadel crystal monolith spires
+          const scale = 0.9 + r1 * 0.95;
+          const spire = new THREE.Mesh(this.spireGeo, this.crystalMat);
+          spire.position.set(x, y + 3.2 * scale, zOff);
+          spire.scale.set(scale, scale * 1.15, scale);
+          spire.rotation.y = r2 * Math.PI;
+          spire.castShadow = true;
+          this.scene.add(spire);
+
+          this.obstacles.push({
+            type: 'crystal',
+            x,
+            y,
+            z: zOff,
+            radius: 1.05 * scale,
+            height: 8.5 * scale,
+            mesh: spire,
+          });
+        } else if (theme === 'arctic' && r2 > 0.55 && !isRock) {
+          // Aurora Summit glowing emerald ice spires mixed with arctic pines
+          const scale = 0.85 + r1 * 0.8;
+          const spire = new THREE.Mesh(this.spireGeo, this.iceCrystalMat);
+          spire.position.set(x, y + 3.0 * scale, zOff);
+          spire.scale.set(scale, scale, scale);
+          spire.rotation.y = r2 * Math.PI;
+          spire.castShadow = true;
+          this.scene.add(spire);
+
+          this.obstacles.push({
+            type: 'crystal',
+            x,
+            y,
+            z: zOff,
+            radius: 1.0 * scale,
+            height: 8.0 * scale,
+            mesh: spire,
+          });
+        } else if (isRock) {
           const scale = 1.4 + r1 * 1.9;
           const mesh = new THREE.Mesh(this.rockGeo, this.rockMat);
           mesh.position.set(x, y + scale * 0.45, zOff);
-          mesh.scale.set(scale * 1.2, scale * 0.85, scale);
+          mesh.scale.set(scale * 1.2, scale * (theme === 'canyon' ? 1.4 : 0.85), scale);
           mesh.rotation.set(r1 * 3, r2 * 6, r1 * 2);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
@@ -966,7 +1221,7 @@ export class SurfCourse {
             y,
             z: zOff,
             radius: scale * 0.9,
-            height: scale * 1.1,
+            height: scale * (theme === 'canyon' ? 1.6 : 1.1),
             mesh,
           });
         } else {

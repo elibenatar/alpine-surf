@@ -400,7 +400,13 @@ export class SurfPhysics {
 
     const hitObs = this.course.checkObstacleCollision(this.pos, 0.62);
     if (hitObs) {
-      this._triggerCrash(hitObs.type === 'tree' ? 'CLIPPED A PINE TREE' : 'SMASHED A BOULDER');
+      const reason =
+        hitObs.type === 'tree'
+          ? 'CLIPPED A PINE TREE'
+          : hitObs.type === 'crystal'
+          ? 'SHATTERED A CRYSTAL SPIRE'
+          : 'SMASHED A BOULDER';
+      this._triggerCrash(reason);
       return;
     }
 
