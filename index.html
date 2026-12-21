@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-DXeE5Hp-.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-3GTkoWRu.css">
+  <script type="module" crossorigin src="./assets/index-CPG1tJ3A.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-D5nksOVZ.css">
 </head>
 <body>
   <div id="app">
@@ -147,6 +147,34 @@
           onto suspended CS-surf chasms with escalating difficulty.
         </p>
 
+        <!-- Alpine Gauntlet Mode + Advanced Chunk Tester -->
+        <div class="section-label section-label-row">
+          <span>MODE</span>
+          <button id="btn-advanced-toggle" class="btn-advanced" type="button" title="Select an individual chunk to test">⚙ ADVANCED</button>
+        </div>
+        <div class="map-grid gauntlet-only">
+          <button id="btn-map-gauntlet" class="map-card map-card-featured active" data-map="gauntlet" style="--map-accent:#ffbe3b">
+            <div class="map-top">
+              <span class="map-icon">🏁</span>
+              <span id="gauntlet-mode-badge" class="map-tier">STAGE RUN · ALL CHUNKS</span>
+            </div>
+            <div class="map-name">ALPINE GAUNTLET</div>
+            <div class="map-desc">Variable downhill runs (timber glades, terrain park rails, boulder runs, powder bowls &amp; chutes) alternating with suspended CS-surf chasms.</div>
+            <div class="map-best">BEST: <span data-map-best="gauntlet" class="mono">0</span></div>
+          </button>
+        </div>
+
+        <div id="advanced-chunk-panel" class="advanced-panel hidden">
+          <div class="adv-header">
+            <span>CHUNK TEST SELECTOR</span>
+            <button id="btn-chunk-all" class="chunk-pill active" type="button">ALL CHUNKS (DEFAULT)</button>
+          </div>
+          <div class="adv-group-label">DOWNHILL CHUNKS</div>
+          <div id="adv-downhill-grid" class="chunk-pill-grid"></div>
+          <div class="adv-group-label">SURF CHASM CHUNKS</div>
+          <div id="adv-surf-grid" class="chunk-pill-grid"></div>
+        </div>
+
         <!-- Rider Selection -->
         <div class="section-label">SELECT RIDER</div>
         <div class="rider-grid">
@@ -208,7 +236,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.21</span>
+          <span class="mono" style="opacity:0.65">v1.22</span>
         </div>
       </div>
     </div>
