@@ -1870,6 +1870,7 @@ export class SurfCourse {
       const latBand = activeRail === r ? r.latCapture + 0.5 : r.latCapture;
       const latBandSq = latBand * latBand;
 
+      const lastSegIdx = r.segData.length - 1;
       for (let s = 0; s < r.segData.length; s++) {
         const seg = r.segData[s];
         const abx = seg.b.x - seg.a.x;
@@ -1877,7 +1878,12 @@ export class SurfCourse {
         const abLenSq = abx * abx + abz * abz;
         if (abLenSq < 1e-6) continue;
 
-        let t = ((pos.x - seg.a.x) * abx + (pos.z - seg.a.z) * abz) / abLenSq;
+        const rawT = ((pos.x - seg.a.x) * abx + (pos.z - seg.a.z) * abz) / abLenSq;
+        // Release cleanly at the physical ends of the rail — never rubber-band back onto endpoints!
+        if (s === lastSegIdx && rawT > 1.0) continue;
+        if (s === 0 && rawT < -0.15) continue;
+
+        let t = rawT;
         if (t < 0) t = 0;
         else if (t > 1) t = 1;
 

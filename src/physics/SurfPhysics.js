@@ -831,11 +831,13 @@ export class SurfPhysics {
       const label = this.railLabel || (this.railType === 'log' ? 'LOG SLIDE' : 'RAIL GRIND');
       this._emit('rail_end', { points: pts, label, type: this.railType });
     }
-    if (addExitPop && this.grindTime > 0.15) {
+    if (addExitPop && this.grindTime > 0.12) {
       this.vel.y = wasArch
         ? Math.max(this.vel.y + 4.0, 5.8)
         : Math.max(this.vel.y + 3.2, 4.5);
     }
+    // Always apply brief dismount cooldown so exiting at the end never re-snaps back onto the rail!
+    this.railCooldown = Math.max(this.railCooldown, 0.24);
     this.activeRail = null;
     this.railType = null;
     this.railShape = null;
@@ -852,7 +854,7 @@ export class SurfPhysics {
     const basePop = this.profile.jumpImpulse;
     if (this.state === 'GRINDING') {
       this._finishGrind(false);
-      this.railCooldown = 0.28;
+      this.railCooldown = 0.3;
       this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.85, basePop * 0.95), 14.5);
     } else if (this.state === 'SURFING') {
       this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.72, basePop * 0.8), 14.8);

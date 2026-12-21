@@ -368,7 +368,19 @@ export class RiderMesh {
     const isGrinding = physics.state === 'GRINDING';
     if (isGrinding) {
       this._grindTime += dt;
+      this._wasGrinding = true;
+      this._lastRailYaw = physics.railYaw;
+      this._railExitOffset = 0;
     } else {
+      if (this._wasGrinding) {
+        const diff = (this._lastRailYaw || 0) - physics.yaw;
+        this._railExitOffset = Math.atan2(Math.sin(diff), Math.cos(diff));
+        this._wasGrinding = false;
+      }
+      if (this._railExitOffset) {
+        this._railExitOffset *= Math.exp(-12 * dt);
+        if (Math.abs(this._railExitOffset) < 0.002) this._railExitOffset = 0;
+      }
       this._grindTime = 0;
     }
 
@@ -381,15 +393,17 @@ export class RiderMesh {
         ? grindSide * 1.42
         : -1.36
       : 0;
-    this._grindYaw += (targetGrindOffset - this._grindYaw) * Math.min(1, dt * (isGrinding ? 18 : 16));
+    this._grindYaw += (targetGrindOffset - this._grindYaw) * Math.min(1, dt * (isGrinding ? 18 : 14));
 
-    // Lock base yaw to the rail's exact world direction while grinding so the slide sits straight on the bar!
+    // Lock base yaw to the rail's exact world direction while grinding, then blend out cleanly on dismount!
     const baseYaw = isGrinding ? physics.railYaw : physics.yaw;
-    this.spinGroup.rotation.y = baseYaw + this._grindYaw;
+    this.spinGroup.rotation.y = baseYaw + (this._railExitOffset || 0) + this._grindYaw;
 
     // 3. Crash ragdoll tumble vs athletic riding pose
     if (physics.crashed) {
       this._grindYaw = 0;
+      this._wasGrinding = false;
+      this._railExitOffset = 0;
       this.clearRingTrick();
       this._crashTumble.x += dt * 7.5;
       this._crashTumble.z += dt * 5.2;
