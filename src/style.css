@@ -630,6 +630,125 @@ kbd {
   box-shadow: 0 0 12px rgba(255, 190, 59, 0.28);
 }
 
+/* Rail / Log End-Pop Timing Dialogue */
+.rail-pop-meter {
+  margin-top: 8px;
+  min-width: 220px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(8, 17, 32, 0.8);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.08s ease, box-shadow 0.08s ease, transform 0.08s ease;
+}
+
+.rail-pop-meter.in-good {
+  border-color: rgba(56, 232, 255, 0.72);
+  box-shadow: 0 0 18px rgba(56, 232, 255, 0.28);
+}
+
+.rail-pop-meter.in-perfect {
+  border-color: var(--mint);
+  box-shadow: 0 0 26px rgba(77, 255, 184, 0.65);
+  transform: scale(1.06);
+}
+
+.rail-pop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.rail-pop-title {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--text-dim);
+}
+
+.rail-pop-key {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+.rail-pop-meter.in-perfect .rail-pop-key {
+  background: var(--mint);
+  color: #062118;
+  border-color: #fff;
+}
+
+.rail-pop-status {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-dim);
+  min-width: 68px;
+  text-align: right;
+}
+
+.rail-pop-meter.in-good .rail-pop-status {
+  color: var(--cyan);
+}
+
+.rail-pop-meter.in-perfect .rail-pop-status {
+  color: var(--mint);
+}
+
+.rail-pop-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.rail-pop-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.rail-pop-zone.good {
+  left: 45%;
+  width: 25%;
+  background: rgba(56, 232, 255, 0.28);
+}
+
+.rail-pop-zone.perfect {
+  left: 70%;
+  width: 30%;
+  background: linear-gradient(90deg, rgba(77, 255, 184, 0.65), rgba(255, 207, 64, 0.85));
+}
+
+.rail-pop-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.rail-pop-marker {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: 0%;
+  width: 4px;
+  border-radius: 2px;
+  background: #fff;
+  transform: translateX(-50%);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.95);
+}
+
 .map-card-featured {
   grid-column: 1 / -1;
   background: linear-gradient(135deg, rgba(255, 190, 59, 0.12), rgba(56, 232, 255, 0.08));

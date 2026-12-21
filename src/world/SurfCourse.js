@@ -1959,6 +1959,8 @@ export class SurfCourse {
       const latBand = activeRail === r ? r.latCapture + 0.5 : r.latCapture;
       const latBandSq = latBand * latBand;
 
+      const lastSegIdx = r.segData.length - 1;
+      const segCount = Math.max(1, r.segData.length);
       for (let s = 0; s < r.segData.length; s++) {
         const seg = r.segData[s];
         const abx = seg.b.x - seg.a.x;
@@ -1989,6 +1991,7 @@ export class SurfCourse {
             shape: r.shape,
             label: r.label,
             pointsMult: r.pointsMult,
+            progress: Math.max(0, Math.min(1, (s + t) / segCount)),
             railTopY,
             centerX: cx,
             centerZ: cz,

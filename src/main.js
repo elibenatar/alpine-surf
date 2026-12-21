@@ -270,6 +270,17 @@ class AlpineSurfGame {
           10
         );
         this.hud.pushToast(`${data.label}! +${data.points.toLocaleString()}`, 'gold');
+      } else if (type === 'rail_pop_bonus') {
+        if (data.tier === 'perfect') {
+          this.sound.playRingBoost();
+          this.particles.burst(this.physics.pos, 34, 0x4dffb8, 15);
+          const trickName = this.rider.triggerRingTrick();
+          this.hud.pushToast(`★ PERFECT POP · ${trickName}! +${data.points.toLocaleString()}`, 'mint');
+        } else {
+          this.sound.playTrickPop();
+          this.particles.burst(this.physics.pos, 18, 0x38e8ff, 11);
+          this.hud.pushToast(`GOOD POP! +${data.points.toLocaleString()}`, 'cyan');
+        }
       } else if (type === 'trail_gate') {
         this.sound.playTrailGate(data.streak);
         this.particles.burst(this.physics.pos, 16, 0x4dffb8, 9);

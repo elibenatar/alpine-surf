@@ -46,6 +46,7 @@ export class SurfPhysics {
     this.railShape = null;      // 'straight' | 'box' | 'rainbow' | 'dfd' | 'battleship' | 'c_rail' | 's_rail' | 'double_barrel'
     this.railLabel = '';
     this.railPointsMult = 1.0;
+    this.railProgress = 0;      // 0..1 exact progress along rail/log for end-pop timing!
     this.railYaw = 0;           // World heading of active rail
     this.prevOnKicker = false;
     this.kickerCooldown = 0;
@@ -122,6 +123,7 @@ export class SurfPhysics {
     this.railShape = null;
     this.railLabel = '';
     this.railPointsMult = 1.0;
+    this.railProgress = 0;
     this.grindTime = 0;
     this.grindPoints = 0;
     this.railCooldown = 0;
@@ -265,6 +267,7 @@ export class SurfPhysics {
       this.railShape = railHit.shape || 'straight';
       this.railLabel = railHit.label || (railHit.type === 'log' ? 'TIMBER LOG' : 'RAIL GRIND');
       this.railPointsMult = railHit.pointsMult || 1.0;
+      this.railProgress = railHit.progress ?? 0;
       this.railYaw = railHit.rotY;
       const pull = Math.min(1, dt * 24);
       this.pos.x += (railHit.centerX - this.pos.x) * pull;
@@ -866,6 +869,7 @@ export class SurfPhysics {
     this.railShape = null;
     this.railLabel = '';
     this.railPointsMult = 1.0;
+    this.railProgress = 0;
     this.grindTime = 0;
     this.grindPoints = 0;
   }
@@ -876,9 +880,33 @@ export class SurfPhysics {
 
     const basePop = this.profile.jumpImpulse;
     if (this.state === 'GRINDING') {
+      const prog = this.railProgress;
+      const mult = this.railPointsMult || 1.0;
       this._finishGrind(false);
       this.railCooldown = 0.3;
-      this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.85, basePop * 0.95), 14.5);
+      if (prog >= 0.70) {
+        // PERFECT END-OF-RAIL POP: huge vertical air, forward boost, combo bump & flourish trick!
+        this.vel.y = Math.min(Math.max(this.vel.y + basePop * 1.15, basePop * 1.32), 17.8);
+        const hLen = Math.hypot(this.vel.x, this.vel.z);
+        if (hLen > 1) {
+          this.vel.x += (this.vel.x / hLen) * 4.2;
+          this.vel.z += (this.vel.z / hLen) * 4.2;
+        }
+        this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.5);
+        this.comboDecayTimer = 5.5;
+        const bonus = Math.round(600 * this.comboMultiplier * mult);
+        this.score += bonus;
+        if (bonus > this.bestCombo) this.bestCombo = bonus;
+        this._emit('rail_pop_bonus', { tier: 'perfect', points: bonus });
+      } else if (prog >= 0.45) {
+        // GOOD TIMED POP: extra lift & clean style bonus!
+        this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.96, basePop * 1.12), 15.8);
+        const bonus = Math.round(250 * this.comboMultiplier * mult);
+        this.score += bonus;
+        this._emit('rail_pop_bonus', { tier: 'good', points: bonus });
+      } else {
+        this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.85, basePop * 0.95), 14.5);
+      }
     } else if (this.state === 'SURFING') {
       this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.72, basePop * 0.8), 14.8);
       this.vel.x += this.surfaceNormal.x * 3.5;

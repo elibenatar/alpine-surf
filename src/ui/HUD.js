@@ -25,6 +25,11 @@ export class HUD {
       trickBanner: document.getElementById('trick-banner'),
       trickPoints: document.getElementById('trick-points'),
       trickNames: document.getElementById('trick-names'),
+      railPopMeter: document.getElementById('rail-pop-meter'),
+      railPopKey: document.getElementById('rail-pop-key'),
+      railPopStatus: document.getElementById('rail-pop-status'),
+      railPopFill: document.getElementById('rail-pop-fill'),
+      railPopMarker: document.getElementById('rail-pop-marker'),
       eventFeed: document.getElementById('event-feed'),
 
       speedKmh: document.getElementById('hud-speed-kmh'),
@@ -265,11 +270,29 @@ export class HUD {
     const vig = Math.max(0, Math.min(1, (physics.speed - 36) / 38));
     this.el.speedVignette.style.opacity = vig.toFixed(2);
 
-    // Surf Lock / Rail Grind Badge!
+    // Surf Lock / Rail Grind Badge + End-of-Rail Perfect Pop Timing Meter!
     if (physics.state === 'GRINDING') {
       this.el.surfBadge.classList.remove('hidden');
       this.el.surfBadgeText.textContent = `${physics.railType === 'log' ? '🪵' : '⚡'} ${physics.railLabel || 'RAIL GRIND'} · POP TO EXIT`;
+      if (this.el.railPopMeter) {
+        const prog = Math.max(0, Math.min(1, physics.railProgress || 0));
+        const pct = (prog * 100).toFixed(1);
+        const inPerfect = prog >= 0.7;
+        const inGood = prog >= 0.45 && !inPerfect;
+        this.el.railPopMeter.classList.remove('hidden');
+        this.el.railPopMeter.classList.toggle('in-perfect', inPerfect);
+        this.el.railPopMeter.classList.toggle('in-good', inGood);
+        this.el.railPopKey.textContent = input.isMobile ? 'POP' : 'SPACE';
+        this.el.railPopStatus.textContent = inPerfect
+          ? '★ PERFECT!'
+          : inGood
+          ? 'GOOD!'
+          : 'WAIT...';
+        this.el.railPopFill.style.width = `${pct}%`;
+        this.el.railPopMarker.style.left = `${pct}%`;
+      }
     } else if (physics.state === 'SURFING') {
+      if (this.el.railPopMeter) this.el.railPopMeter.classList.add('hidden');
       this.el.surfBadge.classList.remove('hidden');
       const keyHint = input.isMobile
         ? physics.surfFaceSide > 0
@@ -281,9 +304,11 @@ export class HUD {
       this.el.surfBadgeText.textContent =
         physics.strafeSync > 0.45 ? `SURF LOCKED · ${keyHint}` : `SURF RAMP · ${keyHint}`;
     } else if (physics.state === 'AIRBORNE' && physics.strafeSync > 0.45) {
+      if (this.el.railPopMeter) this.el.railPopMeter.classList.add('hidden');
       this.el.surfBadge.classList.remove('hidden');
       this.el.surfBadgeText.textContent = 'AIR-STRAFE BOOST';
     } else {
+      if (this.el.railPopMeter) this.el.railPopMeter.classList.add('hidden');
       this.el.surfBadge.classList.add('hidden');
     }
 
