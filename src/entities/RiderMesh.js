@@ -30,6 +30,8 @@ export class RiderMesh {
     // Purely cosmetic ring-trick animation state
     this.ringTrick = null; // { id, name, elapsed, duration, dir }
     this._trickBag = [];
+    this._grindYaw = 0;
+    this._grindTime = 0;
 
     this.setRiderType('snowboard');
   }
@@ -66,6 +68,8 @@ export class RiderMesh {
 
   setRiderType(type) {
     this.riderType = type;
+    this._grindYaw = 0;
+    this._grindTime = 0;
     this.clearRingTrick();
     while (this.flourishGroup.children.length > 0) {
       const child = this.flourishGroup.children[0];
@@ -352,22 +356,40 @@ export class RiderMesh {
   update(physics, dt) {
     this.root.position.copy(physics.pos);
 
-    // 1. Align tiltGroup smoothly with terrain / surf ramp normal (or world up when airborne)
+    // 1. Align tiltGroup smoothly with terrain / surf ramp / rail slope normal (or world up when airborne)
     const desiredUp =
       physics.state === 'AIRBORNE' ? this._worldUp : physics.surfaceNormal;
-    const alignLerp = physics.state === 'SURFING' ? 14 : 9;
+    const alignLerp = physics.state === 'GRINDING' ? 22 : physics.state === 'SURFING' ? 14 : 9;
     this._currentUp.lerp(desiredUp, Math.min(1, dt * alignLerp)).normalize();
     this._targetQuat.setFromUnitVectors(this._worldUp, this._currentUp);
     this.tiltGroup.quaternion.copy(this._targetQuat);
 
-    // 2. Yaw heading, aerial spins, & stylish sideways Boardslide / Ski-Slide angle when GRINDING!
-    const grindYawOffset =
-      physics.state === 'GRINDING' ? (this.riderType === 'skier' ? 1.25 : 0.65) : 0;
-    this._grindYaw = (this._grindYaw || 0) + (grindYawOffset - (this._grindYaw || 0)) * Math.min(1, dt * 16);
-    this.spinGroup.rotation.y = physics.yaw + this._grindYaw;
+    // 2. Yaw heading, aerial spins, & authentic rail-aligned Boardslide / Ski-Slide angle!
+    const isGrinding = physics.state === 'GRINDING';
+    if (isGrinding) {
+      this._grindTime += dt;
+    } else {
+      this._grindTime = 0;
+    }
+
+    const grindSide = physics.grindSide || 1;
+    // Snowboarder already has body rotated +1.08 rad; rotating by -1.36 rad puts the board
+    // perpendicular across the rail in a clean frontside boardslide with chest facing downhill!
+    // Skier faces forward (0 rad), so ±1.42 rad puts both skis cleanly perpendicular across the rail.
+    const targetGrindOffset = isGrinding
+      ? this.riderType === 'skier'
+        ? grindSide * 1.42
+        : -1.36
+      : 0;
+    this._grindYaw += (targetGrindOffset - this._grindYaw) * Math.min(1, dt * (isGrinding ? 18 : 16));
+
+    // Lock base yaw to the rail's exact world direction while grinding so the slide sits straight on the bar!
+    const baseYaw = isGrinding ? physics.railYaw : physics.yaw;
+    this.spinGroup.rotation.y = baseYaw + this._grindYaw;
 
     // 3. Crash ragdoll tumble vs athletic riding pose
     if (physics.crashed) {
+      this._grindYaw = 0;
       this.clearRingTrick();
       this._crashTumble.x += dt * 7.5;
       this._crashTumble.z += dt * 5.2;
@@ -377,57 +399,93 @@ export class RiderMesh {
       this._crashTumble.set(0, 0, 0);
     }
 
-    // Aerial flip pitch + carving roll lean
+    // Aerial flip pitch + carving roll lean (keep rollLean ZERO while grinding so board/skis stay flat on rail!)
     const flipPitch = physics.state === 'AIRBORNE' ? -physics.trickFlipAngle : 0;
-    const rollLean = -physics.carveLean * 0.42;
+    const rollLean = isGrinding ? 0 : -physics.carveLean * 0.42;
     this.flipGroup.rotation.set(flipPitch, 0, rollLean);
 
-    // 4. Articulated limbs: crouch compression, speed tuck, surf balance, & aerial grabs!
-    const { body, torsoGroup, armL, armR, skiL, skiR, boardGroup } = this.parts;
+    // 4. Articulated limbs: crouch compression, speed tuck, surf balance, dedicated RAIL GRIND pose, & aerial grabs!
+    const { body, torsoGroup, armL, armR, skiL, skiR, boardGroup, headGroup } = this.parts;
 
-    const crouch = physics.crouchBounce * 0.22 + (physics.isGrabbing ? 0.26 : 0);
+    const grindCrouch = isGrinding ? 0.18 + Math.sin(this._grindTime * 11) * 0.025 : 0;
+    const crouch = physics.crouchBounce * 0.22 + (physics.isGrabbing ? 0.26 : 0) + grindCrouch;
     body.position.y = -crouch;
 
-    // Aerodynamic forward tuck (especially dramatic on skier!)
+    // Dynamic balance wobble + player A/D counter-balance sway on upper torso during rail grinds
+    const balanceSway = isGrinding
+      ? Math.sin(this._grindTime * 9.5) * 0.13 - physics.carveLean * 0.26
+      : 0;
     const tuckPitch = -physics.tuckAmount * (this.riderType === 'skier' ? 0.68 : 0.35);
-    torsoGroup.rotation.x = tuckPitch - (physics.isGrabbing ? 0.45 : 0);
+
+    if (isGrinding && this.riderType === 'skier') {
+      // Skier stands sideways ±1.42 rad, so torso X tilts across the rail and Z leans along travel
+      torsoGroup.rotation.x = -0.14 + balanceSway * 0.85;
+      torsoGroup.rotation.z = grindSide * 0.08 + Math.sin(this._grindTime * 7.5) * 0.07;
+    } else {
+      torsoGroup.rotation.x = tuckPitch - (physics.isGrabbing ? 0.45 : 0) - (isGrinding ? 0.16 : 0);
+      torsoGroup.rotation.z = balanceSway;
+    }
+
+    // Look smoothly downhill toward the end of the rail while body slides sideways!
+    if (headGroup) {
+      if (isGrinding) {
+        const targetHead =
+          this.riderType === 'snowboard'
+            ? -(1.08 + this._grindYaw)
+            : -this._grindYaw;
+        headGroup.rotation.y = Math.max(-1.45, Math.min(1.45, targetHead));
+      } else {
+        headGroup.rotation.y = this.riderType === 'snowboard' ? -0.82 : 0;
+      }
+    }
 
     if (this.riderType === 'snowboard') {
       boardGroup.rotation.set(0, 0, 0);
-      if (physics.isGrabbing) {
+      if (isGrinding) {
+        // Athletic boardslide balance stance: knees bent, arms wide OUTWARD & counter-bobbing!
+        // Note: armL hangs from -X shoulder so negative Z raises OUT left; armR positive Z raises OUT right.
+        armL.rotation.set(0.18 + balanceSway * 0.5, 0, -1.32 + balanceSway * 1.1);
+        armR.rotation.set(-0.18 - balanceSway * 0.5, 0, 1.32 + balanceSway * 1.1);
+      } else if (physics.isGrabbing) {
         // Reach down to grab board edge!
-        armL.rotation.set(-0.7, 0, 0.35);
-        armR.rotation.set(-0.9, 0, -0.45);
+        armL.rotation.set(0.7, 0, -0.35);
+        armR.rotation.set(0.9, 0, 0.45);
         boardGroup.rotation.z = 0.28;
       } else if (physics.state === 'SURFING') {
         // Low stylish surf stance with arms outstretched for balance
-        armL.rotation.set(0.15, 0, 1.05);
-        armR.rotation.set(-0.15, 0, -1.05);
+        armL.rotation.set(0.15, 0, -1.05);
+        armR.rotation.set(-0.15, 0, 1.05);
       } else {
         const balance = physics.carveLean * 0.45;
-        armL.rotation.set(0, 0, 0.55 - balance);
-        armR.rotation.set(0, 0, -0.55 - balance);
+        armL.rotation.set(0, 0, -0.55 - balance);
+        armR.rotation.set(0, 0, 0.55 - balance);
       }
     } else {
       // Skier poses
-      if (physics.isGrabbing) {
+      if (isGrinding) {
+        // Stylish urban ski-rail slide: skis parallel flat on the rail, wide balanced arms + poles!
+        skiL.rotation.set(0, 0, 0);
+        skiR.rotation.set(0, 0, 0);
+        armL.rotation.set(0.14 + balanceSway * 0.55, 0, -1.28 + balanceSway * 1.1);
+        armR.rotation.set(-0.14 - balanceSway * 0.55, 0, 1.28 + balanceSway * 1.1);
+      } else if (physics.isGrabbing) {
         // Crossed twin-tips or Spread Eagle grab!
         const isSpread = physics.activeGrabName === 'SPREAD EAGLE';
         if (isSpread) {
-          armL.rotation.set(0, 0, 1.45);
-          armR.rotation.set(0, 0, -1.45);
+          armL.rotation.set(0, 0, -1.45);
+          armR.rotation.set(0, 0, 1.45);
           skiL.rotation.set(0, 0.28, -0.35);
           skiR.rotation.set(0, -0.28, 0.35);
         } else {
-          armL.rotation.set(-0.85, 0, 0.2);
-          armR.rotation.set(-0.85, 0, -0.2);
+          armL.rotation.set(0.85, 0, -0.2);
+          armR.rotation.set(0.85, 0, 0.2);
           skiL.rotation.set(0.25, -0.38, 0.15);
           skiR.rotation.set(-0.15, 0.38, -0.15);
         }
       } else {
         const tuck = Math.max(0, physics.tuckAmount);
-        armL.rotation.set(-0.4 - tuck * 0.5, 0, 0.35 - tuck * 0.25);
-        armR.rotation.set(-0.4 - tuck * 0.5, 0, -0.35 + tuck * 0.25);
+        armL.rotation.set(0.4 + tuck * 0.5, 0, -0.35 + tuck * 0.25);
+        armR.rotation.set(0.4 + tuck * 0.5, 0, 0.35 - tuck * 0.25);
         // Subtle edge banking on independent skis
         const edge = -physics.carveLean * 0.25;
         skiL.rotation.set(0, 0, edge);
@@ -468,20 +526,20 @@ export class RiderMesh {
     if (id === 'cork360') {
       // Stylish tilted 360 cork spin
       this.flourishGroup.rotation.set(bell * 0.48, dir * ease * Math.PI * 2, dir * bell * 0.55);
-      armL.rotation.set(-0.9 * bell, 0, 0.85 * bell);
-      armR.rotation.set(-0.9 * bell, 0, -0.85 * bell);
+      armL.rotation.set(0.9 * bell, 0, -0.85 * bell);
+      armR.rotation.set(0.9 * bell, 0, 0.85 * bell);
       body.position.y -= bell * 0.16;
     } else if (id === 'barrelRoll') {
       // Snappy 360 lateral barrel roll
       this.flourishGroup.rotation.set(0, 0, dir * ease * Math.PI * 2);
       body.position.y -= bell * 0.22;
-      armL.rotation.set(-0.6, 0, 0.2);
-      armR.rotation.set(-0.6, 0, -0.2);
+      armL.rotation.set(0.6, 0, -0.2);
+      armR.rotation.set(0.6, 0, 0.2);
     } else if (id === 'tailWhip') {
       // Board or skis whip a crisp 360 underneath while rider stays balanced upright
       this.flourishGroup.rotation.set(0, 0, dir * bell * 0.16);
-      armL.rotation.set(0, 0, 1.35 * bell);
-      armR.rotation.set(0, 0, -1.35 * bell);
+      armL.rotation.set(0, 0, -1.35 * bell);
+      armR.rotation.set(0, 0, 1.35 * bell);
       body.position.y += bell * 0.12;
       if (this.riderType === 'snowboard' && boardGroup) {
         boardGroup.rotation.y = dir * ease * Math.PI * 2;

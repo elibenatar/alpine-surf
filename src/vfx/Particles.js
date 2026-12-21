@@ -188,13 +188,13 @@ export class ParticleSystem {
         const c2 = isLog ? 0xf4f9ff : 0xfff3b0;
         for (let i = 0; i < 4; i++) {
           this.spawn(
-            pos.x + (Math.random() - 0.5) * 0.35,
-            pos.y - 0.78,
-            pos.z + 0.2,
+            pos.x + (Math.random() - 0.5) * 0.25,
+            pos.y - 0.85,
+            pos.z + (Math.random() - 0.5) * 0.25,
             (Math.random() - 0.5) * 7.5,
-            2.5 + Math.random() * 4.5,
+            2.2 + Math.random() * 4.2,
             physics.vel.z * 0.15 + 3 + Math.random() * 4,
-            0.28 + Math.random() * 0.25,
+            0.28 + Math.random() * 0.24,
             i % 2 === 0 ? c1 : c2
           );
         }

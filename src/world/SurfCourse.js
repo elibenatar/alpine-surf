@@ -1350,35 +1350,43 @@ export class SurfCourse {
     const endX = x - sinY * length;
     const endZ = z - cosY * length;
 
-    const startY = this.terrain.getHeight(x, z);
-    const endY = this.terrain.getHeight(endX, endZ);
-    const slopePerM = (endY - startY) / length;
+    const startYRaw = this.terrain.getHeight(x, z);
+    const endYRaw = this.terrain.getHeight(endX, endZ);
 
     const group = new THREE.Group();
     const midU = length * 0.5;
     const midX = x - sinY * midU;
     const midZ = z - cosY * midU;
+
+    // Ensure the straight rail chord never dips into a snow roller mid-span
+    const midGroundY = this.terrain.getHeight(midX, midZ);
+    const midChordY = (startYRaw + endYRaw) * 0.5;
+    const extraClearance = Math.max(0, midGroundY - midChordY);
+    const startY = startYRaw + extraClearance;
+    const endY = endYRaw + extraClearance;
+    const slopePerM = (endY - startY) / length;
     const midTopY = startY + midU * slopePerM + height;
 
-    // Compute exact 3D bar length & pitch angle along the mountain slope
+    // Compute exact 3D bar length & pitch angle along the mountain slope.
+    // NOTE: In Three.js (-Z forward/downhill), NEGATIVE rotation.x pitches the -Z end DOWNHILL!
     const dyTotal = endY - startY;
     const bar3DLength = Math.hypot(length, dyTotal);
-    const pitchAngle = Math.atan2(dyTotal, length); // negative downhill
+    const pitchAngle = Math.atan2(dyTotal, length); // negative when sloping downhill
 
     const barGroup = new THREE.Group();
     barGroup.position.set(midX, midTopY, midZ);
     barGroup.rotation.order = 'YXZ';
     barGroup.rotation.y = rotY;
-    barGroup.rotation.x = -pitchAngle;
+    barGroup.rotation.x = pitchAngle;
 
     if (type === 'log') {
-      // Natural fallen alpine pine timber log with a subtle snow cap stripe along top!
+      // Natural fallen alpine pine timber log with a flush snow cap stripe right at y = 0
       const logMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.48, bar3DLength, 8),
+        new THREE.CylinderGeometry(0.42, 0.46, bar3DLength, 8),
         this.logBarkMat
       );
       logMesh.rotation.x = Math.PI * 0.5;
-      logMesh.position.y = -0.38;
+      logMesh.position.y = -0.44;
       logMesh.castShadow = true;
       logMesh.receiveShadow = true;
       barGroup.add(logMesh);
@@ -1387,53 +1395,58 @@ export class SurfCourse {
         new THREE.BoxGeometry(0.56, 0.14, bar3DLength * 0.96),
         this.pineSnowMat
       );
-      snowCap.position.y = -0.02;
+      snowCap.position.y = -0.07;
       barGroup.add(snowCap);
     } else {
-      // Sleek glowing Terrain Park steel down-rail
+      // Sleek glowing Terrain Park steel down-rail (top face flush at y = 0)
       const mat = colorVariant === 'cyan' ? this.steelRailCyanMat : this.steelRailMat;
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, bar3DLength), mat);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, bar3DLength), mat);
       bar.position.y = -0.11;
       bar.castShadow = true;
       barGroup.add(bar);
 
-      // Vertical dark steel support stanchions rooted firmly into the snow
+      // Vertical dark steel support stanchions grounded directly into the snow below each post
       const postCount = Math.max(3, Math.floor(length / 7));
       for (let i = 0; i <= postCount; i++) {
         const u = (i / postCount) * length;
         const px = x - sinY * u;
         const pz = z - cosY * u;
-        const pyTop = startY + u * slopePerM + height;
-        const postH = height + 1.8;
+        const pyTop = startY + u * slopePerM + height - 0.16;
+        const pyGround = this.terrain.getHeight(px, pz) - 0.8;
+        const postH = Math.max(0.8, pyTop - pyGround);
         const post = new THREE.Mesh(
           new THREE.CylinderGeometry(0.09, 0.11, postH, 6),
           this.steelPostMat
         );
-        post.position.set(px, pyTop - postH * 0.5 - 0.1, pz);
+        post.position.set(px, pyGround + postH * 0.5, pz);
         group.add(post);
       }
     }
     group.add(barGroup);
 
-    // Subtle snow-packed entry bump right before the start of the rail/log so players glide cleanly onto it!
-    const bumpLen = 4.2;
-    const bumpX = x + sinY * (bumpLen * 0.45);
-    const bumpZ = z + cosY * (bumpLen * 0.45);
+    // Subtle snow-packed entry bump right before the start of the rail/log
+    const bumpLen = 4.4;
+    const bumpX = x + sinY * (bumpLen * 0.48);
+    const bumpZ = z + cosY * (bumpLen * 0.48);
+    const bumpGroundY = this.terrain.getHeight(bumpX, bumpZ);
+    const bumpTopY = startY + height * 0.9;
     const bump = new THREE.Mesh(
-      new THREE.BoxGeometry(type === 'log' ? 1.6 : 1.9, height * 0.75, bumpLen),
+      new THREE.BoxGeometry(type === 'log' ? 1.55 : 1.85, Math.max(0.45, height * 0.72), bumpLen),
       this.kickerMat
     );
-    bump.position.set(bumpX, startY + height * 0.22, bumpZ);
+    bump.position.set(bumpX, (bumpGroundY + bumpTopY) * 0.5 - height * 0.3, bumpZ);
     bump.rotation.order = 'YXZ';
     bump.rotation.y = rotY;
-    bump.rotation.x = 0.22;
+    // Positive rotation.x raises the -Z (rail entry) edge toward the start of the rail
+    bump.rotation.x = Math.atan2(Math.max(0.35, bumpTopY - bumpGroundY), bumpLen);
     group.add(bump);
 
     this.scene.add(group);
 
-    // Precompute unit downhill tangent along rail
+    // Precompute unit downhill tangent & perpendicular upward normal along the rail slope
     const tLen = Math.hypot(-sinY, slopePerM, -cosY) || 1;
     const tangent = new THREE.Vector3(-sinY / tLen, slopePerM / tLen, -cosY / tLen);
+    const normal = new THREE.Vector3(sinY * slopePerM, 1, cosY * slopePerM).normalize();
 
     const rail = {
       type,
@@ -1448,6 +1461,7 @@ export class SurfCourse {
       sinY,
       slopePerM,
       tangent,
+      normal,
       mesh: group,
     };
 
@@ -1478,7 +1492,7 @@ export class SurfCourse {
       const dy = pos.y - railTopY;
 
       // Capture cleanly onto top of rail/log
-      if (dy <= 1.5 && dy >= -0.65) {
+      if (dy <= 1.55 && dy >= -0.7) {
         const centerX = r.x - clampedU * r.sinY;
         const centerZ = r.z - clampedU * r.cosY;
         return {
@@ -1489,6 +1503,8 @@ export class SurfCourse {
           centerZ,
           u: clampedU,
           tangent: r.tangent,
+          normal: r.normal,
+          rotY: r.rotY,
         };
       }
     }

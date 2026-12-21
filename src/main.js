@@ -634,14 +634,19 @@ class AlpineSurfGame {
         Math.abs(this.physics.trickSpinAccum) > 1.5
           ? velYaw
           : wrappedYaw * 0.9 + velYaw * 0.1;
+    } else if (this.physics.state === 'GRINDING') {
+      camYaw = this.physics.railYaw * 0.85 + velYaw * 0.15;
     } else if (this.physics.state === 'SURFING') {
       camYaw = this.physics.yaw * 0.92 + velYaw * 0.08;
     } else {
       camYaw = this.physics.yaw * 0.78 + velYaw * 0.22;
     }
 
-    const followDist = 9.2 + Math.min(3.8, speed * 0.045);
-    const followHeight = 3.8 + (this.physics.state === 'SURFING' ? 0.5 : 0);
+    const followDist = 9.2 + Math.min(3.8, speed * 0.045) - (this.physics.state === 'GRINDING' ? 0.6 : 0);
+    const followHeight =
+      this.physics.state === 'GRINDING'
+        ? 3.35
+        : 3.8 + (this.physics.state === 'SURFING' ? 0.5 : 0);
 
     const desiredPos = new THREE.Vector3(
       p.x + Math.sin(camYaw) * followDist,
@@ -670,7 +675,9 @@ class AlpineSurfGame {
 
     // Dynamic subtle camera bank roll when carving & locking onto CS surf walls!
     const targetRoll =
-      this.physics.state === 'SURFING'
+      this.physics.state === 'GRINDING'
+        ? 0
+        : this.physics.state === 'SURFING'
         ? this.physics.surfFaceSide * 0.095
         : -this.physics.carveLean * 0.045;
     this.camRoll += (targetRoll - this.camRoll) * Math.min(1, dt * 7);

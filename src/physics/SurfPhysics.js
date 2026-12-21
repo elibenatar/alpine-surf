@@ -43,6 +43,8 @@ export class SurfPhysics {
     this.lastRampId = null;
     this.activeRail = null;
     this.railType = null;       // 'steel' | 'log'
+    this.railYaw = 0;           // World heading of active rail
+    this.grindSide = 1;         // +1 or -1 boardslide direction
     this.grindTime = 0;
     this.grindPoints = 0;
     this.railCooldown = 0;
@@ -202,9 +204,9 @@ export class SurfPhysics {
       strafeInput = input.touchX;
     }
 
-    // Subtle steering assist when player isn't using mouse/turnbinds (works on snow & smooth air zig-zags)
+    // Subtle steering assist when player isn't using mouse/turnbinds (works on snow & smooth air zig-zags, NOT while locked on a rail!)
     const manualTurning = input.pointerLocked || input.mouseDrag || turnBind !== 0;
-    if (!manualTurning && Math.abs(strafeInput) > 0.05 && this.state !== 'SURFING') {
+    if (!manualTurning && Math.abs(strafeInput) > 0.05 && this.state !== 'SURFING' && this.state !== 'GRINDING') {
       const rate = this.state === 'AIRBORNE' ? (input.touchActive ? 1.45 : 1.05) : 1.25;
       yawDelta -= strafeInput * rate * dt;
     }
@@ -246,9 +248,18 @@ export class SurfPhysics {
       onRail = true;
       this.activeRail = railHit.rail;
       this.railType = railHit.type;
-      this.pos.x += (railHit.centerX - this.pos.x) * Math.min(1, dt * 24);
-      this.pos.y = railHit.railTopY + 0.88;
-      this.surfaceNormal.set(0, 1, 0);
+      this.railYaw = railHit.rotY;
+      const pull = Math.min(1, dt * 24);
+      this.pos.x += (railHit.centerX - this.pos.x) * pull;
+      this.pos.z += (railHit.centerZ - this.pos.z) * pull;
+      // Smoothly lift onto the rail bar on initial entry instead of hard teleporting in 1 frame
+      const targetY = railHit.railTopY + 0.88;
+      if (this.state === 'GRINDING') {
+        this.pos.y = targetY;
+      } else {
+        this.pos.y += (targetY - this.pos.y) * Math.min(1, dt * 32);
+      }
+      this.surfaceNormal.copy(railHit.normal);
     } else if (deckHit && this.vel.y <= 6.0) {
       onStandableGround = true;
       this.onStartDeck = true;
@@ -299,6 +310,10 @@ export class SurfPhysics {
       if (this.state !== 'GRINDING') {
         this.grindTime = 0;
         this.grindPoints = 0;
+        this.crouchBounce = Math.max(this.crouchBounce, 0.45);
+        // Choose natural frontside/backside boardslide direction based on approach side
+        const dxApproach = this.pos.x - railHit.centerX;
+        this.grindSide = dxApproach < 0 ? -1 : 1;
         this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.25);
         this.comboDecayTimer = 4.5;
         // Crisp speed lock-in along rail tangent
@@ -306,6 +321,7 @@ export class SurfPhysics {
         this.vel.copy(railHit.tangent).multiplyScalar(railSpd);
         this._emit('rail_start', { type: railHit.type });
       }
+      this.surfaceNormal.copy(railHit.normal);
       this.state = 'GRINDING';
       this.coyoteTimer = SURF_PHYSICS.JUMP_COYOTE_TIME;
       this.airTime = 0;
@@ -355,11 +371,16 @@ export class SurfPhysics {
       const curSpd = Math.min(SURF_PHYSICS.MAX_SNOW_SPEED + 10 + this.difficulty * 8, Math.max(26, this.vel.length() + 6.5 * dt));
       this.vel.copy(railHit.tangent).multiplyScalar(curSpd);
       this.pos.addScaledVector(this.vel, dt);
+      // Softly align camera heading toward the rail direction so sideways slide reads cleanly
+      if (!manualTurning) {
+        this.yaw += (this.railYaw - this.yaw) * Math.min(1, dt * 8.0);
+      }
       this.grindPoints += 340 * this.profile.trickMultiplier * dt;
       this.comboDecayTimer = 4.5;
       this.strafeSync = Math.min(1, this.strafeSync + dt * 4.0);
-      this.carveLean += (strafeInput * 0.35 - this.carveLean) * Math.min(1, dt * 8);
-      this.tuckAmount += (0.15 - this.tuckAmount) * Math.min(1, dt * 8);
+      // Store A/D balance input in carveLean (used by RiderMesh for upper-body counter-balance sway!)
+      this.carveLean += (strafeInput * 0.75 - this.carveLean) * Math.min(1, dt * 10);
+      this.tuckAmount += (0 - this.tuckAmount) * Math.min(1, dt * 10);
     } else if (this.state === 'GROUND') {
       this._stepGround(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, onKicker);
       this.pos.addScaledVector(this.vel, dt);
