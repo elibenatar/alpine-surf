@@ -47,6 +47,8 @@ export class SurfPhysics {
     this.railLabel = '';
     this.railPointsMult = 1.0;
     this.railYaw = 0;           // World heading of active rail
+    this.prevOnKicker = false;
+    this.kickerCooldown = 0;
     this.grindSide = 1;         // +1 or -1 boardslide direction
     this.grindTime = 0;
     this.grindPoints = 0;
@@ -123,6 +125,8 @@ export class SurfPhysics {
     this.grindTime = 0;
     this.grindPoints = 0;
     this.railCooldown = 0;
+    this.prevOnKicker = false;
+    this.kickerCooldown = 0;
     this.onStartDeck = Boolean(this.course.startPlatform);
     this.strafeSync = 0;
     this.speedGainRate = 0;
@@ -188,6 +192,9 @@ export class SurfPhysics {
     }
     if (this.railCooldown > 0) {
       this.railCooldown = Math.max(0, this.railCooldown - dt);
+    }
+    if (this.kickerCooldown > 0) {
+      this.kickerCooldown = Math.max(0, this.kickerCooldown - dt);
     }
 
     // 1. Update View Yaw: 1:1 Mouse Look + Classic CS-Surf Turnbinds (Q/+left, E/+right, Arrows)
@@ -277,9 +284,17 @@ export class SurfPhysics {
       this.surfaceNormal.copy(deckHit.normal);
     } else if (rampHit) {
       const vn = this.vel.dot(rampHit.normal);
-      if (vn < 6.5) {
-        if (rampHit.isKicker || rampHit.normal.y >= SURF_PHYSICS.STANDABLE_NORMAL_Y) {
-          onKicker = rampHit.isKicker;
+      if (rampHit.isKicker && this.kickerCooldown <= 0) {
+        // Stay smoothly glued to curved kicker transitions from entry all the way to the exact lip (zero bounce!)
+        if (vn < 8.5 || this.prevOnKicker) {
+          onKicker = true;
+          onStandableGround = true;
+          this.surfaceNormal.copy(rampHit.normal);
+          this.pos.y = rampHit.surfY + 0.86;
+          this._clipVelocity(rampHit.normal, 1.0);
+        }
+      } else if (!rampHit.isKicker && vn < 6.5) {
+        if (rampHit.normal.y >= SURF_PHYSICS.STANDABLE_NORMAL_Y) {
           onStandableGround = true;
           this.surfaceNormal.copy(rampHit.normal);
           this.pos.y = Math.max(this.pos.y, rampHit.surfY + 0.86);
@@ -360,6 +375,12 @@ export class SurfPhysics {
     } else {
       if (this.state === 'GRINDING') {
         this._finishGrind(true);
+      }
+      // Single clean upward launch right when leaving a kicker lip (never mid-ramp!)
+      if (this.prevOnKicker && this.kickerCooldown <= 0) {
+        const horiz = Math.hypot(this.vel.x, this.vel.z);
+        this.vel.y = Math.min(Math.max(this.vel.y + 1.8, horiz * 0.27), 14.5);
+        this.kickerCooldown = 0.18;
       }
       // Juicy controlled exit pop when riding off the end of a surf ramp
       if (this.state === 'SURFING' && this.surfTime > 0.14) {
@@ -581,6 +602,7 @@ export class SurfPhysics {
       }
     }
 
+    this.prevOnKicker = onKicker;
     this.crouchBounce = Math.max(0, this.crouchBounce - dt * 3.8);
   }
 
@@ -799,8 +821,9 @@ export class SurfPhysics {
     }
 
     if (onKicker) {
-      this.vel.z -= 8.5 * dt;
-      this.vel.y = Math.min(Math.max(this.vel.y, hSpd * 0.31), 13.5);
+      // Smooth carry speed up the kicker transition — follow exact curved normal without bouncing!
+      this.vel.x += fwdX * 6.5 * dt;
+      this.vel.z += fwdZ * 6.5 * dt;
     }
 
     this._clipVelocity(n, 1.0);
@@ -861,6 +884,8 @@ export class SurfPhysics {
       this.vel.x += this.surfaceNormal.x * 3.5;
       this.vel.z += this.surfaceNormal.z * 1.6;
     } else if (onKicker) {
+      this.kickerCooldown = 0.24;
+      this.prevOnKicker = false;
       this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.62, basePop * 1.02), 16.0);
     } else {
       this.vel.y = Math.min(Math.max(this.vel.y + basePop * 0.72, basePop), 14.0);

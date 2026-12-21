@@ -3179,7 +3179,7 @@ export class SurfCourse {
       const lx = dx * r.cosY - dz * r.sinY;
       const u = -(dx * r.sinY + dz * r.cosY);
 
-      if (u < -0.5 || u > r.length + 0.4) continue;
+      if (u < -0.5 || u > (r.type === 'kicker' ? r.length : r.length + 0.4)) continue;
       if (lx < r.minLx - 0.5 || lx > r.maxLx + 0.5) continue;
 
       const clampedU = Math.max(0, Math.min(r.length, u));
