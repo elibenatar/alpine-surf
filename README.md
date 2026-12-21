@@ -2,6 +2,8 @@
 
 A 3D third-person downhill ski & snowboarding freeride game with Counter-Strike Surf (`surf_`) movement mechanics, built with Three.js and Vite.
 
+**Play Live:** https://elibenatar.github.io/alpine-surf/
+
 ## Features
 - **Elevated Start Drop-In Deck**: Spawn cleanly above the valley on an illuminated launch platform that drops you straight onto the left face of the first glacial surf ramp.
 - **Authentic Source CS-Surf Mechanics (`gamemovement.cpp`)**: Steep 50° glacial surf ramps (`normal.y < 0.70`), zero ground friction on ramps, exact `ClipVelocity` parallel sliding, and `AirAccelerate` (`sv_airaccelerate 150`, 30 u/s cap) driven purely by `A`/`D` strafing + Mouse or `Q`/`E` turnbinds (`+left`/`+right`).
