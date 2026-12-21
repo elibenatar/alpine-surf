@@ -60,6 +60,7 @@ export class SurfPhysics {
     this.pendingTrickPoints = 0;
     this.pendingTrickLabels = [];
     this.surfChainCount = 0;
+    this.trailStreak = 0;
     this.comboMultiplier = 1.0;
     this.comboDecayTimer = 0;
 
@@ -108,6 +109,7 @@ export class SurfPhysics {
 
     this._resetAirTricks();
     this.surfChainCount = 0;
+    this.trailStreak = 0;
     this.comboMultiplier = 1.0;
     this.comboDecayTimer = 0;
 
@@ -406,6 +408,27 @@ export class SurfPhysics {
       const pts = Math.round(400 * this.comboMultiplier);
       this.score += pts;
       this._emit('ring', { points: pts, pos: hitRing });
+    }
+
+    // Interactive Flagged Ski-Trail Gates!
+    const trailGate = this.course.checkSlalomGates(this.pos);
+    if (trailGate) {
+      if (trailGate.hit) {
+        this.trailStreak++;
+        this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.15);
+        this.comboDecayTimer = 4.5;
+        const basePts = 140 + Math.min(this.trailStreak, 8) * 45;
+        const pts = Math.round(basePts * this.comboMultiplier);
+        this.score += pts;
+        const curSpd = this.vel.length();
+        if (curSpd > 4 && curSpd < SURF_PHYSICS.MAX_SNOW_SPEED + 6) {
+          const dir = this.vel.clone().normalize();
+          this.vel.addScaledVector(dir, 2.2);
+        }
+        this._emit('trail_gate', { streak: this.trailStreak, points: pts });
+      } else {
+        this.trailStreak = 0;
+      }
     }
 
     const abyss = this.course.getAbyssKillInfo(this.pos);

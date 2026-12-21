@@ -253,25 +253,42 @@ class AlpineSurfGame {
         this.particles.burst(this.physics.pos, 32, 0xffcf40, 14);
         const trickName = this.rider.triggerRingTrick();
         this.hud.pushToast(`${trickName}! +${data.points}`, 'gold');
+      } else if (type === 'trail_gate') {
+        this.sound.playTrailGate(data.streak);
+        this.particles.burst(this.physics.pos, 16, 0x4dffb8, 9);
+        const label =
+          data.streak >= 3 ? `TRAIL STREAK x${data.streak}!` : `ON TRAIL x${data.streak}`;
+        this.hud.pushToast(`${label} +${data.points}`, 'mint');
       } else if (type === 'stage_transition') {
         this.sound.playTrickBanked(2.0);
         if (data.zone === 'surf') {
           const themeIcon =
-            data.surfTheme === 'LAVA RIFT' ? '🔥' : data.surfTheme === 'NEON VOID' ? '⚡' : '☁️';
+            data.surfTheme === 'LAVA RIFT'
+              ? '🔥'
+              : data.surfTheme === 'NEON VOID'
+              ? '⚡'
+              : data.surfTheme === 'AURORA ABYSS'
+              ? '🌌'
+              : '☁️';
           const burstCol =
             data.surfTheme === 'LAVA RIFT'
               ? 0xff5a1f
               : data.surfTheme === 'NEON VOID'
               ? 0xff4fd8
+              : data.surfTheme === 'AURORA ABYSS'
+              ? 0x4dffb8
               : 0x38e8ff;
           this.particles.burst(this.physics.pos, 36, burstCol, 15);
           this.hud.pushToast(
             `${themeIcon} STAGE ${data.stageNum} · ${data.surfTheme || 'PURE SURF'}! +${data.bonus}`,
-            data.surfTheme === 'LAVA RIFT' ? 'coral' : 'cyan'
+            data.surfTheme === 'LAVA RIFT' ? 'coral' : data.surfTheme === 'AURORA ABYSS' ? 'mint' : 'cyan'
           );
         } else {
+          const dTheme = data.downhillTheme || 'DOWNHILL';
+          const dIcon =
+            dTheme === 'BOULDER RUN' ? '🪨' : dTheme === 'POWDER BOWL' ? '🏔️' : dTheme === 'CHUTE SLALOM' ? '❄️' : '🌲';
           this.particles.burst(this.physics.pos, 36, 0xffbe3b, 15);
-          this.hud.pushToast(`🌲 STAGE ${data.stageNum} · DOWNHILL DESCENT! +${data.bonus}`, 'gold');
+          this.hud.pushToast(`${dIcon} STAGE ${data.stageNum} · ${dTheme}! +${data.bonus}`, 'gold');
         }
       } else if (type === 'trick_pop') {
         this.sound.playTrickPop();

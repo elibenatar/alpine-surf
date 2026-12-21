@@ -19,8 +19,9 @@ export class SurfCourse {
     this.ramps = [];
     this.rings = [];
     this.obstacles = [];
-    this.decorations = []; // Slalom trail gates, stage portal arches (visual only)
-    this.stagePortals = []; // { z, stageNum, zone: 'surf' | 'downhill', passed }
+    this.decorations = []; // Visual trail ribbons, stage portal arches, abyss backdrops
+    this.slalomGates = []; // Interactive flagged trail gates!
+    this.stagePortals = []; // { z, stageNum, zone: 'surf' | 'downhill', downhillTheme, surfTheme, passed }
     this.nextSpawnZ = -22;
     this.nextStageIdx = 0;
     this.patternIndex = 0;
@@ -184,6 +185,21 @@ export class SurfCourse {
       emissiveIntensity: 0.92,
       roughness: 0.35,
     });
+    this.auroraVoidMat = new THREE.MeshStandardMaterial({
+      color: 0x0b3d3a,
+      emissive: 0x1ee69a,
+      emissiveIntensity: 0.58,
+      roughness: 0.25,
+      transparent: true,
+      opacity: 0.82,
+    });
+    this.trailRibbonMat = new THREE.MeshBasicMaterial({
+      color: 0x62f2ff,
+      transparent: true,
+      opacity: 0.28,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
     this.floatingHullMat = new THREE.MeshStandardMaterial({
       color: 0x162b42,
       emissive: 0x0d2b45,
@@ -276,6 +292,7 @@ export class SurfCourse {
     this.rings = [];
     this.obstacles = [];
     this.decorations = [];
+    this.slalomGates = [];
     this.stagePortals = [];
     this.nextSpawnZ = this.map.mode === 'staged' ? 0 : -22;
     this.nextStageIdx = 0;
@@ -411,12 +428,18 @@ export class SurfCourse {
     if (this.map.mode !== 'staged') return null;
     const dist = Math.max(0, -playerZ);
     const cycle = 700;
-    const stageNum = Math.floor(dist / cycle) + 1;
+    const stageIdx = Math.floor(dist / cycle);
+    const stageNum = stageIdx + 1;
     const inCycle = dist % cycle;
     const zone = inCycle < 322 ? 'downhill' : 'surf';
-    const themes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT'];
-    const surfTheme = themes[(stageNum - 1) % 3];
-    return { stageNum, zone, surfTheme };
+    const downhillThemes = ['TIMBERLINE GLADES', 'BOULDER RUN', 'POWDER BOWL', 'CHUTE SLALOM'];
+    const surfThemes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT', 'AURORA ABYSS'];
+    return {
+      stageNum,
+      zone,
+      downhillTheme: downhillThemes[stageIdx % 4],
+      surfTheme: surfThemes[stageIdx % 4],
+    };
   }
 
   /**
@@ -435,8 +458,59 @@ export class SurfCourse {
     const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
     const nominalY = pos.z * grade;
     const killY = nominalY - 19.5;
-    const reasons = ['LOST IN THE CLOUDS', 'FELL INTO THE NEON VOID', 'FELL INTO THE LAVA RIFT'];
-    return { killY, reason: reasons[stageIdx % 3] };
+    const reasons = [
+      'LOST IN THE CLOUDS',
+      'FELL INTO THE NEON VOID',
+      'FELL INTO THE LAVA RIFT',
+      'FELL INTO THE AURORA ABYSS',
+    ];
+    return { killY, reason: reasons[stageIdx % 4] };
+  }
+
+  /**
+   * Checks interactive flagged trail gates!
+   * Passing cleanly between a gate's twin flags returns { hit: true, gate }.
+   * Passing a row outside all gates in that row returns { hit: false, gate } (resets streak).
+   */
+  checkSlalomGates(pos) {
+    for (let i = 0; i < this.slalomGates.length; i++) {
+      const g = this.slalomGates[i];
+      if (g.passed || g.missed) continue;
+      if (pos.z > g.z) continue;
+
+      // Gather sibling gates in the same Z row (supports split trails like Boulder Run!)
+      const row = [g];
+      for (let j = i + 1; j < this.slalomGates.length; j++) {
+        const other = this.slalomGates[j];
+        if (!other.passed && !other.missed && Math.abs(other.z - g.z) < 4.0) {
+          row.push(other);
+        }
+      }
+
+      let hitGate = null;
+      for (const rg of row) {
+        if (Math.abs(pos.x - rg.x) <= rg.halfWidth + 1.35) {
+          hitGate = rg;
+          break;
+        }
+      }
+
+      if (hitGate) {
+        for (const rg of row) {
+          rg.passed = true;
+        }
+        for (const m of hitGate.meshes) {
+          m.material = this.ringHitMat;
+        }
+        return { hit: true, gate: hitGate };
+      } else {
+        for (const rg of row) {
+          rg.missed = true;
+        }
+        return { hit: false, gate: g };
+      }
+    }
+    return null;
   }
 
   /**
@@ -525,6 +599,7 @@ export class SurfCourse {
     });
 
     this.stagePortals = this.stagePortals.filter((p) => p.z <= cleanupZ);
+    this.slalomGates = this.slalomGates.filter((g) => g.z <= cleanupZ);
   }
 
   /**
@@ -545,55 +620,160 @@ export class SurfCourse {
     };
 
     // =========================================================================
-    // PART A: PURE DOWNHILL FREERIDE SECTION (zBase down to zBase - 315)
+    // PART A: 4 DISTINCT DOWNHILL TERRAIN STAGES (zBase down to zBase - 294)
+    // Rotates cleanly across:
+    //   0: TIMBERLINE GLADES (dense pine woods + sinuous flagged trail)
+    //   1: BOULDER RUN       (granite avalanche boulders + split dual flagged trails)
+    //   2: POWDER BOWL       (open big-air terrain park with 4 trail kickers + tree borders)
+    //   3: CHUTE SLALOM      (tight pine-walled speed chute + rapid close-spaced gates)
     // =========================================================================
-    const slalomWaypoints = [];
+    const downhillThemeIdx = stageIdx % 4;
+    const downhillThemes = ['TIMBERLINE GLADES', 'BOULDER RUN', 'POWDER BOWL', 'CHUTE SLALOM'];
     const safeStart = stageIdx === 0 ? 34 : 18;
     let curSide = rand(1) > 0.5 ? 1 : -1;
 
-    // Carve an inviting S-curve slalom line through the pine forest!
-    for (let d = safeStart; d <= 275; d += 38) {
-      const gz = zBase - d;
-      const valleyX = this.terrain.getValleyCenterX(gz);
-      const offset = curSide * (10 + rand(d) * 14);
-      const gx = valleyX + offset;
-      slalomWaypoints.push({ x: gx, z: gz, side: curSide });
-      this._addSlalomGate(gx, gz, curSide > 0);
-      curSide *= -1;
-    }
+    const trailCorridors = []; // Array of trails; each trail is [{ x, z, halfWidth }]
 
-    // Place 2 fun freeride snow kickers + aerial boost rings inside the downhill run
-    for (const kd of [115, 225]) {
-      const kz = zBase - kd;
-      const cX = this.terrain.getValleyCenterX(kz);
-      const kx = cX + (rand(kd + 3) - 0.5) * 18;
-      const rot = -this.terrain.getValleySlopeX(kz - 10) * 0.72;
+    if (downhillThemeIdx === 0) {
+      // TIMBERLINE GLADES: Dense pine forest with one sinuous clearly flagged trail!
+      const mainTrail = [];
+      for (let d = safeStart; d <= 272; d += 36) {
+        const gz = zBase - d;
+        const valleyX = this.terrain.getValleyCenterX(gz);
+        const gx = valleyX + curSide * (11 + rand(d) * 14);
+        mainTrail.push({ x: gx, z: gz, halfWidth: 6.4 });
+        this._addSlalomGate(gx, gz, curSide > 0, 6.4);
+        curSide *= -1;
+      }
+      this._addTrailRibbon(mainTrail);
+      trailCorridors.push(mainTrail);
+
+      // Mid-forest bonus kicker right along the trail line
+      const kz = zBase - 155;
+      const kx = this._sampleTrailX(mainTrail, kz);
       this._addRamp({
         type: 'kicker',
         x: kx,
         z: kz,
         length: 19,
-        halfWidth: 6.2,
+        halfWidth: 6.4,
         peakHeight: 5.2,
         elevOffset: -0.3,
-        rotY: rot,
+        rotY: -this.terrain.getValleySlopeX(kz) * 0.72,
         lipLift: 0,
       });
-      this._addRing(kx, this.terrain.getHeight(kx, kz - 26) + 9.2, kz - 26);
-    }
+      this._addRing(kx, this.terrain.getHeight(kx, kz - 25) + 9.2, kz - 25);
 
-    // Populate dense alpine pine glades & granite boulders while carving a clean corridor through the slalom gates!
-    this._scatterDownhillGlade(zBase - (stageIdx === 0 ? 28 : 12), zBase - 295, slalomWaypoints, stageIdx);
+      this._scatterTerrainStage(
+        zBase - (stageIdx === 0 ? 26 : 12),
+        zBase - 290,
+        trailCorridors,
+        { mode: 'dense_timber', stageIdx }
+      );
+    } else if (downhillThemeIdx === 1) {
+      // BOULDER RUN: Granite rock avalanche field + SPLIT dual flagged trails (Left kicker line vs Right speed line)!
+      const leftTrail = [];
+      const rightTrail = [];
+      for (let d = safeStart; d <= 270; d += 40) {
+        const gz = zBase - d;
+        const valleyX = this.terrain.getValleyCenterX(gz);
+        const splitEnv = Math.sin(((d - safeStart) / Math.max(1, 270 - safeStart)) * Math.PI);
+        const spread = 12 + splitEnv * 14;
+        const lx = valleyX - spread + (rand(d + 2) - 0.5) * 4;
+        const rx = valleyX + spread + (rand(d + 7) - 0.5) * 4;
+        leftTrail.push({ x: lx, z: gz, halfWidth: 6.2 });
+        rightTrail.push({ x: rx, z: gz, halfWidth: 6.8 });
+        this._addSlalomGate(lx, gz, true, 6.2);
+        this._addSlalomGate(rx, gz, false, 6.8);
+      }
+      this._addTrailRibbon(leftTrail);
+      this._addTrailRibbon(rightTrail);
+      trailCorridors.push(leftTrail, rightTrail);
+
+      // Bonus kickers on the left technical rock trail
+      for (const kd of [112, 205]) {
+        const kz = zBase - kd;
+        const kx = this._sampleTrailX(leftTrail, kz);
+        this._addRamp({
+          type: 'kicker',
+          x: kx,
+          z: kz,
+          length: 18,
+          halfWidth: 6.0,
+          peakHeight: 5.4,
+          elevOffset: -0.3,
+          rotY: -this.terrain.getValleySlopeX(kz) * 0.72,
+          lipLift: 0,
+        });
+        this._addRing(kx, this.terrain.getHeight(kx, kz - 24) + 9.5, kz - 24);
+      }
+
+      this._scatterTerrainStage(zBase - 14, zBase - 290, trailCorridors, {
+        mode: 'boulder_field',
+        stageIdx,
+      });
+    } else if (downhillThemeIdx === 2) {
+      // POWDER BOWL: Open big-air terrain park with 4 staggered kickers & aerial rings along a wide flagged jump trail!
+      const parkTrail = [];
+      for (let d = safeStart; d <= 268; d += 42) {
+        const gz = zBase - d;
+        const valleyX = this.terrain.getValleyCenterX(gz);
+        const gx = valleyX + curSide * (9 + rand(d) * 9);
+        parkTrail.push({ x: gx, z: gz, halfWidth: 7.2 });
+        this._addSlalomGate(gx, gz, curSide > 0, 7.2);
+        curSide *= -1;
+      }
+      this._addTrailRibbon(parkTrail);
+      trailCorridors.push(parkTrail);
+
+      for (const kd of [68, 130, 192, 248]) {
+        const kz = zBase - kd;
+        const kx = this._sampleTrailX(parkTrail, kz);
+        this._addRamp({
+          type: 'kicker',
+          x: kx,
+          z: kz,
+          length: 20,
+          halfWidth: 6.8,
+          peakHeight: 5.8,
+          elevOffset: -0.3,
+          rotY: -this.terrain.getValleySlopeX(kz) * 0.72,
+          lipLift: 0,
+        });
+        this._addRing(kx, this.terrain.getHeight(kx, kz - 26) + 10.2, kz - 26);
+      }
+
+      this._scatterTerrainStage(zBase - 14, zBase - 290, trailCorridors, {
+        mode: 'powder_bowl',
+        stageIdx,
+      });
+    } else {
+      // CHUTE SLALOM: Tight pine-walled speed chute with rapid-fire close-spaced slalom gates!
+      const chuteTrail = [];
+      for (let d = safeStart; d <= 274; d += 28) {
+        const gz = zBase - d;
+        const valleyX = this.terrain.getValleyCenterX(gz);
+        const gx = valleyX + curSide * (7 + rand(d) * 7.5);
+        chuteTrail.push({ x: gx, z: gz, halfWidth: 5.8 });
+        this._addSlalomGate(gx, gz, curSide > 0, 5.8);
+        curSide *= -1;
+      }
+      this._addTrailRibbon(chuteTrail);
+      trailCorridors.push(chuteTrail);
+
+      this._scatterTerrainStage(zBase - 14, zBase - 290, trailCorridors, {
+        mode: 'chute_slalom',
+        stageIdx,
+      });
+    }
 
     // =========================================================================
     // TRANSITION: FULL-VALLEY UPWARD CLIFF LAUNCH RAMP & CYAN SURF PORTAL (zBase - 294 .. -322)
-    // Spans the entire canyon edge and anchors to nominal slope so it ALWAYS kicks cleanly upward!
     // =========================================================================
     const zLaunch = zBase - 294;
     const xLaunch = this.terrain.getValleyCenterX(zLaunch - 14);
     const rotL = -this.terrain.getValleySlopeX(zLaunch - 14) * 0.72;
 
-    // Massive full-width upward cliff ski-jump ramp right before the chasm drop
     this._addRamp({
       type: 'kicker',
       x: xLaunch,
@@ -602,14 +782,14 @@ export class SurfCourse {
       halfWidth: 46.0,
       peakHeight: 7.4,
       elevOffset: -0.3,
-      floating: true, // Anchored to nominal slope so cliff drop never drags the lip downward!
+      floating: true,
       rotY: rotL,
       lipLift: 0,
     });
 
     const zPortalSurf = zBase - 322;
-    const surfThemes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT'];
-    const surfThemeIdx = stageIdx % 3;
+    const surfThemes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT', 'AURORA ABYSS'];
+    const surfThemeIdx = stageIdx % 4;
     const surfThemeName = surfThemes[surfThemeIdx];
     this._addStagePortal(this.terrain.getValleyCenterX(zPortalSurf), zPortalSurf, 'surf');
     this.stagePortals.push({
@@ -622,25 +802,22 @@ export class SurfCourse {
 
     // =========================================================================
     // PART B: SUSPENDED PURE CS-SURF CHASM STAGE (zBase - 332 down to zBase - 680)
-    // ZERO trees, ZERO ground beneath — ramps float in mid-air over rotating void backdrops!
-    // Falling below the floating ramps = WIPEOUT!
+    // 4 rotating suspended void themes & architectures! Falling off = WIPEOUT!
     // =========================================================================
     const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
     const nomY = (zVal) => zVal * grade;
 
-    // Visual target guide ring right off the cliff lip aiming you cleanly onto Floating Ramp 1!
     const zCliffRing = zBase - 326;
     const xCliffRing = this.terrain.getValleyCenterX(zCliffRing);
     this._addRing(xCliffRing, nomY(zCliffRing) + 9.2, zCliffRing);
 
-    // Dramatic suspended void atmosphere far below the ramps (Clouds / Neon Plasma / Molten Lava)
     this._addAbyssBackdrop(zBase - 325, zBase - 682, surfThemeIdx, grade);
 
     let zCur = zBase - 333;
     let side = rand(17) > 0.5 ? 1 : -1;
 
-    // Ramp 1: Wide, forgiving suspended entry wedge directly catching the cliff ramp launch!
-    const len1 = 78;
+    // Ramp 1: Wide suspended entry wedge directly catching the cliff launch!
+    const len1 = 74;
     const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 4.8;
     this._addRamp({
       type: 'wedge',
@@ -655,15 +832,15 @@ export class SurfCourse {
       lipLift: 1.15,
     });
 
-    const zRing1 = zCur - len1 - 14;
+    const zRing1 = zCur - len1 - 13;
     const xRing1 = this.terrain.getValleyCenterX(zRing1) - side * 5.5;
     this._addRing(xRing1, nomY(zRing1) + 7.2, zRing1);
 
-    zCur -= len1 + 27;
+    zCur -= len1 + 26;
     side *= -1;
 
     if (surfThemeIdx === 0) {
-      // STAGE 1 / CLOUD CHASM: Classic floating alternating surf walls + final sky-wedge!
+      // CLOUD CHASM: Alternating floating surf walls + final sky-wedge
       for (let s = 0; s < 2; s++) {
         const len = 66;
         const cX = this.terrain.getValleyCenterX(zCur - len * 0.5);
@@ -689,7 +866,6 @@ export class SurfCourse {
         side *= -1;
       }
 
-      // Final suspended wedge launching cleanly onto the far mountain snow cliff!
       const lenFin = 64;
       const xFin = this.terrain.getValleyCenterX(zCur - lenFin * 0.5);
       this._addRamp({
@@ -705,65 +881,113 @@ export class SurfCourse {
         lipLift: 1.65,
       });
     } else if (surfThemeIdx === 1) {
-      // STAGE 2 / NEON VOID: Floating twin half-pipe walls + sweeping hyper-ring wall-ride!
-      const lenHP = 92;
-      const vMid = this.terrain.getValleyCenterX(zCur - lenHP * 0.5);
-      const rotHP = -this.terrain.getValleySlopeX(zCur - lenHP * 0.5) * 0.72;
-      this._addRamp({
-        type: 'right_ramp',
-        x: vMid - 18.5,
-        z: zCur,
-        length: lenHP,
-        halfWidth: 11.8,
-        peakHeight: 14.0,
-        elevOffset: -6.0,
-        floating: true,
-        rotY: rotHP,
-        lipLift: 1.15,
-      });
-      this._addRamp({
-        type: 'left_ramp',
-        x: vMid + 18.5,
-        z: zCur - 6,
-        length: lenHP,
-        halfWidth: 11.8,
-        peakHeight: 14.0,
-        elevOffset: -6.0,
-        floating: true,
-        rotY: rotHP,
-        lipLift: 1.15,
-      });
-      for (const f of [0.3, 0.75]) {
-        const zr = zCur - lenHP * f;
-        const xr = this.terrain.getValleyCenterX(zr);
-        this._addRing(xr, nomY(zr) + 6.5, zr);
+      // NEON VOID: Sweeping 3-segment CURVED SPIRAL ARC + final sky-wedge!
+      let arcX = this.terrain.getValleyCenterX(zCur) + side * 14;
+      let arcZ = zCur;
+      let arcRot = -this.terrain.getValleySlopeX(arcZ) * 0.7;
+      const segLen = 48;
+      for (let seg = 0; seg < 3; seg++) {
+        this._addRamp({
+          type: side > 0 ? 'left_ramp' : 'right_ramp',
+          x: arcX,
+          z: arcZ,
+          length: segLen,
+          halfWidth: 11.8,
+          peakHeight: 14.0,
+          elevOffset: -5.8,
+          floating: true,
+          rotY: arcRot,
+          lipLift: seg === 2 ? 1.3 : 0.0,
+        });
+        if (seg === 1) {
+          this._addRing(arcX - side * 5.0, nomY(arcZ - segLen * 0.5) + 7.0, arcZ - segLen * 0.5);
+        }
+        arcX -= Math.sin(arcRot) * (segLen - 2);
+        arcZ -= Math.cos(arcRot) * (segLen - 2);
+        arcRot -= side * 0.16; // Smoothly curves across the neon void!
       }
 
-      zCur -= lenHP + 26;
-      const lenEnd = 108;
-      const xEnd = this.terrain.getValleyCenterX(zCur - lenEnd * 0.5) + side * 9.5;
-      const rotEnd = -this.terrain.getValleySlopeX(zCur - lenEnd * 0.5) * 0.72;
+      const zFin = Math.min(arcZ - 26, zBase - 596);
+      const lenFin = 68;
+      const xFin = this.terrain.getValleyCenterX(zFin - lenFin * 0.5);
+      this._addRing(xFin, nomY(zFin + 12) + 7.5, zFin + 12);
       this._addRamp({
         type: 'wedge',
-        x: xEnd,
-        z: zCur,
-        length: lenEnd,
-        halfWidth: 12.0,
-        peakHeight: 14.2,
-        elevOffset: -5.0,
+        x: xFin,
+        z: zFin,
+        length: lenFin,
+        halfWidth: 12.2,
+        peakHeight: 14.4,
+        elevOffset: -4.8,
         floating: true,
-        rotY: rotEnd,
+        rotY: -this.terrain.getValleySlopeX(zFin - lenFin * 0.5) * 0.72,
         lipLift: 1.7,
       });
-      for (const f of [0.3, 0.72]) {
-        const zr2 = zCur - lenEnd * f;
-        this._addRing(xEnd - side * 4.5, nomY(zr2) + 7.5, zr2);
+    } else if (surfThemeIdx === 2) {
+      // LAVA RIFT: Double-decker twin-tier surf walls + final molten wedge staircase!
+      const lenDD = 94;
+      const cXDD = this.terrain.getValleyCenterX(zCur - lenDD * 0.5);
+      const rotDD = -this.terrain.getValleySlopeX(zCur - lenDD * 0.5) * 0.72;
+      // Lower wide safety surf tier
+      this._addRamp({
+        type: side > 0 ? 'left_ramp' : 'right_ramp',
+        x: cXDD + side * 15,
+        z: zCur,
+        length: lenDD,
+        halfWidth: 12.2,
+        peakHeight: 14.4,
+        elevOffset: -6.8,
+        floating: true,
+        rotY: rotDD,
+        lipLift: 1.1,
+      });
+      // Upper bonus high-road surf tier!
+      this._addRamp({
+        type: side > 0 ? 'left_ramp' : 'right_ramp',
+        x: cXDD + side * 19,
+        z: zCur - 6,
+        length: lenDD - 12,
+        halfWidth: 9.2,
+        peakHeight: 10.8,
+        elevOffset: 1.6,
+        floating: true,
+        rotY: rotDD,
+        lipLift: 1.2,
+      });
+      for (const f of [0.3, 0.75]) {
+        const zr = zCur - lenDD * f;
+        this._addRing(cXDD + side * 12, nomY(zr) + 9.2, zr);
+      }
+
+      zCur -= lenDD + 24;
+      side *= -1;
+      for (let s = 0; s < 2; s++) {
+        const len = 62;
+        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + (s === 1 ? 0 : side * 10.5);
+        this._addRamp({
+          type: 'wedge',
+          x: xW,
+          z: zCur,
+          length: len,
+          halfWidth: 11.8,
+          peakHeight: 14.0,
+          elevOffset: s === 1 ? -4.8 : -5.6,
+          floating: true,
+          rotY: -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72,
+          lipLift: s === 1 ? 1.7 : 1.15,
+        });
+        if (s === 0) {
+          const zr = zCur - len - 12;
+          this._addRing(this.terrain.getValleyCenterX(zr), nomY(zr) + 7.2, zr);
+        }
+        zCur -= len + 24;
       }
     } else {
-      // STAGE 3 / VOLCANIC RIFT: Floating 3-wedge staircase suspended over glowing molten lava!
-      for (let s = 0; s < 3; s++) {
-        const len = 62;
-        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + side * 10.5;
+      // AURORA ABYSS: Rapid 4-ramp air-strafe transfer ladder suspended over glowing emerald void!
+      for (let s = 0; s < 4; s++) {
+        const len = 46;
+        const isLast = s === 3;
+        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + (isLast ? 0 : side * 13.5);
         this._addRamp({
           type: 'wedge',
           x: xW,
@@ -771,23 +995,32 @@ export class SurfCourse {
           length: len,
           halfWidth: 11.4,
           peakHeight: 13.6,
-          elevOffset: -5.2 - s * 0.4 + (s === 2 ? 1.4 : 0),
+          elevOffset: isLast ? -4.8 : -5.8,
           floating: true,
           rotY: -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72,
-          lipLift: s === 2 ? 1.7 : 1.1,
+          lipLift: isLast ? 1.7 : 1.15,
         });
-        const zr = zCur - len - 12;
-        const xr = this.terrain.getValleyCenterX(zr);
-        this._addRing(xr, nomY(zr) + 7.2, zr);
-        zCur -= len + 24;
+        if (!isLast) {
+          const zr = zCur - len - 11;
+          const xr = this.terrain.getValleyCenterX(zr);
+          this._addRing(xr, nomY(zr) + 7.2, zr);
+        }
+        zCur -= len + 20;
         side *= -1;
       }
     }
 
-    // Exit Portal Gate on the far snowy cliff welcoming you back to Downhill Freeride!
+    // Exit Portal Gate on the far snowy cliff welcoming you back to the next Downhill Stage!
+    const nextDownhillTheme = downhillThemes[(stageIdx + 1) % 4];
     const zPortalDown = zBase - 694;
     this._addStagePortal(this.terrain.getValleyCenterX(zPortalDown), zPortalDown, 'downhill');
-    this.stagePortals.push({ z: zPortalDown, stageNum: stageNum + 1, zone: 'downhill', passed: false });
+    this.stagePortals.push({
+      z: zPortalDown,
+      stageNum: stageNum + 1,
+      zone: 'downhill',
+      downhillTheme: nextDownhillTheme,
+      passed: false,
+    });
 
     this.nextSpawnZ = zBase - 700;
   }
@@ -844,8 +1077,8 @@ export class SurfCourse {
         spire.rotation.set(r1 * 0.3, r1 * 3, side * 0.2);
         group.add(spire);
       }
-    } else {
-      // Molten Lava Rift glowing far below the ramps + glowing volcanic spires
+    } else if (themeIdx === 2) {
+      // Molten Lava Rift glowing far below the ramps + volcanic spires
       const slopeAngle = Math.atan(grade);
       const lava = new THREE.Mesh(new THREE.PlaneGeometry(150, spanLen + 30), this.lavaMat);
       lava.position.set(cMidX, baseYMid - 44, zMid);
@@ -863,6 +1096,28 @@ export class SurfCourse {
         const spire = new THREE.Mesh(this.spireGeo, this.rockMat);
         spire.position.set(cx, cy, cz);
         spire.scale.set(3.2, 3.0, 3.2);
+        group.add(spire);
+      }
+    } else {
+      // Aurora Abyss: glowing emerald aurora mist plane + suspended icy crystal monoliths!
+      const slopeAngle = Math.atan(grade);
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(150, spanLen + 30), this.auroraVoidMat);
+      plane.position.set(cMidX, baseYMid - 42, zMid);
+      plane.rotation.x = -Math.PI * 0.5 + slopeAngle;
+      group.add(plane);
+
+      for (let i = 0; i < 18; i++) {
+        const s1 = Math.sin(this.runSeed + i * 61.9) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const cz = zStart - (i / 18) * spanLen;
+        const side = i % 2 === 0 ? 1 : -1;
+        const cx = this.terrain.getValleyCenterX(cz) + side * (24 + r1 * 34);
+        const cy = cz * grade - 26 - r1 * 12;
+
+        const spire = new THREE.Mesh(this.spireGeo, this.iceCrystalMat);
+        spire.position.set(cx, cy, cz);
+        spire.scale.set(2.3, 3.1, 2.3);
+        spire.rotation.set(r1 * 0.25, r1 * 3.1, side * 0.18);
         group.add(spire);
       }
     }
@@ -902,52 +1157,110 @@ export class SurfCourse {
   }
 
   /**
-   * Adds a classic alpine downhill slalom ski gate (pair of bright orange/blue poles with flag)
+   * Adds an interactive alpine ski-trail gate (twin poles + flags that turn emerald when carved through!)
    */
-  _addSlalomGate(x, z, isOrange) {
+  _addSlalomGate(x, z, isOrange, gateHalf = 6.2) {
     const group = new THREE.Group();
     const poleMat = isOrange ? this.kickerLipMat : this.surfEdgeMat;
-    const gateHalf = 5.5;
+    const meshes = [];
+
     for (const s of [-1, 1]) {
       const px = x + s * gateHalf;
       const py = this.terrain.getHeight(px, z);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 4.2, 6), poleMat);
-      pole.position.set(px, py + 1.9, z);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4.4, 6), poleMat);
+      pole.position.set(px, py + 2.0, z);
       group.add(pole);
+      meshes.push(pole);
 
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.08), poleMat);
-      flag.position.set(px - s * 0.55, py + 3.4, z);
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.82, 0.09), poleMat);
+      flag.position.set(px - s * 0.62, py + 3.6, z);
       group.add(flag);
+      meshes.push(flag);
     }
+
     this.scene.add(group);
     this.decorations.push({ z, mesh: group });
+    this.slalomGates.push({
+      x,
+      z,
+      halfWidth: gateHalf,
+      passed: false,
+      missed: false,
+      meshes,
+    });
   }
 
   /**
-   * Populates a rich alpine downhill forest with pine glades & boulders,
-   * automatically carving a playable sinuous trail through the slalom waypoints!
+   * Draws a subtle translucent groomed trail ribbon hugging the snow between consecutive flag gates
+   * so flagged ski trails read clearly right through dense timber!
    */
-  _scatterDownhillGlade(zStart, zEnd, waypoints, stageIdx) {
-    const stepZ = 10;
-    const perRow = Math.min(8, 5 + stageIdx); // Gets slightly denser in Stage 2, 3+!
+  _addTrailRibbon(waypoints) {
+    if (!waypoints || waypoints.length < 2) return;
+    const positions = [];
+    const indices = [];
+    const halfW = 3.2;
+    let vIdx = 0;
+
+    for (let i = 0; i < waypoints.length - 1; i++) {
+      const a = waypoints[i];
+      const b = waypoints[i + 1];
+      const segs = 6;
+      for (let s = 0; s <= segs; s++) {
+        if (i > 0 && s === 0) continue;
+        const t = s / segs;
+        const cx = a.x + (b.x - a.x) * t;
+        const cz = a.z + (b.z - a.z) * t;
+        const yL = this.terrain.getHeight(cx - halfW, cz) + 0.14;
+        const yR = this.terrain.getHeight(cx + halfW, cz) + 0.14;
+        positions.push(cx - halfW, yL, cz);
+        positions.push(cx + halfW, yR, cz);
+        if (vIdx >= 2) {
+          indices.push(vIdx - 2, vIdx - 1, vIdx, vIdx - 1, vIdx + 1, vIdx);
+        }
+        vIdx += 2;
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    const mesh = new THREE.Mesh(geo, this.trailRibbonMat);
+    this.scene.add(mesh);
+    this.decorations.push({ z: waypoints[waypoints.length - 1].z, mesh });
+  }
+
+  _sampleTrailX(trail, z) {
+    if (!trail || trail.length === 0) return this.terrain.getValleyCenterX(z);
+    if (z >= trail[0].z) return trail[0].x;
+    for (let i = 0; i < trail.length - 1; i++) {
+      const a = trail[i];
+      const b = trail[i + 1];
+      if (z <= a.z && z >= b.z) {
+        const t = (a.z - z) / Math.max(0.01, a.z - b.z);
+        return a.x + (b.x - a.x) * t;
+      }
+    }
+    return trail[trail.length - 1].x;
+  }
+
+  /**
+   * Populates 4 distinct downhill terrain archetypes while carving clear playable corridors
+   * along every flagged ski trail!
+   */
+  _scatterTerrainStage(zStart, zEnd, trailCorridors, cfg) {
+    const { mode, stageIdx } = cfg;
+    const stepZ = mode === 'dense_timber' || mode === 'chute_slalom' ? 7.5 : 10;
+    const perRow =
+      mode === 'dense_timber'
+        ? Math.min(13, 10 + stageIdx)
+        : mode === 'chute_slalom'
+        ? Math.min(12, 9 + stageIdx)
+        : mode === 'boulder_field'
+        ? Math.min(9, 7 + stageIdx)
+        : 6; // powder_bowl: open center, dense borders
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
-
-      // Find interpolated slalom trail center at this z so the forest frames a thrilling readable path!
-      let trailX = valleyX;
-      if (waypoints.length > 0) {
-        let best = waypoints[0];
-        let bestD = Infinity;
-        for (const wp of waypoints) {
-          const d = Math.abs(wp.z - z);
-          if (d < bestD) {
-            bestD = d;
-            best = wp;
-          }
-        }
-        trailX = best.x;
-      }
 
       for (let i = 0; i < perRow; i++) {
         const s1 = Math.sin(this.runSeed + z * 17.31 + i * 83.7) * 43758.5453;
@@ -955,22 +1268,40 @@ export class SurfCourse {
         const s2 = Math.sin(this.runSeed + z * 31.19 + i * 127.3) * 43758.5453;
         const r2 = s2 - Math.floor(s2);
 
-        const offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.9);
-        const x = valleyX + offsetX;
-        const zOff = z + (r2 - 0.5) * 7.5;
+        let offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.9);
+        if (mode === 'powder_bowl') {
+          // Keep the big-air terrain park center wide open and push timber densely onto the flanks!
+          const side = r1 > 0.5 ? 1 : -1;
+          offsetX = side * (22 + r2 * (WORLD.CANYON_HALF_WIDTH - 16));
+        }
 
-        // Keep an exciting ~7.5m carved corridor clear through the slalom gate line!
-        if (Math.abs(x - trailX) < 7.2) continue;
-        if (this._isNearAnyRamp(x, zOff, 10.5)) continue;
+        const x = valleyX + offsetX;
+        const zOff = z + (r2 - 0.5) * 6.5;
+
+        // Keep carved playable corridors along every flagged trail!
+        let inCorridor = false;
+        const pad = mode === 'chute_slalom' ? 6.6 : mode === 'dense_timber' ? 7.4 : 8.2;
+        for (const tr of trailCorridors) {
+          const tx = this._sampleTrailX(tr, zOff);
+          if (Math.abs(x - tx) < pad) {
+            inCorridor = true;
+            break;
+          }
+        }
+        if (inCorridor) continue;
+        if (this._isNearAnyRamp(x, zOff, 10.0)) continue;
 
         const y = this.terrain.getHeight(x, zOff);
-        const isRock = r2 > 0.72;
+        const rockChance =
+          mode === 'boulder_field' ? 0.68 : mode === 'dense_timber' ? 0.14 : 0.24;
+        const isRock = r2 < rockChance;
 
         if (isRock) {
-          const scale = 1.5 + r1 * 2.1;
+          const scale =
+            mode === 'boulder_field' ? 1.8 + r1 * 2.8 : 1.4 + r1 * 1.9;
           const mesh = new THREE.Mesh(this.rockGeo, this.rockMat);
           mesh.position.set(x, y + scale * 0.45, zOff);
-          mesh.scale.set(scale * 1.2, scale * 0.9, scale);
+          mesh.scale.set(scale * 1.25, scale * 0.95, scale);
           mesh.rotation.set(r1 * 3, r2 * 6, r1 * 2);
           mesh.castShadow = true;
           mesh.receiveShadow = true;
@@ -981,12 +1312,12 @@ export class SurfCourse {
             x,
             y,
             z: zOff,
-            radius: scale * 0.9,
+            radius: scale * 0.88,
             height: scale * 1.15,
             mesh,
           });
         } else {
-          const tree = this._createPineTree(0.9 + r1 * 0.75);
+          const tree = this._createPineTree(0.95 + r1 * 0.85);
           tree.position.set(x, y - 1.15, zOff);
           this.scene.add(tree);
 
@@ -996,7 +1327,7 @@ export class SurfCourse {
             y,
             z: zOff,
             radius: 0.95,
-            height: 7.5 * (0.9 + r1 * 0.75),
+            height: 7.5 * (0.95 + r1 * 0.85),
             mesh: tree,
           });
         }
@@ -1278,6 +1609,150 @@ export class SurfCourse {
         const zr = z0 - u * Math.cos(rot);
         const xr = cX + side * 12 - side * 4.5 - u * Math.sin(rot);
         this._addRing(xr, this.terrain.getHeight(xr, zr) + 7.2, zr);
+      }
+
+      this._scatterForest(z0 + 5, z0 - len - 18);
+      advance = len + 34;
+    } else if (pattern === 'curved_spiral_surf') {
+      // Sweeping 3-segment curving banked surf arc (~34° smooth turn across the valley!)
+      const side = mirror;
+      let arcX = this.terrain.getValleyCenterX(z0) + side * 14;
+      let arcZ = z0;
+      let arcRot = -this.terrain.getValleySlopeX(arcZ) * 0.7;
+      const segLen = 46;
+
+      for (let seg = 0; seg < 3; seg++) {
+        this._addRamp({
+          type: side > 0 ? 'left_ramp' : 'right_ramp',
+          x: arcX,
+          z: arcZ,
+          length: segLen,
+          halfWidth: 11.2,
+          peakHeight: 13.4,
+          elevOffset: -0.4,
+          rotY: arcRot,
+          lipLift: seg === 2 ? 1.25 : 0.0,
+        });
+        if (seg === 1) {
+          const zr = arcZ - segLen * 0.5;
+          const xr = arcX - side * 4.8;
+          this._addRing(xr, this.terrain.getHeight(xr, zr) + 8.5, zr);
+        }
+        arcX -= Math.sin(arcRot) * (segLen - 2);
+        arcZ -= Math.cos(arcRot) * (segLen - 2);
+        arcRot -= side * 0.16;
+      }
+
+      this._scatterForest(z0 + 5, arcZ - 16);
+      advance = z0 - arcZ + 32;
+    } else if (pattern === 'bridge_overpass') {
+      // Dramatic elevated Sky-Bridge Overpass surf wedge crossing over a lower twin-wall channel!
+      const len = 84;
+      const vMid = this.terrain.getValleyCenterX(z0 - len * 0.5);
+      const rot = -this.terrain.getValleySlopeX(z0 - len * 0.5) * 0.72;
+
+      // High overpass central wedge + bonus top ring
+      this._addRamp({
+        type: 'wedge',
+        x: vMid,
+        z: z0 - 10,
+        length: len - 10,
+        halfWidth: 9.2,
+        peakHeight: 11.0,
+        elevOffset: 4.4,
+        rotY: rot,
+        lipLift: 1.2,
+      });
+      this._addRing(vMid, this.terrain.getHeight(vMid, z0 - 48) + 16.5, z0 - 48);
+
+      // Lower flanking surf walls + lower tunnel ring
+      this._addRamp({
+        type: 'right_ramp',
+        x: vMid - 22,
+        z: z0,
+        length: len,
+        halfWidth: 10.6,
+        peakHeight: 12.6,
+        elevOffset: -0.5,
+        rotY: rot,
+        lipLift: 1.0,
+      });
+      this._addRamp({
+        type: 'left_ramp',
+        x: vMid + 22,
+        z: z0,
+        length: len,
+        halfWidth: 10.6,
+        peakHeight: 12.6,
+        elevOffset: -0.5,
+        rotY: rot,
+        lipLift: 1.0,
+      });
+      this._addRing(vMid, this.terrain.getHeight(vMid, z0 - 78) + 7.2, z0 - 78);
+
+      this._scatterForest(z0 + 5, z0 - len - 18);
+      advance = len + 36;
+    } else if (pattern === 'gap_transfer_chain') {
+      // Rapid 4-ramp alternating S-curve air-strafe transfer ladder!
+      let curZ = z0;
+      let side = mirror;
+      for (let s = 0; s < 4; s++) {
+        const len = 46;
+        const cX = this.terrain.getValleyCenterX(curZ - len * 0.5);
+        this._addRamp({
+          type: 'wedge',
+          x: cX + side * 14,
+          z: curZ,
+          length: len,
+          halfWidth: 10.4,
+          peakHeight: 12.4,
+          elevOffset: -0.4,
+          rotY: -this.terrain.getValleySlopeX(curZ - len * 0.5) * 0.72,
+          lipLift: 1.1,
+        });
+        if (s < 3) {
+          const zr = curZ - len - 11;
+          const xr = this.terrain.getValleyCenterX(zr);
+          this._addRing(xr, this.terrain.getHeight(xr, zr) + 8.8, zr);
+        }
+        curZ -= len + 22;
+        side *= -1;
+      }
+      this._scatterForest(z0 + 5, curZ - 14);
+      advance = z0 - curZ + 22;
+    } else if (pattern === 'double_decker_surf') {
+      // Twin-tier stacked surf walls: high bonus upper tier above a wider lower safety tier!
+      const len = 88;
+      const side = mirror;
+      const cX = this.terrain.getValleyCenterX(z0 - len * 0.5);
+      const rot = -this.terrain.getValleySlopeX(z0 - len * 0.5) * 0.72;
+
+      this._addRamp({
+        type: side > 0 ? 'left_ramp' : 'right_ramp',
+        x: cX + side * 14,
+        z: z0,
+        length: len,
+        halfWidth: 11.4,
+        peakHeight: 13.6,
+        elevOffset: -0.5,
+        rotY: rot,
+        lipLift: 1.05,
+      });
+      this._addRamp({
+        type: side > 0 ? 'left_ramp' : 'right_ramp',
+        x: cX + side * 18,
+        z: z0 - 6,
+        length: len - 12,
+        halfWidth: 9.0,
+        peakHeight: 10.6,
+        elevOffset: 6.2,
+        rotY: rot,
+        lipLift: 1.2,
+      });
+      for (const frac of [0.3, 0.72]) {
+        const zr = z0 - len * frac;
+        const xr = cX + side * 12;
+        this._addRing(xr, this.terrain.getHeight(xr, zr) + 14.5, zr);
       }
 
       this._scatterForest(z0 + 5, z0 - len - 18);

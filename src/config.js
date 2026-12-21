@@ -30,7 +30,7 @@ export const MAPS = {
     ringEmissive: 0xff9d00,
     snowColor: 0xffffff,
     aurora: false,
-    patterns: ['wedge_chain', 'halfpipe_corridor', 'slalom_weave', 'powder_park', 'step_down_surf', 'ring_tunnel'],
+    patterns: ['wedge_chain', 'halfpipe_corridor', 'slalom_weave', 'powder_park', 'step_down_surf', 'ring_tunnel', 'curved_spiral_surf', 'bridge_overpass'],
   },
 
   cyber: {
@@ -54,7 +54,7 @@ export const MAPS = {
     ringEmissive: 0x1ce0ff,
     snowColor: 0xffb8f0,
     aurora: false,
-    patterns: ['slalom_weave', 'sky_bridge', 'halfpipe_corridor', 'step_down_surf', 'wedge_chain', 'ring_tunnel'],
+    patterns: ['slalom_weave', 'sky_bridge', 'halfpipe_corridor', 'step_down_surf', 'curved_spiral_surf', 'gap_transfer_chain', 'double_decker_surf', 'ring_tunnel'],
   },
 
   canyon: {
@@ -78,7 +78,7 @@ export const MAPS = {
     ringEmissive: 0x17bfff,
     snowColor: 0xffe4cc,
     aurora: false,
-    patterns: ['powder_park', 'canyon_mega_kickers', 'halfpipe_corridor', 'wedge_chain', 'sky_bridge', 'step_down_surf'],
+    patterns: ['powder_park', 'canyon_mega_kickers', 'halfpipe_corridor', 'bridge_overpass', 'sky_bridge', 'step_down_surf', 'curved_spiral_surf'],
   },
 
   aurora: {
@@ -102,7 +102,7 @@ export const MAPS = {
     ringEmissive: 0xffaa00,
     snowColor: 0xccfff0,
     aurora: true,
-    patterns: ['slalom_weave', 'sky_bridge', 'step_down_surf', 'ring_tunnel', 'halfpipe_corridor', 'canyon_mega_kickers'],
+    patterns: ['slalom_weave', 'sky_bridge', 'step_down_surf', 'ring_tunnel', 'curved_spiral_surf', 'gap_transfer_chain', 'double_decker_surf', 'bridge_overpass'],
   },
 
   gauntlet: {

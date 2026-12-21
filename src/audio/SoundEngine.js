@@ -190,6 +190,14 @@ export class SoundEngine {
     this._playTone(440, 660, 0.11, 'sine', 0.11);
   }
 
+  playTrailGate(streak = 1) {
+    // Crisp ascending pentatonic ski-gate ding as you stay on the flagged trail!
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
+    const freq = scale[Math.min(streak - 1, scale.length - 1)];
+    this._playTone(freq, freq * 1.06, 0.14, 'triangle', 0.14, 0);
+    this._playTone(freq * 1.5, freq * 1.5, 0.16, 'sine', 0.08, 0.04);
+  }
+
   playTrickBanked(mult = 1) {
     const notes = [392, 493.88, 587.33, 783.99];
     const pitchBoost = Math.min(1.4, 0.95 + mult * 0.08);

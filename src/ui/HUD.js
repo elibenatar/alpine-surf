@@ -207,7 +207,7 @@ export class HUD {
     this.el.distance.textContent = `${Math.floor(physics.distance).toLocaleString()} m`;
     this.el.mult.textContent = `${physics.comboMultiplier.toFixed(1)}x`;
 
-    // Stage zone pill (for Alpine Gauntlet alternating Downhill / Suspended Surf Chasm sections)
+    // Stage zone pill (for Alpine Gauntlet alternating 4 Downhill Terrain Stages / 4 Suspended Surf Chasms)
     if (this.el.stagePill) {
       if (stageInfo) {
         this.el.stagePill.classList.remove('hidden');
@@ -219,10 +219,15 @@ export class HUD {
               ? '🔥'
               : stageInfo.surfTheme === 'NEON VOID'
               ? '⚡'
+              : stageInfo.surfTheme === 'AURORA ABYSS'
+              ? '🌌'
               : '☁️';
           this.el.stagePill.textContent = `${icon} STAGE ${stageInfo.stageNum} · ${stageInfo.surfTheme}`;
         } else {
-          this.el.stagePill.textContent = `🌲 STAGE ${stageInfo.stageNum} · DOWNHILL`;
+          const dTheme = stageInfo.downhillTheme || 'DOWNHILL';
+          const dIcon =
+            dTheme === 'BOULDER RUN' ? '🪨' : dTheme === 'POWDER BOWL' ? '🏔️' : dTheme === 'CHUTE SLALOM' ? '❄️' : '🌲';
+          this.el.stagePill.textContent = `${dIcon} STAGE ${stageInfo.stageNum} · ${dTheme}`;
         }
       } else {
         this.el.stagePill.classList.add('hidden');

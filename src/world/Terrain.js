@@ -161,6 +161,7 @@ export class AlpineTerrain {
     const colorAbyssCloud = new THREE.Color(0x1f3654);
     const colorAbyssNeon = new THREE.Color(0x190b33);
     const colorAbyssLava = new THREE.Color(0x6b180c);
+    const colorAbyssAurora = new THREE.Color(0x093b39);
     const colorTmp = new THREE.Color();
 
     let ptr = 0;
@@ -186,11 +187,17 @@ export class AlpineTerrain {
         const dropBelowSlope = nominalY - y;
 
         if (this.map.mode === 'staged' && dropBelowSlope > 10) {
-          // Deep abyssal chasm shading — changes theme per stage (Cloud Chasm -> Neon Void -> Volcanic Rift)!
+          // Deep abyssal chasm shading — rotates across 4 void themes (Cloud -> Neon -> Lava -> Aurora)!
           const stageIdx = Math.floor(Math.max(0, -z) / 700);
-          const themeIdx = stageIdx % 3;
+          const themeIdx = stageIdx % 4;
           const abyssCol =
-            themeIdx === 0 ? colorAbyssCloud : themeIdx === 1 ? colorAbyssNeon : colorAbyssLava;
+            themeIdx === 0
+              ? colorAbyssCloud
+              : themeIdx === 1
+              ? colorAbyssNeon
+              : themeIdx === 2
+              ? colorAbyssLava
+              : colorAbyssAurora;
           const depthMix = Math.min(1, (dropBelowSlope - 10) / 36);
           colorTmp.copy(colorRock).lerp(abyssCol, depthMix);
         } else if (absLocal > WORLD.CANYON_HALF_WIDTH + 6) {
