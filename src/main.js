@@ -290,6 +290,10 @@ class AlpineSurfGame {
           this.particles.burst(this.physics.pos, 36, 0xffbe3b, 15);
           this.hud.pushToast(`${dIcon} STAGE ${data.stageNum} · ${dTheme}! +${data.bonus}`, 'gold');
         }
+      } else if (type === 'zone_level_up') {
+        this.sound.playTrickBanked(1.8);
+        this.particles.burst(this.physics.pos, 26, 0xffbe3b, 13);
+        this.hud.pushToast(`⚡ ZONE LV.${data.level} · PACE UP! +${data.bonus}`, 'gold');
       } else if (type === 'trick_pop') {
         this.sound.playTrickPop();
       } else if (type === 'trick_banked') {

@@ -207,27 +207,32 @@ export class HUD {
     this.el.distance.textContent = `${Math.floor(physics.distance).toLocaleString()} m`;
     this.el.mult.textContent = `${physics.comboMultiplier.toFixed(1)}x`;
 
-    // Stage zone pill (for Alpine Gauntlet alternating 4 Downhill Terrain Stages / 4 Suspended Surf Chasms)
+    // Stage / Difficulty Zone Pill (shows climbing difficulty on both Staged and Endless maps!)
     if (this.el.stagePill) {
       if (stageInfo) {
         this.el.stagePill.classList.remove('hidden');
-        const isSurf = stageInfo.zone === 'surf';
-        this.el.stagePill.classList.toggle('is-surf', isSurf);
-        if (isSurf) {
-          const icon =
-            stageInfo.surfTheme === 'LAVA RIFT'
-              ? '🔥'
-              : stageInfo.surfTheme === 'NEON VOID'
-              ? '⚡'
-              : stageInfo.surfTheme === 'AURORA ABYSS'
-              ? '🌌'
-              : '☁️';
-          this.el.stagePill.textContent = `${icon} STAGE ${stageInfo.stageNum} · ${stageInfo.surfTheme}`;
+        if (stageInfo.staged) {
+          const isSurf = stageInfo.zone === 'surf';
+          this.el.stagePill.classList.toggle('is-surf', isSurf);
+          if (isSurf) {
+            const icon =
+              stageInfo.surfTheme === 'LAVA RIFT'
+                ? '🔥'
+                : stageInfo.surfTheme === 'NEON VOID'
+                ? '⚡'
+                : stageInfo.surfTheme === 'AURORA ABYSS'
+                ? '🌌'
+                : '☁️';
+            this.el.stagePill.textContent = `${icon} LV.${stageInfo.stageNum} · ${stageInfo.surfTheme}`;
+          } else {
+            const dTheme = stageInfo.downhillTheme || 'DOWNHILL';
+            const dIcon =
+              dTheme === 'BOULDER RUN' ? '🪨' : dTheme === 'POWDER BOWL' ? '🏔️' : dTheme === 'CHUTE SLALOM' ? '❄️' : '🌲';
+            this.el.stagePill.textContent = `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}`;
+          }
         } else {
-          const dTheme = stageInfo.downhillTheme || 'DOWNHILL';
-          const dIcon =
-            dTheme === 'BOULDER RUN' ? '🪨' : dTheme === 'POWDER BOWL' ? '🏔️' : dTheme === 'CHUTE SLALOM' ? '❄️' : '🌲';
-          this.el.stagePill.textContent = `${dIcon} STAGE ${stageInfo.stageNum} · ${dTheme}`;
+          this.el.stagePill.classList.toggle('is-surf', stageInfo.stageNum >= 3);
+          this.el.stagePill.textContent = `⛰️ ZONE LV.${stageInfo.stageNum}`;
         }
       } else {
         this.el.stagePill.classList.add('hidden');

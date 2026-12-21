@@ -424,9 +424,31 @@ export class SurfCourse {
   /**
    * Returns current stage number & zone for staged maps ('downhill' | 'surf'), or null for endless maps.
    */
+  /**
+   * Linear difficulty progression from 0.0 (easy/welcoming start) -> 1.0+ (expert deep run).
+   * - Staged map: +0.16 linearly per stage (Stage 1 = 0.0, Stage 7 = 0.96, capped at 1.25 for fair playability)
+   * - Endless maps: +0.20 linearly per 700m traveled
+   */
+  getDifficultyAtZ(z) {
+    const dist = Math.max(0, -z);
+    if (this.map.mode === 'staged') {
+      const stageIdx = Math.floor(dist / 700);
+      return Math.min(1.25, stageIdx * 0.16);
+    }
+    return Math.min(1.25, (dist / 700) * 0.18);
+  }
+
   getCurrentStageInfo(playerZ) {
-    if (this.map.mode !== 'staged') return null;
     const dist = Math.max(0, -playerZ);
+    const level = Math.floor(dist / 700) + 1;
+    if (this.map.mode !== 'staged') {
+      return {
+        staged: false,
+        stageNum: level,
+        zone: 'endless',
+        diffPct: Math.round(Math.min(100, (this.getDifficultyAtZ(playerZ) / 1.0) * 100)),
+      };
+    }
     const cycle = 700;
     const stageIdx = Math.floor(dist / cycle);
     const stageNum = stageIdx + 1;
@@ -435,10 +457,12 @@ export class SurfCourse {
     const downhillThemes = ['TIMBERLINE GLADES', 'BOULDER RUN', 'POWDER BOWL', 'CHUTE SLALOM'];
     const surfThemes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT', 'AURORA ABYSS'];
     return {
+      staged: true,
       stageNum,
       zone,
       downhillTheme: downhillThemes[stageIdx % 4],
       surfTheme: surfThemes[stageIdx % 4],
+      diffPct: Math.round(Math.min(100, (this.getDifficultyAtZ(playerZ) / 1.0) * 100)),
     };
   }
 
@@ -629,26 +653,30 @@ export class SurfCourse {
     // =========================================================================
     const downhillThemeIdx = stageIdx % 4;
     const downhillThemes = ['TIMBERLINE GLADES', 'BOULDER RUN', 'POWDER BOWL', 'CHUTE SLALOM'];
-    const safeStart = stageIdx === 0 ? 34 : 18;
+    // Linear difficulty 0.0 (Stage 1: wide, open, forgiving) -> 1.0+ (deep stages: dense, tight, technical!)
+    const diff = Math.min(1.2, stageIdx * 0.16);
+    const safeStart = stageIdx === 0 ? 36 : 18;
     let curSide = rand(1) > 0.5 ? 1 : -1;
 
     const trailCorridors = []; // Array of trails; each trail is [{ x, z, halfWidth }]
 
     if (downhillThemeIdx === 0) {
-      // TIMBERLINE GLADES: Dense pine forest with one sinuous clearly flagged trail!
+      // TIMBERLINE GLADES: Starts breezy on Stage 1, linearly thickens & narrows into dense pro timber!
       const mainTrail = [];
-      for (let d = safeStart; d <= 272; d += 36) {
+      const gateStep = Math.round(42 - diff * 10); // 42m easy -> 30m fast slalom
+      const gateHalf = Math.max(4.8, 7.6 - diff * 2.3);
+      const swingBase = 7.5 + diff * 8.0;
+      for (let d = safeStart; d <= 272; d += gateStep) {
         const gz = zBase - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = valleyX + curSide * (11 + rand(d) * 14);
-        mainTrail.push({ x: gx, z: gz, halfWidth: 6.4 });
-        this._addSlalomGate(gx, gz, curSide > 0, 6.4);
+        const gx = valleyX + curSide * (swingBase + rand(d) * (7 + diff * 7));
+        mainTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
+        this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
         curSide *= -1;
       }
       this._addTrailRibbon(mainTrail);
       trailCorridors.push(mainTrail);
 
-      // Mid-forest bonus kicker right along the trail line
       const kz = zBase - 155;
       const kx = this._sampleTrailX(mainTrail, kz);
       this._addRamp({
@@ -656,7 +684,7 @@ export class SurfCourse {
         x: kx,
         z: kz,
         length: 19,
-        halfWidth: 6.4,
+        halfWidth: Math.max(5.4, 7.2 - diff * 1.4),
         peakHeight: 5.2,
         elevOffset: -0.3,
         rotY: -this.terrain.getValleySlopeX(kz) * 0.72,
@@ -665,32 +693,34 @@ export class SurfCourse {
       this._addRing(kx, this.terrain.getHeight(kx, kz - 25) + 9.2, kz - 25);
 
       this._scatterTerrainStage(
-        zBase - (stageIdx === 0 ? 26 : 12),
+        zBase - (stageIdx === 0 ? 30 : 12),
         zBase - 290,
         trailCorridors,
-        { mode: 'dense_timber', stageIdx }
+        { mode: 'dense_timber', stageIdx, diff }
       );
     } else if (downhillThemeIdx === 1) {
-      // BOULDER RUN: Granite rock avalanche field + SPLIT dual flagged trails (Left kicker line vs Right speed line)!
+      // BOULDER RUN: Granite rock avalanche field + SPLIT dual flagged trails
       const leftTrail = [];
       const rightTrail = [];
-      for (let d = safeStart; d <= 270; d += 40) {
+      const gateStep = Math.round(42 - diff * 8);
+      const gateHalfL = Math.max(4.8, 7.0 - diff * 1.8);
+      const gateHalfR = Math.max(5.2, 7.6 - diff * 1.9);
+      for (let d = safeStart; d <= 270; d += gateStep) {
         const gz = zBase - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
         const splitEnv = Math.sin(((d - safeStart) / Math.max(1, 270 - safeStart)) * Math.PI);
-        const spread = 12 + splitEnv * 14;
+        const spread = 11 + splitEnv * (11 + diff * 6);
         const lx = valleyX - spread + (rand(d + 2) - 0.5) * 4;
         const rx = valleyX + spread + (rand(d + 7) - 0.5) * 4;
-        leftTrail.push({ x: lx, z: gz, halfWidth: 6.2 });
-        rightTrail.push({ x: rx, z: gz, halfWidth: 6.8 });
-        this._addSlalomGate(lx, gz, true, 6.2);
-        this._addSlalomGate(rx, gz, false, 6.8);
+        leftTrail.push({ x: lx, z: gz, halfWidth: gateHalfL });
+        rightTrail.push({ x: rx, z: gz, halfWidth: gateHalfR });
+        this._addSlalomGate(lx, gz, true, gateHalfL);
+        this._addSlalomGate(rx, gz, false, gateHalfR);
       }
       this._addTrailRibbon(leftTrail);
       this._addTrailRibbon(rightTrail);
       trailCorridors.push(leftTrail, rightTrail);
 
-      // Bonus kickers on the left technical rock trail
       for (const kd of [112, 205]) {
         const kz = zBase - kd;
         const kx = this._sampleTrailX(leftTrail, kz);
@@ -699,7 +729,7 @@ export class SurfCourse {
           x: kx,
           z: kz,
           length: 18,
-          halfWidth: 6.0,
+          halfWidth: Math.max(5.2, 6.6 - diff * 1.2),
           peakHeight: 5.4,
           elevOffset: -0.3,
           rotY: -this.terrain.getValleySlopeX(kz) * 0.72,
@@ -711,16 +741,18 @@ export class SurfCourse {
       this._scatterTerrainStage(zBase - 14, zBase - 290, trailCorridors, {
         mode: 'boulder_field',
         stageIdx,
+        diff,
       });
     } else if (downhillThemeIdx === 2) {
-      // POWDER BOWL: Open big-air terrain park with 4 staggered kickers & aerial rings along a wide flagged jump trail!
+      // POWDER BOWL: Open big-air terrain park with 4 staggered kickers & aerial rings
       const parkTrail = [];
+      const gateHalf = Math.max(5.4, 7.8 - diff * 1.9);
       for (let d = safeStart; d <= 268; d += 42) {
         const gz = zBase - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = valleyX + curSide * (9 + rand(d) * 9);
-        parkTrail.push({ x: gx, z: gz, halfWidth: 7.2 });
-        this._addSlalomGate(gx, gz, curSide > 0, 7.2);
+        const gx = valleyX + curSide * (7 + diff * 5 + rand(d) * 8);
+        parkTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
+        this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
         curSide *= -1;
       }
       this._addTrailRibbon(parkTrail);
@@ -734,7 +766,7 @@ export class SurfCourse {
           x: kx,
           z: kz,
           length: 20,
-          halfWidth: 6.8,
+          halfWidth: Math.max(5.4, 7.2 - diff * 1.4),
           peakHeight: 5.8,
           elevOffset: -0.3,
           rotY: -this.terrain.getValleySlopeX(kz) * 0.72,
@@ -746,16 +778,19 @@ export class SurfCourse {
       this._scatterTerrainStage(zBase - 14, zBase - 290, trailCorridors, {
         mode: 'powder_bowl',
         stageIdx,
+        diff,
       });
     } else {
       // CHUTE SLALOM: Tight pine-walled speed chute with rapid-fire close-spaced slalom gates!
       const chuteTrail = [];
-      for (let d = safeStart; d <= 274; d += 28) {
+      const gateStep = Math.max(22, Math.round(30 - diff * 6));
+      const gateHalf = Math.max(4.6, 6.4 - diff * 1.5);
+      for (let d = safeStart; d <= 274; d += gateStep) {
         const gz = zBase - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = valleyX + curSide * (7 + rand(d) * 7.5);
-        chuteTrail.push({ x: gx, z: gz, halfWidth: 5.8 });
-        this._addSlalomGate(gx, gz, curSide > 0, 5.8);
+        const gx = valleyX + curSide * (6 + diff * 5 + rand(d) * 7);
+        chuteTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
+        this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
         curSide *= -1;
       }
       this._addTrailRibbon(chuteTrail);
@@ -764,6 +799,7 @@ export class SurfCourse {
       this._scatterTerrainStage(zBase - 14, zBase - 290, trailCorridors, {
         mode: 'chute_slalom',
         stageIdx,
+        diff,
       });
     }
 
@@ -817,52 +853,58 @@ export class SurfCourse {
     let side = rand(17) > 0.5 ? 1 : -1;
 
     // Ramp 1: Wide suspended entry wedge directly catching the cliff launch!
-    const len1 = 74;
-    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 4.8;
+    // Scales linearly from extra-wide 13.8m on Stage 1 down to sleek 9.8m on expert stages!
+    const rampHalfW = Math.max(9.2, 13.8 - diff * 3.4);
+    const rampPeakH = rampHalfW * 1.18;
+    const gapScale = 21 + diff * 11; // 21m gentle Stage 1 transfer -> 32m+ high-speed air-strafe!
+    const sideSpread = 9.5 + diff * 6.5;
+
+    const len1 = Math.round(78 - diff * 10);
+    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 4.5;
     this._addRamp({
       type: 'wedge',
       x: x1,
       z: zCur,
       length: len1,
-      halfWidth: 13.2,
-      peakHeight: 15.2,
+      halfWidth: Math.min(14.0, rampHalfW + 0.6),
+      peakHeight: Math.min(16.2, (rampHalfW + 0.6) * 1.16),
       elevOffset: -5.4,
       floating: true,
       rotY: -this.terrain.getValleySlopeX(zCur - len1 * 0.5) * 0.72,
-      lipLift: 1.15,
+      lipLift: 1.2,
     });
 
-    const zRing1 = zCur - len1 - 13;
-    const xRing1 = this.terrain.getValleyCenterX(zRing1) - side * 5.5;
+    const zRing1 = zCur - len1 - gapScale * 0.5;
+    const xRing1 = this.terrain.getValleyCenterX(zRing1) - side * 5.0;
     this._addRing(xRing1, nomY(zRing1) + 7.2, zRing1);
 
-    zCur -= len1 + 26;
+    zCur -= len1 + gapScale;
     side *= -1;
 
     if (surfThemeIdx === 0) {
-      // CLOUD CHASM: Alternating floating surf walls + final sky-wedge
+      // CLOUD CHASM: Alternating floating surf walls + final sky-wedge (scales tighter & wider offset per stage!)
       for (let s = 0; s < 2; s++) {
-        const len = 66;
+        const len = Math.round(68 - diff * 8);
         const cX = this.terrain.getValleyCenterX(zCur - len * 0.5);
         const rot = -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72;
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
-          x: cX + side * 12.5,
+          x: cX + side * sideSpread,
           z: zCur,
           length: len,
-          halfWidth: 11.8,
-          peakHeight: 14.0,
+          halfWidth: rampHalfW,
+          peakHeight: rampPeakH,
           elevOffset: -6.0,
           floating: true,
-          rotY: rot + side * 0.04,
-          lipLift: 1.1,
+          rotY: rot + side * (0.03 + diff * 0.04),
+          lipLift: 1.15,
         });
 
-        const zr = zCur - len - 13;
+        const zr = zCur - len - gapScale * 0.5;
         const xr = this.terrain.getValleyCenterX(zr);
         this._addRing(xr, nomY(zr) + 7.4, zr);
 
-        zCur -= len + 26;
+        zCur -= len + gapScale;
         side *= -1;
       }
 
@@ -873,27 +915,28 @@ export class SurfCourse {
         x: xFin,
         z: zCur,
         length: lenFin,
-        halfWidth: 12.0,
-        peakHeight: 14.2,
+        halfWidth: Math.max(10.0, rampHalfW + 0.4),
+        peakHeight: Math.max(11.8, (rampHalfW + 0.4) * 1.18),
         elevOffset: -4.8,
         floating: true,
         rotY: -this.terrain.getValleySlopeX(zCur - lenFin * 0.5) * 0.72,
         lipLift: 1.65,
       });
     } else if (surfThemeIdx === 1) {
-      // NEON VOID: Sweeping 3-segment CURVED SPIRAL ARC + final sky-wedge!
-      let arcX = this.terrain.getValleyCenterX(zCur) + side * 14;
+      // NEON VOID: Sweeping 3-segment CURVED SPIRAL ARC (curves sharper at higher difficulty!)
+      let arcX = this.terrain.getValleyCenterX(zCur) + side * (11.5 + diff * 4.0);
       let arcZ = zCur;
       let arcRot = -this.terrain.getValleySlopeX(arcZ) * 0.7;
       const segLen = 48;
+      const curveStep = 0.13 + diff * 0.06;
       for (let seg = 0; seg < 3; seg++) {
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
           x: arcX,
           z: arcZ,
           length: segLen,
-          halfWidth: 11.8,
-          peakHeight: 14.0,
+          halfWidth: rampHalfW,
+          peakHeight: rampPeakH,
           elevOffset: -5.8,
           floating: true,
           rotY: arcRot,
@@ -904,10 +947,10 @@ export class SurfCourse {
         }
         arcX -= Math.sin(arcRot) * (segLen - 2);
         arcZ -= Math.cos(arcRot) * (segLen - 2);
-        arcRot -= side * 0.16; // Smoothly curves across the neon void!
+        arcRot -= side * curveStep;
       }
 
-      const zFin = Math.min(arcZ - 26, zBase - 596);
+      const zFin = Math.min(arcZ - gapScale, zBase - 596);
       const lenFin = 68;
       const xFin = this.terrain.getValleyCenterX(zFin - lenFin * 0.5);
       this._addRing(xFin, nomY(zFin + 12) + 7.5, zFin + 12);
@@ -916,8 +959,8 @@ export class SurfCourse {
         x: xFin,
         z: zFin,
         length: lenFin,
-        halfWidth: 12.2,
-        peakHeight: 14.4,
+        halfWidth: Math.max(10.0, rampHalfW + 0.4),
+        peakHeight: Math.max(11.8, (rampHalfW + 0.4) * 1.18),
         elevOffset: -4.8,
         floating: true,
         rotY: -this.terrain.getValleySlopeX(zFin - lenFin * 0.5) * 0.72,
@@ -928,27 +971,25 @@ export class SurfCourse {
       const lenDD = 94;
       const cXDD = this.terrain.getValleyCenterX(zCur - lenDD * 0.5);
       const rotDD = -this.terrain.getValleySlopeX(zCur - lenDD * 0.5) * 0.72;
-      // Lower wide safety surf tier
       this._addRamp({
         type: side > 0 ? 'left_ramp' : 'right_ramp',
-        x: cXDD + side * 15,
+        x: cXDD + side * (13 + diff * 3),
         z: zCur,
         length: lenDD,
-        halfWidth: 12.2,
-        peakHeight: 14.4,
+        halfWidth: rampHalfW + 0.4,
+        peakHeight: (rampHalfW + 0.4) * 1.18,
         elevOffset: -6.8,
         floating: true,
         rotY: rotDD,
         lipLift: 1.1,
       });
-      // Upper bonus high-road surf tier!
       this._addRamp({
         type: side > 0 ? 'left_ramp' : 'right_ramp',
-        x: cXDD + side * 19,
+        x: cXDD + side * (17 + diff * 3),
         z: zCur - 6,
         length: lenDD - 12,
-        halfWidth: 9.2,
-        peakHeight: 10.8,
+        halfWidth: Math.max(7.6, rampHalfW - 2.2),
+        peakHeight: Math.max(9.0, (rampHalfW - 2.2) * 1.18),
         elevOffset: 1.6,
         floating: true,
         rotY: rotDD,
@@ -959,53 +1000,56 @@ export class SurfCourse {
         this._addRing(cXDD + side * 12, nomY(zr) + 9.2, zr);
       }
 
-      zCur -= lenDD + 24;
+      zCur -= lenDD + gapScale;
       side *= -1;
       for (let s = 0; s < 2; s++) {
         const len = 62;
-        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + (s === 1 ? 0 : side * 10.5);
+        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + (s === 1 ? 0 : side * sideSpread);
         this._addRamp({
           type: 'wedge',
           x: xW,
           z: zCur,
           length: len,
-          halfWidth: 11.8,
-          peakHeight: 14.0,
+          halfWidth: rampHalfW,
+          peakHeight: rampPeakH,
           elevOffset: s === 1 ? -4.8 : -5.6,
           floating: true,
           rotY: -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72,
           lipLift: s === 1 ? 1.7 : 1.15,
         });
         if (s === 0) {
-          const zr = zCur - len - 12;
+          const zr = zCur - len - gapScale * 0.5;
           this._addRing(this.terrain.getValleyCenterX(zr), nomY(zr) + 7.2, zr);
         }
-        zCur -= len + 24;
+        zCur -= len + gapScale;
       }
     } else {
       // AURORA ABYSS: Rapid 4-ramp air-strafe transfer ladder suspended over glowing emerald void!
+      const ladderGap = Math.max(18, gapScale - 4);
       for (let s = 0; s < 4; s++) {
         const len = 46;
         const isLast = s === 3;
-        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + (isLast ? 0 : side * 13.5);
+        const xW =
+          this.terrain.getValleyCenterX(zCur - len * 0.5) +
+          (isLast ? 0 : side * (11 + diff * 5.5));
         this._addRamp({
           type: 'wedge',
           x: xW,
           z: zCur,
           length: len,
-          halfWidth: 11.4,
-          peakHeight: 13.6,
+          halfWidth: rampHalfW,
+          peakHeight: rampPeakH,
           elevOffset: isLast ? -4.8 : -5.8,
           floating: true,
           rotY: -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72,
           lipLift: isLast ? 1.7 : 1.15,
         });
         if (!isLast) {
-          const zr = zCur - len - 11;
+          const zr = zCur - len - ladderGap * 0.5;
           const xr = this.terrain.getValleyCenterX(zr);
           this._addRing(xr, nomY(zr) + 7.2, zr);
         }
-        zCur -= len + 20;
+        zCur -= len + ladderGap;
         side *= -1;
       }
     }
@@ -1259,16 +1303,20 @@ export class SurfCourse {
    * along every flagged ski trail!
    */
   _scatterTerrainStage(zStart, zEnd, trailCorridors, cfg) {
-    const { mode, stageIdx } = cfg;
-    const stepZ = mode === 'dense_timber' || mode === 'chute_slalom' ? 7.5 : 10;
+    const { mode, stageIdx, diff = 0 } = cfg;
+    // Linear difficulty scaling: Stage 1 starts breezy & open, thickening smoothly as stageIdx climbs!
+    const stepZ =
+      mode === 'dense_timber' || mode === 'chute_slalom'
+        ? Math.max(6.2, 11.0 - diff * 4.2)
+        : Math.max(7.8, 12.2 - diff * 3.6);
     const perRow =
       mode === 'dense_timber'
-        ? Math.min(13, 10 + stageIdx)
+        ? Math.min(14, Math.round(6 + diff * 7.5))
         : mode === 'chute_slalom'
-        ? Math.min(12, 9 + stageIdx)
+        ? Math.min(13, Math.round(6 + diff * 6.5))
         : mode === 'boulder_field'
-        ? Math.min(9, 7 + stageIdx)
-        : 6; // powder_bowl: open center, dense borders
+        ? Math.min(10, Math.round(5 + diff * 5.0))
+        : Math.round(5 + diff * 3.0);
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
@@ -1281,17 +1329,17 @@ export class SurfCourse {
 
         let offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.9);
         if (mode === 'powder_bowl') {
-          // Keep the big-air terrain park center wide open and push timber densely onto the flanks!
           const side = r1 > 0.5 ? 1 : -1;
-          offsetX = side * (22 + r2 * (WORLD.CANYON_HALF_WIDTH - 16));
+          offsetX = side * (Math.max(15, 25 - diff * 8) + r2 * (WORLD.CANYON_HALF_WIDTH - 16));
         }
 
         const x = valleyX + offsetX;
         const zOff = z + (r2 - 0.5) * 6.5;
 
-        // Keep carved playable corridors along every flagged trail!
+        // Carved trail corridor linearly tightens from generous 9.6m -> crisp technical 5.8m!
         let inCorridor = false;
-        const pad = mode === 'chute_slalom' ? 6.6 : mode === 'dense_timber' ? 7.4 : 8.2;
+        const basePad = mode === 'chute_slalom' ? 7.8 : mode === 'dense_timber' ? 9.4 : 9.6;
+        const pad = Math.max(5.6, basePad - diff * 2.8);
         for (const tr of trailCorridors) {
           const tx = this._sampleTrailX(tr, zOff);
           if (Math.abs(x - tx) < pad) {
@@ -2257,9 +2305,12 @@ export class SurfCourse {
   }
 
   _scatterForest(zStart, zEnd) {
-    const stepZ = 14;
-    const count = this.map.treeDensity ?? 4;
+    const diff = this.getDifficultyAtZ((zStart + zEnd) * 0.5);
+    const stepZ = Math.max(9.5, 16.5 - diff * 5.5); // Starts spacious, gets progressively denser!
+    const baseCount = this.map.treeDensity ?? 4;
+    const count = Math.min(10, Math.round(Math.max(2, baseCount - 1) + diff * 4.5));
     const theme = this.map.obstacleTheme || 'alpine';
+    const rampPad = Math.max(9.5, 14.0 - diff * 3.5);
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
@@ -2275,7 +2326,7 @@ export class SurfCourse {
         const zOff = z + (r2 - 0.5) * 10;
 
         if (zOff > -65 && Math.abs(offsetX) < 26) continue;
-        if (this._isNearAnyRamp(x, zOff, 12.5)) continue;
+        if (this._isNearAnyRamp(x, zOff, rampPad)) continue;
 
         const y = this.terrain.getHeight(x, zOff);
         const isRock = r2 > 0.76;

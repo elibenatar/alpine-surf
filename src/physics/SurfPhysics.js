@@ -67,6 +67,8 @@ export class SurfPhysics {
     // Run stats & crash state
     this.score = 0;
     this.distance = 0;
+    this.lastEndlessZone = 1;
+    this.difficulty = 0;
     this.topSpeedKmh = 0;
     this.bestCombo = 0;
     this.crashed = false;
@@ -115,6 +117,8 @@ export class SurfPhysics {
 
     this.score = 0;
     this.distance = 0;
+    this.lastEndlessZone = 1;
+    this.difficulty = 0;
     this.topSpeedKmh = 0;
     this.bestCombo = 0;
     this.crashed = false;
@@ -157,6 +161,7 @@ export class SurfPhysics {
 
     this.prevState = this.state;
     const prevSpeed = this.vel.length();
+    this.difficulty = this.course.getDifficultyAtZ(this.pos.z);
 
     if (input.jumpPressed) {
       this.jumpBuffer = SURF_PHYSICS.JUMP_BUFFER_TIME;
@@ -342,10 +347,12 @@ export class SurfPhysics {
         this._stepAirTricks(dt, input, strafeInput, actualYawRate);
       }
 
-      // Progressive high-speed aerodynamic drag (preserves snappy air-strafe turning while keeping speed readable!)
+      // Progressive high-speed aerodynamic drag (scales linearly with distance difficulty so late zones feel faster!)
+      const dynDragThreshold = SURF_PHYSICS.AIR_DRAG_THRESHOLD - 3.0 + this.difficulty * 9.0;
+      const dynMaxVel = SURF_PHYSICS.MAX_VELOCITY - 4.0 + this.difficulty * 14.0;
       const spd = this.vel.length();
-      if (spd > SURF_PHYSICS.AIR_DRAG_THRESHOLD) {
-        const excess = spd - SURF_PHYSICS.AIR_DRAG_THRESHOLD;
+      if (spd > dynDragThreshold) {
+        const excess = spd - dynDragThreshold;
         const dragFactor = onSurfRamp
           ? SURF_PHYSICS.SURF_RAMP_DRAG * dt
           : SURF_PHYSICS.AIR_HIGH_SPEED_DRAG * excess * dt;
@@ -354,8 +361,8 @@ export class SurfPhysics {
 
       // Clamp to max velocity & prevent excessive upward ballooning
       const postSpd = this.vel.length();
-      if (postSpd > SURF_PHYSICS.MAX_VELOCITY) {
-        this.vel.multiplyScalar(SURF_PHYSICS.MAX_VELOCITY / postSpd);
+      if (postSpd > dynMaxVel) {
+        this.vel.multiplyScalar(dynMaxVel / postSpd);
       }
       if (this.vel.y > 18.5) {
         this.vel.y = 18.5;
@@ -390,11 +397,20 @@ export class SurfPhysics {
     const stageCrossed = this.course.checkStageTransition(this.pos.z);
     if (stageCrossed) {
       const isClearingSurf = stageCrossed.zone === 'downhill';
-      const bonus = isClearingSurf ? 1200 : 500;
+      const baseBonus = isClearingSurf ? 1200 : 500;
+      const bonus = Math.round(baseBonus * (1 + this.difficulty * 0.85));
       this.score += bonus;
       this.comboMultiplier = Math.min(8.0, this.comboMultiplier + (isClearingSurf ? 0.5 : 0.25));
       this.comboDecayTimer = 5.5;
       this._emit('stage_transition', { ...stageCrossed, bonus });
+    } else if (this.course.map.mode !== 'staged') {
+      const zoneLvl = Math.floor(this.distance / 700) + 1;
+      if (zoneLvl > this.lastEndlessZone) {
+        this.lastEndlessZone = zoneLvl;
+        const bonus = Math.round(400 * zoneLvl);
+        this.score += bonus;
+        this._emit('zone_level_up', { level: zoneLvl, bonus });
+      }
     }
 
     const hitRing = this.course.checkRings(this.pos);
@@ -661,11 +677,13 @@ export class SurfPhysics {
       this.vel.z += (targetVz - this.vel.z) * alignRate;
     }
 
-    // Low-end snow acceleration curve: snappy recovery back into the groove speed (~135 km/h)
-    // without inflating high-speed top end!
+    // Low-end snow acceleration curve: scales smoothly with linear difficulty so Stage 1 feels approachable
+    // and deeper stages ramp into blistering high-speed downhill runs!
+    const dynGroove = SURF_PHYSICS.GROOVE_SPEED - 2.0 + this.difficulty * 7.0;
+    const dynMaxSnow = SURF_PHYSICS.MAX_SNOW_SPEED - 3.0 + this.difficulty * 10.0;
     const curSnowSpd = this.vel.length();
-    if (!this.onStartDeck && !input.back && curSnowSpd < SURF_PHYSICS.GROOVE_SPEED) {
-      const deficit = 1 - curSnowSpd / SURF_PHYSICS.GROOVE_SPEED;
+    if (!this.onStartDeck && !input.back && curSnowSpd < dynGroove) {
+      const deficit = 1 - curSnowSpd / dynGroove;
       const recoveryAccel = SURF_PHYSICS.LOW_END_SNOW_BOOST * Math.pow(deficit, 0.85);
       this.vel.x += fwdX * recoveryAccel * dt;
       this.vel.z += fwdZ * recoveryAccel * dt;
@@ -698,12 +716,11 @@ export class SurfPhysics {
 
     const spd = this.vel.length();
     if (spd > 18) {
-      // Only ramp aerodynamic drag in once moving briskly so low-speed carving feels free & snappy
       const dragScale = Math.min(1, (spd - 18) / 18);
       const drag = SURF_PHYSICS.SNOW_BASE_DRAG * spd * dragScale * dt;
       this.vel.multiplyScalar(Math.max(0, 1 - drag));
     }
-    if (spd > SURF_PHYSICS.MAX_SNOW_SPEED && !onKicker) {
+    if (spd > dynMaxSnow && !onKicker) {
       this.vel.multiplyScalar(1 - 1.15 * dt);
     }
 
