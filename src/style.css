@@ -528,6 +528,108 @@ kbd {
   margin-bottom: 16px;
 }
 
+.map-grid.gauntlet-only {
+  grid-template-columns: 1fr;
+  margin-bottom: 14px;
+}
+
+.section-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-advanced {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 4px 10px;
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-advanced:hover,
+.btn-advanced.active {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: rgba(255, 190, 59, 0.14);
+}
+
+.advanced-panel {
+  text-align: left;
+  background: rgba(7, 16, 30, 0.72);
+  border: 1px solid rgba(255, 190, 59, 0.32);
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.adv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+}
+
+.adv-group-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-dim);
+  margin: 8px 0 6px;
+}
+
+.chunk-pill-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chunk-pill {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  padding: 6px 10px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.chunk-pill:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: var(--cyan);
+}
+
+.chunk-pill.active {
+  background: rgba(56, 232, 255, 0.18);
+  border-color: var(--cyan);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(56, 232, 255, 0.28);
+}
+
+.chunk-pill.active.downhill {
+  background: rgba(255, 190, 59, 0.2);
+  border-color: var(--gold);
+  box-shadow: 0 0 12px rgba(255, 190, 59, 0.28);
+}
+
 .map-card-featured {
   grid-column: 1 / -1;
   background: linear-gradient(135deg, rgba(255, 190, 59, 0.12), rgba(56, 232, 255, 0.08));

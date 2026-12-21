@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MAPS } from './config.js';
+import { MAPS, GAUNTLET_CHUNKS } from './config.js';
 import { AlpineTerrain } from './world/Terrain.js';
 import { SurfCourse } from './world/SurfCourse.js';
 import { SurfPhysics } from './physics/SurfPhysics.js';
@@ -428,6 +428,9 @@ class AlpineSurfGame {
       btn.addEventListener('click', () => selectMap(btn.dataset.map));
     });
 
+    // Advanced Chunk Test Selector (auto-populated from GAUNTLET_CHUNKS so future chunks appear automatically!)
+    this._bindAdvancedChunkSelector();
+
     document.getElementById('btn-rider-snowboard').addEventListener('click', () => selectRider('snowboard'));
     document.getElementById('btn-rider-skier').addEventListener('click', () => selectRider('skier'));
 
@@ -462,6 +465,72 @@ class AlpineSurfGame {
     if (btnMobPause) btnMobPause.addEventListener('click', () => this.pauseGame());
     const btnMobRestart = document.getElementById('btn-mobile-restart');
     if (btnMobRestart) btnMobRestart.addEventListener('click', () => this.startRun(false));
+  }
+
+  _bindAdvancedChunkSelector() {
+    const btnAdv = document.getElementById('btn-advanced-toggle');
+    const panel = document.getElementById('advanced-chunk-panel');
+    const btnAll = document.getElementById('btn-chunk-all');
+    const downGrid = document.getElementById('adv-downhill-grid');
+    const surfGrid = document.getElementById('adv-surf-grid');
+    const badge = document.getElementById('gauntlet-mode-badge');
+    if (!btnAdv || !panel || !btnAll || !downGrid || !surfGrid) return;
+
+    btnAdv.addEventListener('click', () => {
+      const open = panel.classList.toggle('hidden') === false;
+      btnAdv.classList.toggle('active', open);
+    });
+
+    const applyChunkLock = (lock) => {
+      this.course.setChunkLock(lock);
+      btnAll.classList.toggle('active', !lock);
+      panel.querySelectorAll('.chunk-pill[data-kind]').forEach((el) => {
+        const match =
+          lock &&
+          el.dataset.kind === lock.kind &&
+          Number(el.dataset.idx) === lock.themeIdx;
+        el.classList.toggle('active', Boolean(match));
+      });
+      if (badge) {
+        if (!lock) {
+          badge.textContent = 'STAGE RUN · ALL CHUNKS';
+        } else {
+          const list = lock.kind === 'downhill' ? GAUNTLET_CHUNKS.downhill : GAUNTLET_CHUNKS.surf;
+          const entry = list[lock.themeIdx];
+          badge.textContent = `TEST · ${entry ? entry.name : 'CHUNK'}`;
+        }
+      }
+      // Refresh live 3D menu preview immediately!
+      this.terrain.reset();
+      this.course.reset();
+      this.course.update(0, 0);
+      this.terrain.update(0);
+      this.physics.reset(this.selectedRider);
+      this.rider.update(this.physics, 0.016);
+    };
+
+    const makePill = (kind, item) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chunk-pill ${kind}`;
+      btn.dataset.kind = kind;
+      btn.dataset.idx = String(item.idx);
+      btn.title = item.desc || item.name;
+      btn.textContent = `${item.icon} ${item.name}`;
+      btn.addEventListener('click', () => applyChunkLock({ kind, themeIdx: item.idx }));
+      return btn;
+    };
+
+    downGrid.innerHTML = '';
+    for (const item of GAUNTLET_CHUNKS.downhill) {
+      downGrid.appendChild(makePill('downhill', item));
+    }
+    surfGrid.innerHTML = '';
+    for (const item of GAUNTLET_CHUNKS.surf) {
+      surfGrid.appendChild(makePill('surf', item));
+    }
+
+    btnAll.addEventListener('click', () => applyChunkLock(null));
   }
 
   _syncModeButton(isMobile) {
@@ -532,9 +601,19 @@ class AlpineSurfGame {
     this.hud.setSelectedMap(this.selectedMap);
     this.hud.setSelectedRider(this.selectedRider);
     const mapTitle = MAPS[this.selectedMap].name;
+    const lock = this.course.chunkLock;
+    const lockName = lock
+      ? (lock.kind === 'downhill'
+          ? GAUNTLET_CHUNKS.downhill[lock.themeIdx]?.name
+          : GAUNTLET_CHUNKS.surf[lock.themeIdx]?.name) || 'TEST CHUNK'
+      : null;
     this.hud.pushToast(
-      this.touch.isMobile ? `${mapTitle} · HOLD & SLIDE!` : `${mapTitle} · DROP IN!`,
-      'cyan'
+      lockName
+        ? `TEST · ${lockName}`
+        : this.touch.isMobile
+        ? `${mapTitle} · HOLD & SLIDE!`
+        : `${mapTitle} · DROP IN!`,
+      lockName ? 'gold' : 'cyan'
     );
 
     if (tryLock && !this.touch.isMobile) {
@@ -565,8 +644,8 @@ class AlpineSurfGame {
     this.terrain.reset();
     this.course.reset();
     this.particles.reset();
-    this.terrain.update(0);
     this.course.update(0, 0);
+    this.terrain.update(0);
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
     this.hud.showScreen('menu');

@@ -199,3 +199,23 @@ export const RIDER_PROFILES = {
     grabs: ['MUTE GRAB', 'SAFETY GRAB', 'JAPAN AIR', 'SPREAD EAGLE', 'TAIL GRAB'],
   },
 };
+
+/**
+ * Single source of truth for Alpine Gauntlet chunk archetypes.
+ * Adding a new downhill or surf chunk here automatically adds it to the menu's Advanced selector!
+ */
+export const GAUNTLET_CHUNKS = {
+  downhill: [
+    { idx: 0, id: 'timberline', name: 'TIMBERLINE GLADES', icon: '🌲', desc: 'Dense pines, flagged trail & side-path logs' },
+    { idx: 1, id: 'terrain_park', name: 'TERRAIN PARK', icon: '🏂', desc: 'All rail shapes, twin combos & kickers' },
+    { idx: 2, id: 'boulder_run', name: 'BOULDER RUN', icon: '🪨', desc: 'Avalanche boulders & split dual lines' },
+    { idx: 3, id: 'powder_bowl', name: 'POWDER BOWL', icon: '🏔️', desc: 'Open powder kickers & steel jibs' },
+    { idx: 4, id: 'chute_slalom', name: 'CHUTE SLALOM', icon: '❄️', desc: 'Tight pine speed chute & slalom gates' },
+  ],
+  surf: [
+    { idx: 0, id: 'cloud_chasm', name: 'CLOUD CHASM', icon: '☁️', desc: 'Floating surf walls over clouds' },
+    { idx: 1, id: 'neon_void', name: 'NEON VOID', icon: '🟣', desc: 'Curved spiral arcs over plasma abyss' },
+    { idx: 2, id: 'lava_rift', name: 'LAVA RIFT', icon: '🔥', desc: 'Double-decker walls over magma' },
+    { idx: 3, id: 'aurora_abyss', name: 'AURORA ABYSS', icon: '🌌', desc: 'Emerald surf canyon under northern lights' },
+  ],
+};

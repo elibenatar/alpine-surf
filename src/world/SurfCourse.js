@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD, MAPS } from '../config.js';
+import { WORLD, MAPS, GAUNTLET_CHUNKS } from '../config.js';
 
 /**
  * Generates and manages map-themed CS-Surf courses:
@@ -29,6 +29,7 @@ export class SurfCourse {
     this.nextTimelineZ = 0;
     this.nextChunkIdx = 0;
     this.nextSpawnChunkIdx = 0;
+    this.chunkLock = null; // null = full rotation, or { kind: 'downhill' | 'surf', themeIdx }
     this._weatherState = 'clear';
     this._weatherHoldLeft = 1;
 
@@ -52,6 +53,10 @@ export class SurfCourse {
     this.map = mapConfig || MAPS.glacier;
     this._applyMapMaterials();
     this.reset();
+  }
+
+  setChunkLock(lock) {
+    this.chunkLock = lock || null;
   }
 
   _buildSurfTexture(rc) {
@@ -378,9 +383,29 @@ export class SurfCourse {
     this._weatherHoldLeft = 1;
 
     if (this.map.mode === 'staged') {
-      // Pre-populate timeline well ahead of terrain chunks before spawning the starting gate!
-      this._ensureTimelineToZ(-3400);
-      this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
+      if (this.chunkLock && this.chunkLock.kind === 'surf') {
+        // Reserve a solid snow launch apron (z = 0..-48) straight into the selected surf chasm!
+        this.nextTimelineZ = -48;
+        this._ensureTimelineToZ(-3400);
+        const xLaunch = this.terrain.getValleyCenterX(-34);
+        this._addRamp({
+          type: 'kicker',
+          x: xLaunch,
+          z: -20,
+          length: 28,
+          halfWidth: 46.0,
+          peakHeight: 7.4,
+          elevOffset: -0.3,
+          floating: true,
+          rotY: -this.terrain.getValleySlopeX(-34) * 0.72,
+          lipLift: 0,
+        });
+        this._addStagePortal(this.terrain.getValleyCenterX(-48), -48, 'surf');
+      } else {
+        // Pre-populate timeline well ahead of terrain chunks before spawning the starting gate!
+        this._ensureTimelineToZ(-3400);
+        this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
+      }
     } else {
       this._buildStartPlatform();
     }
@@ -507,19 +532,15 @@ export class SurfCourse {
    */
   _ensureTimelineToZ(targetZ) {
     if (this.map.mode !== 'staged') return;
-    const downhillThemes = [
-      'TIMBERLINE GLADES',
-      'TERRAIN PARK',
-      'BOULDER RUN',
-      'POWDER BOWL',
-      'CHUTE SLALOM',
-    ];
-    const surfThemes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT', 'AURORA ABYSS'];
+    const downhillList = GAUNTLET_CHUNKS.downhill;
+    const surfList = GAUNTLET_CHUNKS.surf;
     const weatherStates = ['clear', 'light', 'medium'];
 
     while (this.nextTimelineZ > targetZ) {
       const idx = this.nextChunkIdx++;
-      const isDownhill = idx % 2 === 0;
+      const isDownhill = this.chunkLock
+        ? this.chunkLock.kind === 'downhill'
+        : idx % 2 === 0;
       const stageIdx = Math.floor(idx / 2);
       const stageNum = stageIdx + 1;
 
@@ -548,8 +569,14 @@ export class SurfCourse {
       this._weatherHoldLeft--;
 
       const diff = Math.min(1.25, stageIdx * 0.16);
-      const downhillThemeIdx = stageIdx % downhillThemes.length;
-      const surfThemeIdx = stageIdx % surfThemes.length;
+      const downhillThemeIdx =
+        this.chunkLock && this.chunkLock.kind === 'downhill'
+          ? this.chunkLock.themeIdx % downhillList.length
+          : stageIdx % downhillList.length;
+      const surfThemeIdx =
+        this.chunkLock && this.chunkLock.kind === 'surf'
+          ? this.chunkLock.themeIdx % surfList.length
+          : stageIdx % surfList.length;
 
       this.chunkTimeline.push({
         index: idx,
@@ -561,9 +588,9 @@ export class SurfCourse {
         length,
         diff,
         downhillThemeIdx,
-        downhillTheme: downhillThemes[downhillThemeIdx],
+        downhillTheme: downhillList[downhillThemeIdx].name,
         surfThemeIdx,
-        surfTheme: surfThemes[surfThemeIdx],
+        surfTheme: surfList[surfThemeIdx].name,
         weather: this._weatherState,
       });
     }
@@ -573,9 +600,15 @@ export class SurfCourse {
     if (this.map.mode !== 'staged') return null;
     if (z > 0) {
       this._ensureTimelineToZ(-2400);
-      return this.chunkTimeline[0] || null;
+      return this.chunkTimeline[0] && z <= this.chunkTimeline[0].zStart
+        ? this.chunkTimeline[0]
+        : null;
     }
     this._ensureTimelineToZ(z - 2200);
+    // Keep launch apron ahead of surf chunk 0 solid snow!
+    if (this.chunkTimeline[0] && z > this.chunkTimeline[0].zStart) {
+      return null;
+    }
     for (let i = 0; i < this.chunkTimeline.length; i++) {
       const ch = this.chunkTimeline[i];
       if (z <= ch.zStart && z > ch.zEnd) return ch;
