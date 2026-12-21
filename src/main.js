@@ -60,6 +60,7 @@ class AlpineSurfGame {
     this.course.update(0, 0);
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
+    this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
 
     // Fixed-timestep loop
@@ -250,7 +251,8 @@ class AlpineSurfGame {
       } else if (type === 'ring') {
         this.sound.playRingBoost();
         this.particles.burst(this.physics.pos, 32, 0xffcf40, 14);
-        this.hud.pushToast(`RING BOOST +${data.points}`, 'gold');
+        const trickName = this.rider.triggerRingTrick();
+        this.hud.pushToast(`${trickName}! +${data.points}`, 'gold');
       } else if (type === 'trick_pop') {
         this.sound.playTrickPop();
       } else if (type === 'trick_banked') {
@@ -448,6 +450,7 @@ class AlpineSurfGame {
 
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
+    this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
 
     // Snap camera behind rider cleanly

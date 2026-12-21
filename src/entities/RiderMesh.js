@@ -8,13 +8,15 @@ export class RiderMesh {
   constructor(scene) {
     this.scene = scene;
     this.root = new THREE.Group();
-    this.tiltGroup = new THREE.Group(); // Aligns to terrain / surf ramp normal
-    this.spinGroup = new THREE.Group(); // Yaw heading & aerial spins
-    this.flipGroup = new THREE.Group(); // Flips & carving lean
+    this.tiltGroup = new THREE.Group();     // Aligns to terrain / surf ramp normal
+    this.spinGroup = new THREE.Group();     // Yaw heading & aerial spins
+    this.flipGroup = new THREE.Group();     // Flips & carving lean
+    this.flourishGroup = new THREE.Group(); // Purely cosmetic ring-boost tricks (zero physics/crash impact!)
 
     this.root.add(this.tiltGroup);
     this.tiltGroup.add(this.spinGroup);
     this.spinGroup.add(this.flipGroup);
+    this.flipGroup.add(this.flourishGroup);
 
     this.scene.add(this.root);
 
@@ -25,14 +27,49 @@ export class RiderMesh {
     this._worldUp = new THREE.Vector3(0, 1, 0);
     this._crashTumble = new THREE.Vector3();
 
+    // Purely cosmetic ring-trick animation state
+    this.ringTrick = null; // { id, name, elapsed, duration, dir }
+    this._trickBag = [];
+
     this.setRiderType('snowboard');
+  }
+
+  triggerRingTrick() {
+    if (this._trickBag.length === 0) {
+      this._trickBag = [
+        { id: 'cork360', name: 'CORK 360', duration: 0.48 },
+        { id: 'barrelRoll', name: 'BARREL ROLL', duration: 0.46 },
+        { id: 'tailWhip', name: 'TAIL WHIP', duration: 0.48 },
+        { id: 'superman', name: 'SUPERMAN', duration: 0.50 },
+        { id: 'heli720', name: 'HELI 720', duration: 0.52 },
+        { id: 'mistyFlip', name: 'MISTY FLIP', duration: 0.52 },
+      ];
+      for (let i = this._trickBag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this._trickBag[i], this._trickBag[j]] = [this._trickBag[j], this._trickBag[i]];
+      }
+    }
+    const pick = this._trickBag.pop();
+    this.ringTrick = {
+      ...pick,
+      elapsed: 0,
+      dir: Math.random() > 0.5 ? 1 : -1,
+    };
+    return pick.name;
+  }
+
+  clearRingTrick() {
+    this.ringTrick = null;
+    this.flourishGroup.rotation.set(0, 0, 0);
+    this.flourishGroup.position.set(0, 0, 0);
   }
 
   setRiderType(type) {
     this.riderType = type;
-    while (this.flipGroup.children.length > 0) {
-      const child = this.flipGroup.children[0];
-      this.flipGroup.remove(child);
+    this.clearRingTrick();
+    while (this.flourishGroup.children.length > 0) {
+      const child = this.flourishGroup.children[0];
+      this.flourishGroup.remove(child);
     }
 
     if (type === 'skier') {
@@ -178,7 +215,7 @@ export class RiderMesh {
 
     // Offset so y=0 is bottom of board
     model.position.y = -0.88;
-    this.flipGroup.add(model);
+    this.flourishGroup.add(model);
 
     this.parts = { model, boardGroup, body, torsoGroup, armL, armR, headGroup };
   }
@@ -304,7 +341,7 @@ export class RiderMesh {
     torsoGroup.add(armL, armR);
 
     model.position.y = -0.88;
-    this.flipGroup.add(model);
+    this.flourishGroup.add(model);
 
     this.parts = { model, skiL, skiR, body, torsoGroup, armL, armR, headGroup };
   }
@@ -328,6 +365,7 @@ export class RiderMesh {
 
     // 3. Crash ragdoll tumble vs athletic riding pose
     if (physics.crashed) {
+      this.clearRingTrick();
       this._crashTumble.x += dt * 7.5;
       this._crashTumble.z += dt * 5.2;
       this.flipGroup.rotation.set(this._crashTumble.x, 0, this._crashTumble.z);
@@ -352,6 +390,7 @@ export class RiderMesh {
     torsoGroup.rotation.x = tuckPitch - (physics.isGrabbing ? 0.45 : 0);
 
     if (this.riderType === 'snowboard') {
+      boardGroup.rotation.set(0, 0, 0);
       if (physics.isGrabbing) {
         // Reach down to grab board edge!
         armL.rotation.set(-0.7, 0, 0.35);
@@ -361,12 +400,10 @@ export class RiderMesh {
         // Low stylish surf stance with arms outstretched for balance
         armL.rotation.set(0.15, 0, 1.05);
         armR.rotation.set(-0.15, 0, -1.05);
-        boardGroup.rotation.z = 0;
       } else {
         const balance = physics.carveLean * 0.45;
         armL.rotation.set(0, 0, 0.55 - balance);
         armR.rotation.set(0, 0, -0.55 - balance);
-        boardGroup.rotation.z = 0;
       }
     } else {
       // Skier poses
@@ -393,6 +430,94 @@ export class RiderMesh {
         skiL.rotation.set(0, 0, edge);
         skiR.rotation.set(0, 0, edge);
       }
+    }
+
+    // 5. Purely cosmetic Ring-Boost Trick flourish (always completes cleanly back to upright!)
+    this._applyRingTrickFlourish(dt);
+  }
+
+  _applyRingTrickFlourish(dt) {
+    if (!this.ringTrick) {
+      this.flourishGroup.rotation.set(0, 0, 0);
+      this.flourishGroup.position.set(0, 0, 0);
+      return;
+    }
+
+    this.ringTrick.elapsed += dt;
+    const rawT = this.ringTrick.elapsed / this.ringTrick.duration;
+    if (rawT >= 1) {
+      this.clearRingTrick();
+      return;
+    }
+
+    // Smooth ease-in-out progress (0 -> 1) and bell envelope (0 -> 1 -> 0)
+    const ease = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
+    const bell = Math.sin(rawT * Math.PI);
+    const dir = this.ringTrick.dir;
+    const id = this.ringTrick.id;
+
+    const { body, torsoGroup, armL, armR, skiL, skiR, boardGroup } = this.parts;
+
+    // Subtle visual pop lift during flourish
+    this.flourishGroup.position.set(0, bell * 0.45, 0);
+    this.flourishGroup.rotation.set(0, 0, 0);
+
+    if (id === 'cork360') {
+      // Stylish tilted 360 cork spin
+      this.flourishGroup.rotation.set(bell * 0.48, dir * ease * Math.PI * 2, dir * bell * 0.55);
+      armL.rotation.set(-0.9 * bell, 0, 0.85 * bell);
+      armR.rotation.set(-0.9 * bell, 0, -0.85 * bell);
+      body.position.y -= bell * 0.16;
+    } else if (id === 'barrelRoll') {
+      // Snappy 360 lateral barrel roll
+      this.flourishGroup.rotation.set(0, 0, dir * ease * Math.PI * 2);
+      body.position.y -= bell * 0.22;
+      armL.rotation.set(-0.6, 0, 0.2);
+      armR.rotation.set(-0.6, 0, -0.2);
+    } else if (id === 'tailWhip') {
+      // Board or skis whip a crisp 360 underneath while rider stays balanced upright
+      this.flourishGroup.rotation.set(0, 0, dir * bell * 0.16);
+      armL.rotation.set(0, 0, 1.35 * bell);
+      armR.rotation.set(0, 0, -1.35 * bell);
+      body.position.y += bell * 0.12;
+      if (this.riderType === 'snowboard' && boardGroup) {
+        boardGroup.rotation.y = dir * ease * Math.PI * 2;
+        boardGroup.rotation.z = bell * 0.22;
+      } else if (skiL && skiR) {
+        skiL.rotation.y = dir * ease * Math.PI * 2;
+        skiR.rotation.y = -dir * ease * Math.PI * 2;
+      }
+    } else if (id === 'superman') {
+      // Explosive mid-air Superman body extension!
+      this.flourishGroup.rotation.set(-bell * 0.92, 0, 0);
+      torsoGroup.rotation.x -= bell * 0.55;
+      armL.rotation.set(-2.65 * bell, 0, 0.18 * bell);
+      armR.rotation.set(-2.65 * bell, 0, -0.18 * bell);
+      if (this.riderType === 'snowboard' && boardGroup) {
+        boardGroup.rotation.x = bell * 0.55;
+      } else if (skiL && skiR) {
+        skiL.rotation.x = bell * 0.65;
+        skiR.rotation.x = bell * 0.65;
+      }
+    } else if (id === 'heli720') {
+      // Ultra-fast upright 720 helicopter double spin
+      this.flourishGroup.rotation.set(0, dir * ease * Math.PI * 4, 0);
+      armL.rotation.set(-0.3, 0, 1.4 * bell);
+      armR.rotation.set(-0.3, 0, -1.4 * bell);
+      if (skiL && skiR) {
+        skiL.rotation.z = -0.35 * bell;
+        skiR.rotation.z = 0.35 * bell;
+      }
+    } else if (id === 'mistyFlip') {
+      // Fast cosmetic diagonal corked flip (always finishes cleanly upright at rawT = 1)
+      this.flourishGroup.rotation.set(
+        -ease * Math.PI * 2,
+        dir * ease * Math.PI * 2,
+        dir * bell * 0.42
+      );
+      body.position.y -= bell * 0.25;
+      armL.rotation.set(-1.1 * bell, 0, 0.4);
+      armR.rotation.set(-1.1 * bell, 0, -0.4);
     }
   }
 }
