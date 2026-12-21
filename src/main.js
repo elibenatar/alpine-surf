@@ -256,8 +256,19 @@ class AlpineSurfGame {
       } else if (type === 'stage_transition') {
         this.sound.playTrickBanked(2.0);
         if (data.zone === 'surf') {
-          this.particles.burst(this.physics.pos, 36, 0x38e8ff, 15);
-          this.hud.pushToast(`⚡ STAGE ${data.stageNum} · PURE SURF ZONE! +${data.bonus}`, 'cyan');
+          const themeIcon =
+            data.surfTheme === 'LAVA RIFT' ? '🔥' : data.surfTheme === 'NEON VOID' ? '⚡' : '☁️';
+          const burstCol =
+            data.surfTheme === 'LAVA RIFT'
+              ? 0xff5a1f
+              : data.surfTheme === 'NEON VOID'
+              ? 0xff4fd8
+              : 0x38e8ff;
+          this.particles.burst(this.physics.pos, 36, burstCol, 15);
+          this.hud.pushToast(
+            `${themeIcon} STAGE ${data.stageNum} · ${data.surfTheme || 'PURE SURF'}! +${data.bonus}`,
+            data.surfTheme === 'LAVA RIFT' ? 'coral' : 'cyan'
+          );
         } else {
           this.particles.burst(this.physics.pos, 36, 0xffbe3b, 15);
           this.hud.pushToast(`🌲 STAGE ${data.stageNum} · DOWNHILL DESCENT! +${data.bonus}`, 'gold');

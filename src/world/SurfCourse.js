@@ -159,6 +159,40 @@ export class SurfCourse {
       metalness: 0.3,
       flatShading: true,
     });
+
+    // Rotating Abyss Backdrop Materials for Alpine Gauntlet Pure Surf Chasms
+    this.cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f9ff,
+      emissive: 0x8cb8e0,
+      emissiveIntensity: 0.28,
+      roughness: 0.9,
+      flatShading: true,
+      transparent: true,
+      opacity: 0.88,
+    });
+    this.neonVoidMat = new THREE.MeshStandardMaterial({
+      color: 0x240b4a,
+      emissive: 0xb81fff,
+      emissiveIntensity: 0.55,
+      roughness: 0.25,
+      transparent: true,
+      opacity: 0.82,
+    });
+    this.lavaMat = new THREE.MeshStandardMaterial({
+      color: 0xff4500,
+      emissive: 0xff3b00,
+      emissiveIntensity: 0.92,
+      roughness: 0.35,
+    });
+    this.floatingHullMat = new THREE.MeshStandardMaterial({
+      color: 0x162b42,
+      emissive: 0x0d2b45,
+      emissiveIntensity: 0.35,
+      roughness: 0.4,
+      metalness: 0.45,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    });
   }
 
   _applyMapMaterials() {
@@ -379,8 +413,30 @@ export class SurfCourse {
     const cycle = 700;
     const stageNum = Math.floor(dist / cycle) + 1;
     const inCycle = dist % cycle;
-    const zone = inCycle < 325 ? 'downhill' : 'surf';
-    return { stageNum, zone };
+    const zone = inCycle < 322 ? 'downhill' : 'surf';
+    const themes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT'];
+    const surfTheme = themes[(stageNum - 1) % 3];
+    return { stageNum, zone, surfTheme };
+  }
+
+  /**
+   * Returns void fall kill threshold when rider is over a suspended Pure Surf chasm,
+   * or null during downhill snow sections / non-staged maps.
+   */
+  getAbyssKillInfo(pos) {
+    if (this.map.mode !== 'staged') return null;
+    const dist = -pos.z;
+    if (dist < 330) return null;
+    const cycle = 700;
+    const stageIdx = Math.floor(dist / cycle);
+    const inCycle = dist % cycle;
+    if (inCycle <= 332 || inCycle >= 674) return null;
+
+    const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
+    const nominalY = pos.z * grade;
+    const killY = nominalY - 19.5;
+    const reasons = ['LOST IN THE CLOUDS', 'FELL INTO THE NEON VOID', 'FELL INTO THE LAVA RIFT'];
+    return { killY, reason: reasons[stageIdx % 3] };
   }
 
   /**
@@ -550,43 +606,59 @@ export class SurfCourse {
     });
 
     const zPortalSurf = zBase - 322;
+    const surfThemes = ['CLOUD CHASM', 'NEON VOID', 'LAVA RIFT'];
+    const surfThemeIdx = stageIdx % 3;
+    const surfThemeName = surfThemes[surfThemeIdx];
     this._addStagePortal(this.terrain.getValleyCenterX(zPortalSurf), zPortalSurf, 'surf');
-    this.stagePortals.push({ z: zPortalSurf, stageNum, zone: 'surf', passed: false });
+    this.stagePortals.push({
+      z: zPortalSurf,
+      stageNum,
+      zone: 'surf',
+      surfTheme: surfThemeName,
+      passed: false,
+    });
 
     // =========================================================================
-    // PART B: PURE CS-SURF CHASM STAGE (zBase - 332 down to zBase - 690)
-    // ZERO trees, ZERO boulders — pure uninterrupted surf flow!
+    // PART B: SUSPENDED PURE CS-SURF CHASM STAGE (zBase - 332 down to zBase - 680)
+    // ZERO trees, ZERO ground beneath — ramps float in mid-air over rotating void backdrops!
+    // Falling below the floating ramps = WIPEOUT!
     // =========================================================================
-    const surfStyle = stageIdx % 3;
+    const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
+    const nomY = (zVal) => zVal * grade;
+
+    // Dramatic suspended void atmosphere far below the ramps (Clouds / Neon Plasma / Molten Lava)
+    this._addAbyssBackdrop(zBase - 325, zBase - 682, surfThemeIdx, grade);
+
     let zCur = zBase - 334;
     let side = rand(17) > 0.5 ? 1 : -1;
 
-    // Ramp 1: Wide inviting entry wedge aligned cleanly with the cliff launch lip!
-    const len1 = 74;
-    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 5.2;
+    // Ramp 1: Wide, forgiving suspended entry wedge right below the cliff launch lip!
+    const len1 = 76;
+    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 5.0;
     this._addRamp({
       type: 'wedge',
       x: x1,
       z: zCur,
       length: len1,
-      halfWidth: 11.2,
-      peakHeight: 13.4,
-      elevOffset: 3.4, // Elevated over the -5.5m gorge floor!
+      halfWidth: 12.2,
+      peakHeight: 14.4,
+      elevOffset: -6.2,
+      floating: true,
       rotY: -this.terrain.getValleySlopeX(zCur - len1 * 0.5) * 0.72,
-      lipLift: 1.0,
+      lipLift: 1.15,
     });
 
-    const zRing1 = zCur - len1 - 15;
+    const zRing1 = zCur - len1 - 14;
     const xRing1 = this.terrain.getValleyCenterX(zRing1) - side * 5.5;
-    this._addRing(xRing1, this.terrain.getHeight(xRing1, zRing1) + 12.2, zRing1);
+    this._addRing(xRing1, nomY(zRing1) + 7.2, zRing1);
 
-    zCur -= len1 + 29;
+    zCur -= len1 + 27;
     side *= -1;
 
-    if (surfStyle === 0) {
-      // Pure alternating surf walls + final central spine (3 chained ramps!)
+    if (surfThemeIdx === 0) {
+      // STAGE 1 / CLOUD CHASM: Classic floating alternating surf walls + final sky-wedge!
       for (let s = 0; s < 2; s++) {
-        const len = 64;
+        const len = 66;
         const cX = this.terrain.getValleyCenterX(zCur - len * 0.5);
         const rot = -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72;
         this._addRamp({
@@ -594,131 +666,202 @@ export class SurfCourse {
           x: cX + side * 12.5,
           z: zCur,
           length: len,
-          halfWidth: 11.0,
-          peakHeight: 13.2,
-          elevOffset: 3.2,
-          rotY: rot + side * 0.05,
-          lipLift: 1.0,
+          halfWidth: 11.8,
+          peakHeight: 14.0,
+          elevOffset: -6.0,
+          floating: true,
+          rotY: rot + side * 0.04,
+          lipLift: 1.1,
         });
 
-        const zr = zCur - len - 14;
+        const zr = zCur - len - 13;
         const xr = this.terrain.getValleyCenterX(zr);
-        this._addRing(xr, this.terrain.getHeight(xr, zr) + 12.0, zr);
+        this._addRing(xr, nomY(zr) + 7.4, zr);
 
-        zCur -= len + 28;
+        zCur -= len + 26;
         side *= -1;
       }
 
-      // Final hero surf wedge launching cleanly back onto the next Downhill stage!
-      const lenFin = 68;
+      // Final suspended wedge launching cleanly onto the far mountain snow cliff!
+      const lenFin = 64;
       const xFin = this.terrain.getValleyCenterX(zCur - lenFin * 0.5);
       this._addRamp({
         type: 'wedge',
         x: xFin,
         z: zCur,
         length: lenFin,
-        halfWidth: 11.2,
-        peakHeight: 13.4,
-        elevOffset: 2.2,
+        halfWidth: 12.0,
+        peakHeight: 14.2,
+        elevOffset: -4.8,
+        floating: true,
         rotY: -this.terrain.getValleySlopeX(zCur - lenFin * 0.5) * 0.72,
-        lipLift: 1.1,
+        lipLift: 1.65,
       });
-    } else if (surfStyle === 1) {
-      // Twin half-pipe surf corridor + hyper-boost ring tunnel!
+    } else if (surfThemeIdx === 1) {
+      // STAGE 2 / NEON VOID: Floating twin half-pipe walls + sweeping hyper-ring wall-ride!
       const lenHP = 92;
       const vMid = this.terrain.getValleyCenterX(zCur - lenHP * 0.5);
       const rotHP = -this.terrain.getValleySlopeX(zCur - lenHP * 0.5) * 0.72;
       this._addRamp({
         type: 'right_ramp',
-        x: vMid - 19,
+        x: vMid - 18.5,
         z: zCur,
         length: lenHP,
-        halfWidth: 11.2,
-        peakHeight: 13.4,
-        elevOffset: 3.0,
+        halfWidth: 11.8,
+        peakHeight: 14.0,
+        elevOffset: -6.0,
+        floating: true,
         rotY: rotHP,
-        lipLift: 1.0,
+        lipLift: 1.15,
       });
       this._addRamp({
         type: 'left_ramp',
-        x: vMid + 19,
+        x: vMid + 18.5,
         z: zCur - 6,
         length: lenHP,
-        halfWidth: 11.2,
-        peakHeight: 13.4,
-        elevOffset: 3.0,
+        halfWidth: 11.8,
+        peakHeight: 14.0,
+        elevOffset: -6.0,
+        floating: true,
         rotY: rotHP,
-        lipLift: 1.0,
+        lipLift: 1.15,
       });
       for (const f of [0.3, 0.75]) {
         const zr = zCur - lenHP * f;
         const xr = this.terrain.getValleyCenterX(zr);
-        this._addRing(xr, this.terrain.getHeight(xr, zr) + 11.5, zr);
+        this._addRing(xr, nomY(zr) + 6.5, zr);
       }
 
-      zCur -= lenHP + 30;
-      // Second sweeping wall + exit boost rings
-      const lenEnd = 104;
-      const xEnd = this.terrain.getValleyCenterX(zCur - lenEnd * 0.5) + side * 10;
+      zCur -= lenHP + 26;
+      const lenEnd = 108;
+      const xEnd = this.terrain.getValleyCenterX(zCur - lenEnd * 0.5) + side * 9.5;
       const rotEnd = -this.terrain.getValleySlopeX(zCur - lenEnd * 0.5) * 0.72;
       this._addRamp({
-        type: side > 0 ? 'left_ramp' : 'right_ramp',
+        type: 'wedge',
         x: xEnd,
         z: zCur,
         length: lenEnd,
-        halfWidth: 11.4,
-        peakHeight: 13.6,
-        elevOffset: 2.4,
+        halfWidth: 12.0,
+        peakHeight: 14.2,
+        elevOffset: -5.0,
+        floating: true,
         rotY: rotEnd,
-        lipLift: 1.15,
+        lipLift: 1.7,
       });
-      const zr2 = zCur - lenEnd * 0.55;
-      this._addRing(xEnd - side * 4.5, this.terrain.getHeight(xEnd, zr2) + 11.0, zr2);
+      for (const f of [0.3, 0.72]) {
+        const zr2 = zCur - lenEnd * f;
+        this._addRing(xEnd - side * 4.5, nomY(zr2) + 7.5, zr2);
+      }
     } else {
-      // Rapid 3-wedge offset surf staircase!
+      // STAGE 3 / VOLCANIC RIFT: Floating 3-wedge staircase suspended over glowing molten lava!
       for (let s = 0; s < 3; s++) {
-        const len = 58;
-        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + side * 11;
+        const len = 62;
+        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + side * 10.5;
         this._addRamp({
           type: 'wedge',
           x: xW,
           z: zCur,
           length: len,
-          halfWidth: 10.6,
-          peakHeight: 12.6,
-          elevOffset: 3.4 - s * 0.6,
+          halfWidth: 11.4,
+          peakHeight: 13.6,
+          elevOffset: -5.2 - s * 0.4 + (s === 2 ? 1.4 : 0),
+          floating: true,
           rotY: -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72,
-          lipLift: 1.0,
+          lipLift: s === 2 ? 1.7 : 1.1,
         });
-        const zr = zCur - len - 13;
+        const zr = zCur - len - 12;
         const xr = this.terrain.getValleyCenterX(zr);
-        this._addRing(xr, this.terrain.getHeight(xr, zr) + 11.8, zr);
-        zCur -= len + 25;
+        this._addRing(xr, nomY(zr) + 7.2, zr);
+        zCur -= len + 24;
         side *= -1;
       }
     }
 
-    // Recovery floor kicker midway through the gorge so even if you drop off a ramp, you can hop back up!
-    const zRec = zBase - 525;
-    const xRec = this.terrain.getValleyCenterX(zRec);
-    this._addRamp({
-      type: 'kicker',
-      x: xRec,
-      z: zRec,
-      length: 20,
-      halfWidth: 7.0,
-      peakHeight: 5.5,
-      elevOffset: -0.2,
-      rotY: -this.terrain.getValleySlopeX(zRec) * 0.72,
-      lipLift: 0,
-    });
-
-    // Exit Portal Gate transitioning cleanly into the next Downhill stage!
+    // Exit Portal Gate on the far snowy cliff welcoming you back to Downhill Freeride!
     const zPortalDown = zBase - 694;
     this._addStagePortal(this.terrain.getValleyCenterX(zPortalDown), zPortalDown, 'downhill');
     this.stagePortals.push({ z: zPortalDown, stageNum: stageNum + 1, zone: 'downhill', passed: false });
 
     this.nextSpawnZ = zBase - 700;
+  }
+
+  /**
+   * Builds dramatic visual abyss environments far beneath suspended surf ramps:
+   * - 0: Cloud Chasm (billowing sunlit alpine clouds drifting far below)
+   * - 1: Neon Void (glowing synthwave plasma energy sheet & suspended crystal monoliths)
+   * - 2: Volcanic Rift (glowing molten lava riverbed & rising ember spires)
+   */
+  _addAbyssBackdrop(zStart, zEnd, themeIdx, grade) {
+    const group = new THREE.Group();
+    const spanLen = zStart - zEnd;
+    const zMid = (zStart + zEnd) * 0.5;
+    const cMidX = this.terrain.getValleyCenterX(zMid);
+    const baseYMid = zMid * grade;
+
+    if (themeIdx === 0) {
+      // Sea of sunlit low-poly alpine cloudbanks floating 28-44m below the ramps
+      const cloudGeo = new THREE.DodecahedronGeometry(1.0, 1);
+      for (let i = 0; i < 24; i++) {
+        const s1 = Math.sin(this.runSeed + i * 37.1) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const s2 = Math.sin(this.runSeed + i * 91.3) * 43758.5453;
+        const r2 = s2 - Math.floor(s2);
+        const cz = zStart - (i / 24) * spanLen;
+        const cx = this.terrain.getValleyCenterX(cz) + (r1 - 0.5) * 115;
+        const cy = cz * grade - 30 - r2 * 16;
+
+        const puff = new THREE.Mesh(cloudGeo, this.cloudMat);
+        puff.position.set(cx, cy, cz);
+        puff.scale.set(16 + r1 * 18, 5 + r2 * 4.5, 14 + r2 * 16);
+        group.add(puff);
+      }
+    } else if (themeIdx === 1) {
+      // Glowing Neon Plasma Abyss plane + floating crystal monoliths far below
+      const slopeAngle = Math.atan(grade);
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(150, spanLen + 30), this.neonVoidMat);
+      plane.position.set(cMidX, baseYMid - 42, zMid);
+      plane.rotation.x = -Math.PI * 0.5 + slopeAngle;
+      group.add(plane);
+
+      for (let i = 0; i < 16; i++) {
+        const s1 = Math.sin(this.runSeed + i * 53.7) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const cz = zStart - (i / 16) * spanLen;
+        const side = i % 2 === 0 ? 1 : -1;
+        const cx = this.terrain.getValleyCenterX(cz) + side * (26 + r1 * 32);
+        const cy = cz * grade - 28 - r1 * 10;
+
+        const spire = new THREE.Mesh(this.spireGeo, this.crystalMat);
+        spire.position.set(cx, cy, cz);
+        spire.scale.set(2.4, 2.8, 2.4);
+        spire.rotation.set(r1 * 0.3, r1 * 3, side * 0.2);
+        group.add(spire);
+      }
+    } else {
+      // Molten Lava Rift glowing far below the ramps + glowing volcanic spires
+      const slopeAngle = Math.atan(grade);
+      const lava = new THREE.Mesh(new THREE.PlaneGeometry(150, spanLen + 30), this.lavaMat);
+      lava.position.set(cMidX, baseYMid - 44, zMid);
+      lava.rotation.x = -Math.PI * 0.5 + slopeAngle;
+      group.add(lava);
+
+      for (let i = 0; i < 14; i++) {
+        const s1 = Math.sin(this.runSeed + i * 73.1) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const cz = zStart - (i / 14) * spanLen;
+        const side = i % 2 === 0 ? 1 : -1;
+        const cx = this.terrain.getValleyCenterX(cz) + side * (28 + r1 * 28);
+        const cy = cz * grade - 32;
+
+        const spire = new THREE.Mesh(this.spireGeo, this.rockMat);
+        spire.position.set(cx, cy, cz);
+        spire.scale.set(3.2, 3.0, 3.2);
+        group.add(spire);
+      }
+    }
+
+    this.scene.add(group);
+    this.decorations.push({ z: zEnd, mesh: group });
   }
 
   /**
@@ -1247,12 +1390,20 @@ export class SurfCourse {
       elevOffset = -0.5,
       rotY = 0,
       lipLift = 1.0,
+      floating = false,
     } = cfg;
 
-    const baseY = this.terrain.getHeight(x, z) + elevOffset;
     const endX = x - Math.sin(rotY) * length;
     const endZ = z - Math.cos(rotY) * length;
-    const endGroundY = this.terrain.getHeight(endX, endZ) + elevOffset;
+    const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
+
+    // Floating chasm ramps anchor to the nominal mountain slope rather than the -72m abyss floor!
+    const baseY = floating
+      ? z * grade + elevOffset
+      : this.terrain.getHeight(x, z) + elevOffset;
+    const endGroundY = floating
+      ? endZ * grade + elevOffset
+      : this.terrain.getHeight(endX, endZ) + elevOffset;
     const slopePerM = (endGroundY - baseY) / length;
 
     const ramp = {
@@ -1269,6 +1420,7 @@ export class SurfCourse {
       sinY: Math.sin(rotY),
       slopePerM,
       lipLift,
+      floating,
       minLx: type === 'right_ramp' ? 0 : -halfWidth,
       maxLx: type === 'left_ramp' ? 0 : halfWidth,
       mesh: null,
@@ -1382,7 +1534,7 @@ export class SurfCourse {
 
       const positions = [];
       const indices = [];
-      const baseFloorY = ramp.y + uFixed * ramp.slopePerM - 4.0;
+      const baseFloorY = ramp.y + uFixed * ramp.slopePerM - (ramp.floating ? 1.4 : 4.0);
 
       for (let i = 0; i < lxs.length; i++) {
         const lx = lxs[i];
@@ -1403,7 +1555,7 @@ export class SurfCourse {
       geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setIndex(indices);
       geo.computeVertexNormals();
-      return new THREE.Mesh(geo, this.surfBaseMat);
+      return new THREE.Mesh(geo, ramp.floating ? this.floatingHullMat : this.surfBaseMat);
     };
 
     if (isKicker) {
@@ -1431,19 +1583,37 @@ export class SurfCourse {
         group.add(pole);
       }
     } else {
+      const skirtDepth = ramp.floating ? 1.5 : 6;
       if (ramp.type === 'wedge' || ramp.type === 'right_ramp') {
         group.add(buildFace(0, ramp.halfWidth, this.surfIceMat));
-        group.add(buildSkirt(ramp.halfWidth, 6));
+        group.add(buildSkirt(ramp.halfWidth, skirtDepth));
       }
       if (ramp.type === 'wedge' || ramp.type === 'left_ramp') {
         group.add(buildFace(-ramp.halfWidth, 0, this.surfIceMat));
-        group.add(buildSkirt(-ramp.halfWidth, 6));
+        group.add(buildSkirt(-ramp.halfWidth, skirtDepth));
       }
       if (ramp.type !== 'wedge') {
-        group.add(buildSkirt(0, ramp.peakHeight + 6));
+        group.add(buildSkirt(0, ramp.floating ? ramp.peakHeight + 1.4 : ramp.peakHeight + 6));
       }
       group.add(buildEndCap(0));
       group.add(buildEndCap(ramp.length));
+
+      // Floating chasm ramps get an extra sleek glowing underside keel rail so they visibly float in air!
+      if (ramp.floating) {
+        const keelPts = [];
+        for (let iu = 0; iu <= segU; iu++) {
+          const u = (iu / segU) * ramp.length;
+          const wy = ramp.y + u * ramp.slopePerM - 1.3;
+          const wx = ramp.x - u * ramp.sinY;
+          const wz = ramp.z - u * ramp.cosY;
+          keelPts.push(new THREE.Vector3(wx, wy, wz));
+        }
+        const keelRail = new THREE.Mesh(
+          new THREE.TubeGeometry(new THREE.CatmullRomCurve3(keelPts), 16, 0.24, 6, false),
+          this.surfEdgeMat
+        );
+        group.add(keelRail);
+      }
 
       const spinePts = [];
       for (let iu = 0; iu <= segU; iu++) {

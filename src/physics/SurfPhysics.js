@@ -408,6 +408,12 @@ export class SurfPhysics {
       this._emit('ring', { points: pts, pos: hitRing });
     }
 
+    const abyss = this.course.getAbyssKillInfo(this.pos);
+    if (abyss && this.pos.y < abyss.killY) {
+      this._triggerCrash(abyss.reason);
+      return;
+    }
+
     const hitObs = this.course.checkObstacleCollision(this.pos, 0.62);
     if (hitObs) {
       const reason =

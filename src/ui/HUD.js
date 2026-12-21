@@ -207,15 +207,23 @@ export class HUD {
     this.el.distance.textContent = `${Math.floor(physics.distance).toLocaleString()} m`;
     this.el.mult.textContent = `${physics.comboMultiplier.toFixed(1)}x`;
 
-    // Stage zone pill (for Alpine Gauntlet alternating Downhill / Pure Surf sections)
+    // Stage zone pill (for Alpine Gauntlet alternating Downhill / Suspended Surf Chasm sections)
     if (this.el.stagePill) {
       if (stageInfo) {
         this.el.stagePill.classList.remove('hidden');
         const isSurf = stageInfo.zone === 'surf';
         this.el.stagePill.classList.toggle('is-surf', isSurf);
-        this.el.stagePill.textContent = isSurf
-          ? `⚡ STAGE ${stageInfo.stageNum} · PURE SURF`
-          : `🌲 STAGE ${stageInfo.stageNum} · DOWNHILL`;
+        if (isSurf) {
+          const icon =
+            stageInfo.surfTheme === 'LAVA RIFT'
+              ? '🔥'
+              : stageInfo.surfTheme === 'NEON VOID'
+              ? '⚡'
+              : '☁️';
+          this.el.stagePill.textContent = `${icon} STAGE ${stageInfo.stageNum} · ${stageInfo.surfTheme}`;
+        } else {
+          this.el.stagePill.textContent = `🌲 STAGE ${stageInfo.stageNum} · DOWNHILL`;
+        }
       } else {
         this.el.stagePill.classList.add('hidden');
       }

@@ -78,19 +78,21 @@ export class AlpineTerrain {
     const startFlatten = Math.exp(-Math.pow(z / 30, 2));
     const finalRollers = rollers * (1 - startFlatten * 0.75);
 
-    // On staged maps (Alpine Gauntlet), subtly carve a deeper glacial gorge floor during Pure Surf stages
-    // so the surf ramps feel elevated & dramatic, then smoothly rise back up for Downhill forest runs!
+    // On staged maps (Alpine Gauntlet), drop the entire valley floor sharply into a deep bottomless chasm (-72m!)
+    // during Pure Surf stages so the surf ramps float dramatically suspended in mid-air between mountain cliffs!
     let gorgeDrop = 0;
     if (this.map.mode === 'staged' && z < -20) {
-      const cycle = 700; // 330m Downhill + 370m Pure Surf per stage cycle
+      const cycle = 700; // 325m Downhill + 375m Suspended Pure Surf Chasm per stage cycle
       const dist = -z;
       const inCycle = dist % cycle;
-      if (inCycle > 315 && inCycle < 685) {
-        const edgeIn = Math.min(1, (inCycle - 315) / 28);
-        const edgeOut = Math.min(1, (685 - inCycle) / 28);
+      if (inCycle > 316 && inCycle < 688) {
+        const edgeIn = Math.min(1, (inCycle - 316) / 14);
+        const edgeOut = Math.min(1, (688 - inCycle) / 16);
         const env = Math.min(edgeIn, edgeOut);
-        const centerMask = Math.max(0, 1 - Math.pow(dx / (WORLD.CANYON_HALF_WIDTH * 0.85), 2));
-        gorgeDrop = -5.5 * env * centerMask;
+        // Smooth S-curve cliff drop across the entire playable valley width
+        const smoothEnv = env * env * (3 - 2 * env);
+        const valleyMask = Math.max(0, 1 - Math.pow(dx / (WORLD.CANYON_HALF_WIDTH * 1.15), 4));
+        gorgeDrop = -72.0 * smoothEnv * valleyMask;
       }
     }
 
@@ -156,6 +158,9 @@ export class AlpineTerrain {
     const colorSnowShadow = new THREE.Color(tc.shadow);
     const colorIceTrack = new THREE.Color(tc.track);
     const colorRock = new THREE.Color(tc.rock);
+    const colorAbyssCloud = new THREE.Color(0x1f3654);
+    const colorAbyssNeon = new THREE.Color(0x190b33);
+    const colorAbyssLava = new THREE.Color(0x6b180c);
     const colorTmp = new THREE.Color();
 
     let ptr = 0;
@@ -163,6 +168,7 @@ export class AlpineTerrain {
       const tz = r / this.segZ;
       const z = zStart - tz * this.chunkLength;
       const valleyX = this.getValleyCenterX(z);
+      const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
 
       for (let c = 0; c < cols; c++) {
         const tx = c / this.segX;
@@ -176,8 +182,18 @@ export class AlpineTerrain {
 
         const absLocal = Math.abs(localX);
         const sparkle = Math.sin(x * 0.17 + z * 0.19) * 0.5 + 0.5;
+        const nominalY = z * grade;
+        const dropBelowSlope = nominalY - y;
 
-        if (absLocal > WORLD.CANYON_HALF_WIDTH + 6) {
+        if (this.map.mode === 'staged' && dropBelowSlope > 10) {
+          // Deep abyssal chasm shading — changes theme per stage (Cloud Chasm -> Neon Void -> Volcanic Rift)!
+          const stageIdx = Math.floor(Math.max(0, -z) / 700);
+          const themeIdx = stageIdx % 3;
+          const abyssCol =
+            themeIdx === 0 ? colorAbyssCloud : themeIdx === 1 ? colorAbyssNeon : colorAbyssLava;
+          const depthMix = Math.min(1, (dropBelowSlope - 10) / 36);
+          colorTmp.copy(colorRock).lerp(abyssCol, depthMix);
+        } else if (absLocal > WORLD.CANYON_HALF_WIDTH + 6) {
           const rockMix = Math.min(1, (absLocal - (WORLD.CANYON_HALF_WIDTH + 6)) / 24);
           colorTmp.copy(colorSnowShadow).lerp(colorRock, rockMix * (0.55 + sparkle * 0.35));
         } else if (absLocal < 14) {
