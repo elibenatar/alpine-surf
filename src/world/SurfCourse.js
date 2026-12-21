@@ -1910,13 +1910,22 @@ export class SurfCourse {
 
     for (let i = 0; i < this.rails.length; i++) {
       const r = this.rails[i];
-      if (pos.z > r.maxZ + 2.0 || pos.z < r.endZ - 2.0) continue;
+      if (pos.z > r.maxZ + 2.5 || pos.z < r.endZ - 2.5) continue;
       if (pos.x < r.minX || pos.x > r.maxX) continue;
+
+      // WHOLE-RAIL entry & exit half-planes: guarantees NO earlier segment can EVER pull you
+      // backwards once you pass the end of a curved or straight rail!
+      const alongExit =
+        (pos.x - r.exitPt.x) * r.exitDirX + (pos.z - r.exitPt.z) * r.exitDirZ;
+      if (alongExit >= -0.05) continue;
+
+      const alongEntry =
+        (pos.x - r.entryPt.x) * r.entryDirX + (pos.z - r.entryPt.z) * r.entryDirZ;
+      if (alongEntry < (r.type === 'log' ? -1.2 : -0.45)) continue;
 
       const latBand = activeRail === r ? r.latCapture + 0.5 : r.latCapture;
       const latBandSq = latBand * latBand;
 
-      const lastSegIdx = r.segData.length - 1;
       for (let s = 0; s < r.segData.length; s++) {
         const seg = r.segData[s];
         const abx = seg.b.x - seg.a.x;
@@ -1924,13 +1933,7 @@ export class SurfCourse {
         const abLenSq = abx * abx + abz * abz;
         if (abLenSq < 1e-6) continue;
 
-        const rawT = ((pos.x - seg.a.x) * abx + (pos.z - seg.a.z) * abz) / abLenSq;
-        // Release cleanly at the physical ends of the rail — never rubber-band back onto endpoints!
-        // Logs get a slightly deeper entry lip auto-clip window to match their wider snow on-ramp!
-        if (s === lastSegIdx && rawT > 1.0) continue;
-        if (s === 0 && rawT < (r.type === 'log' ? -0.35 : -0.15)) continue;
-
-        let t = rawT;
+        let t = ((pos.x - seg.a.x) * abx + (pos.z - seg.a.z) * abz) / abLenSq;
         if (t < 0) t = 0;
         else if (t > 1) t = 1;
 
