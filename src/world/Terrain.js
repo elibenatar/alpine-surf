@@ -85,9 +85,9 @@ export class AlpineTerrain {
       const cycle = 700; // 325m Downhill + 375m Suspended Pure Surf Chasm per stage cycle
       const dist = -z;
       const inCycle = dist % cycle;
-      if (inCycle > 316 && inCycle < 688) {
-        const edgeIn = Math.min(1, (inCycle - 316) / 14);
-        const edgeOut = Math.min(1, (688 - inCycle) / 16);
+      if (inCycle > 323 && inCycle < 684) {
+        const edgeIn = Math.min(1, (inCycle - 323) / 12);
+        const edgeOut = Math.min(1, (684 - inCycle) / 16);
         const env = Math.min(edgeIn, edgeOut);
         // Smooth S-curve cliff drop across the entire playable valley width
         const smoothEnv = env * env * (3 - 2 * env);

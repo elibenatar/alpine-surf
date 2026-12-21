@@ -586,21 +586,23 @@ export class SurfCourse {
     this._scatterDownhillGlade(zBase - (stageIdx === 0 ? 28 : 12), zBase - 295, slalomWaypoints, stageIdx);
 
     // =========================================================================
-    // TRANSITION: CLIFF DROP-IN LAUNCHER & GLOWING CYAN SURF ZONE PORTAL (zBase - 312)
+    // TRANSITION: FULL-VALLEY UPWARD CLIFF LAUNCH RAMP & CYAN SURF PORTAL (zBase - 294 .. -322)
+    // Spans the entire canyon edge and anchors to nominal slope so it ALWAYS kicks cleanly upward!
     // =========================================================================
-    const zLaunch = zBase - 300;
-    const xLaunch = this.terrain.getValleyCenterX(zLaunch - 10);
-    const rotL = -this.terrain.getValleySlopeX(zLaunch - 10) * 0.72;
+    const zLaunch = zBase - 294;
+    const xLaunch = this.terrain.getValleyCenterX(zLaunch - 14);
+    const rotL = -this.terrain.getValleySlopeX(zLaunch - 14) * 0.72;
 
-    // Wide groomed launch apron leading cleanly over the glacial gorge lip!
+    // Massive full-width upward cliff ski-jump ramp right before the chasm drop
     this._addRamp({
       type: 'kicker',
       x: xLaunch,
       z: zLaunch,
-      length: 22,
-      halfWidth: 10.5,
-      peakHeight: 4.8,
-      elevOffset: -0.2,
+      length: 28,
+      halfWidth: 46.0,
+      peakHeight: 7.4,
+      elevOffset: -0.3,
+      floating: true, // Anchored to nominal slope so cliff drop never drags the lip downward!
       rotY: rotL,
       lipLift: 0,
     });
@@ -626,23 +628,28 @@ export class SurfCourse {
     const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
     const nomY = (zVal) => zVal * grade;
 
+    // Visual target guide ring right off the cliff lip aiming you cleanly onto Floating Ramp 1!
+    const zCliffRing = zBase - 326;
+    const xCliffRing = this.terrain.getValleyCenterX(zCliffRing);
+    this._addRing(xCliffRing, nomY(zCliffRing) + 9.2, zCliffRing);
+
     // Dramatic suspended void atmosphere far below the ramps (Clouds / Neon Plasma / Molten Lava)
     this._addAbyssBackdrop(zBase - 325, zBase - 682, surfThemeIdx, grade);
 
-    let zCur = zBase - 334;
+    let zCur = zBase - 333;
     let side = rand(17) > 0.5 ? 1 : -1;
 
-    // Ramp 1: Wide, forgiving suspended entry wedge right below the cliff launch lip!
-    const len1 = 76;
-    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 5.0;
+    // Ramp 1: Wide, forgiving suspended entry wedge directly catching the cliff ramp launch!
+    const len1 = 78;
+    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 4.8;
     this._addRamp({
       type: 'wedge',
       x: x1,
       z: zCur,
       length: len1,
-      halfWidth: 12.2,
-      peakHeight: 14.4,
-      elevOffset: -6.2,
+      halfWidth: 13.2,
+      peakHeight: 15.2,
+      elevOffset: -5.4,
       floating: true,
       rotY: -this.terrain.getValleySlopeX(zCur - len1 * 0.5) * 0.72,
       lipLift: 1.15,
