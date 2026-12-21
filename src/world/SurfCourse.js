@@ -24,7 +24,7 @@ export class SurfCourse {
     this.slalomGates = []; // Interactive flagged trail gates!
     this.stagePortals = []; // { z, stageNum, zone: 'surf' | 'downhill', downhillTheme, surfTheme, passed }
 
-    // Modular Variable-Length Chunk Timeline (900-1600m Downhill <-> 700-1300m Surf Chasms!)
+    // Modular Variable-Length Chunk Timeline (630-1120m Downhill <-> 490-910m Surf Chasms!)
     this.chunkTimeline = [];
     this.nextTimelineZ = 0;
     this.nextChunkIdx = 0;
@@ -501,8 +501,8 @@ export class SurfCourse {
 
   /**
    * Lazily extends the variable-length staged chunk timeline well past targetZ:
-   * - Downhill Ski Chunks: 900m to 1600m (5 archetypes including Terrain Park!)
-   * - Suspended Surf Chasm Chunks: 700m to 1300m (4 rotating void themes!)
+   * - Downhill Ski Chunks: 630m to 1120m (5 archetypes including Terrain Park!)
+   * - Suspended Surf Chasm Chunks: 490m to 910m (4 rotating void themes!)
    * - Weather smoothly shifts every 1-2 chunks between 'clear', 'light', and 'medium' snowfall!
    */
   _ensureTimelineToZ(targetZ) {
@@ -528,10 +528,10 @@ export class SurfCourse {
       const s2 = Math.sin(this.runSeed + idx * 113.7 + 41.9) * 43758.5453;
       const r2 = s2 - Math.floor(s2);
 
-      // Variable chunk lengths (doubled for spacious, unhurried alpine flow!)
+      // Variable chunk lengths (-30% from v1.19 for crisp, balanced alpine pacing!)
       const length = isDownhill
-        ? Math.round(900 + r1 * 700) // 900m .. 1600m downhill ski chunk!
-        : Math.round(700 + r1 * 600); // 700m .. 1300m suspended surf chunk!
+        ? Math.round(630 + r1 * 490) // 630m .. 1120m downhill ski chunk!
+        : Math.round(490 + r1 * 420); // 490m .. 910m suspended surf chunk!
 
       const zStart = this.nextTimelineZ;
       const zEnd = zStart - length;
@@ -808,7 +808,7 @@ export class SurfCourse {
   }
 
   /**
-   * Builds a variable-length Downhill Ski Chunk (900m to 1600m!) across 5 archetypes:
+   * Builds a variable-length Downhill Ski Chunk (630m to 1120m!) across 5 archetypes:
    *   0: TIMBERLINE GLADES (dense pine woods + sinuous flagged trail + fallen timber grind logs)
    *   1: TERRAIN PARK      (slopestyle steel rails, twin rails, big-air park kickers & boost rings)
    *   2: BOULDER RUN       (granite avalanche field + split dual flagged trails + timber logs)
@@ -849,8 +849,8 @@ export class SurfCourse {
       trailCorridors.push(mainTrail);
 
       // Keep the main forest trail pure, fast carving!
-      // Spread 2-3 optional off-path bonus timber log spurs well apart across the 900-1600m forest!
-      const numSidePaths = length >= 1250 ? 3 : 2;
+      // Spread 2-3 optional off-path bonus timber log spurs well apart across the 630-1120m forest!
+      const numSidePaths = length >= 880 ? 3 : 2;
       const logZones = [];
       for (let s = 0; s < numSidePaths; s++) {
         const frac = numSidePaths === 2 ? (s === 0 ? 0.24 : 0.68) : s === 0 ? 0.18 : s === 1 ? 0.48 : 0.78;
@@ -909,7 +909,7 @@ export class SurfCourse {
       this._addTrailRibbon(parkTrail);
       trailCorridors.push(parkTrail);
 
-      // Spacious slopestyle flow across the full 900-1600m park:
+      // Spacious slopestyle flow across the full 630-1120m park:
       // Varied Shape & Length Rail -> generous landing/carve -> Big-Air Kicker + Ring -> Twin Feature Combo!
       const parkColors = ['gold', 'cyan', 'magenta', 'mint'];
       const soloPool = [
@@ -1223,8 +1223,8 @@ export class SurfCourse {
       trailCorridors.push(chuteTrail);
 
       // Keep the tight speed chute clear for rapid slalom carving!
-      // Carve 1-2 widely spaced off-path bonus timber log pockets across the 900-1600m chute!
-      const chuteSidePaths = length >= 1200 ? 2 : 1;
+      // Carve 1-2 widely spaced off-path bonus timber log pockets across the 630-1120m chute!
+      const chuteSidePaths = length >= 840 ? 2 : 1;
       for (let s = 0; s < chuteSidePaths; s++) {
         const frac = chuteSidePaths === 1 ? 0.45 : s === 0 ? 0.28 : 0.68;
         const dEntry = Math.round(Math.max(70, Math.min(playLen - 200, playLen * frac)));
@@ -1279,7 +1279,7 @@ export class SurfCourse {
   }
 
   /**
-   * Builds a variable-length Suspended Pure CS-Surf Chasm Chunk (700m to 1300m!)
+   * Builds a variable-length Suspended Pure CS-Surf Chasm Chunk (490m to 910m!)
    * Dynamically fills the entire chasm with rotating floating surf architectures over Cloud / Neon / Lava / Aurora voids!
    */
   _buildSurfChunk(ch) {
@@ -1518,7 +1518,11 @@ export class SurfCourse {
       s_rail: { label: 'S-RAIL', mult: 1.65, width: 0.36, latCapture: 1.55 },
       double_barrel: { label: 'DOUBLE BARREL', mult: 1.3, width: 0.84, latCapture: 1.55 },
     };
-    const meta = metaMap[shape] || metaMap.straight;
+    const meta = { ...(metaMap[shape] || metaMap.straight) };
+    if (type === 'log') {
+      // Generous forgiving capture width so riding up a log on-ramp auto-clips cleanly!
+      meta.latCapture = Math.max(meta.latCapture, 1.95);
+    }
 
     const cosY = Math.cos(rotY);
     const sinY = Math.sin(rotY);
@@ -1619,8 +1623,8 @@ export class SurfCourse {
         : this.steelRailMat;
 
     if (type === 'log') {
-      // Natural fallen timber log following exact curve + flush snow stripe along top
-      const logRadius = 0.43;
+      // Chunky fallen timber log following exact curve + warm rubbed-wood top stripe for high visibility
+      const logRadius = 0.52;
       const logPts = points.map((p) => new THREE.Vector3(p.x, p.y - logRadius, p.z));
       const logCurve = new THREE.CatmullRomCurve3(logPts);
       const logMesh = new THREE.Mesh(
@@ -1631,13 +1635,12 @@ export class SurfCourse {
       logMesh.receiveShadow = true;
       group.add(logMesh);
 
-      const capPts = points.map((p) => new THREE.Vector3(p.x, p.y - 0.06, p.z));
+      const capPts = points.map((p) => new THREE.Vector3(p.x, p.y - 0.05, p.z));
       const capCurve = new THREE.CatmullRomCurve3(capPts);
       const capMesh = new THREE.Mesh(
         new THREE.TubeGeometry(capCurve, tubeSegs, 0.16, 5, false),
-        this.pineSnowMat
+        this.steelRailMat
       );
-      capMesh.scale.y = 1.0;
       group.add(capMesh);
     } else if (shape === 'box' || shape === 'battleship') {
       // Wide composite deck + glowing metal edge coping rails on both sides!
@@ -1758,28 +1761,68 @@ export class SurfCourse {
       }
     }
 
-    // Flush snow-packed entry bump directly leading onto points[0]!
+    // Flush snow-packed entry on-ramp directly leading onto points[0]!
+    // Timber logs get a wider, longer high-visibility launch lip + flanking marker stakes so they read instantly!
     const p0 = points[0];
     const p1 = points[Math.min(1, points.length - 1)];
     const entryDirX = p1.x - p0.x;
     const entryDirZ = p1.z - p0.z;
     const eLen = Math.hypot(entryDirX, entryDirZ) || 1;
-    const entryRotY = Math.atan2(-entryDirX / eLen, -entryDirZ / eLen);
-    const bumpLen = 4.4;
-    const bumpX = p0.x - (entryDirX / eLen) * (bumpLen * 0.48);
-    const bumpZ = p0.z - (entryDirZ / eLen) * (bumpLen * 0.48);
+    const entryNormX0 = entryDirX / eLen;
+    const entryNormZ0 = entryDirZ / eLen;
+    const entryRotY = Math.atan2(-entryNormX0, -entryNormZ0);
+    const isLog = type === 'log';
+    const bumpLen = isLog ? 9.0 : 4.4;
+    const bumpX = p0.x - entryNormX0 * (bumpLen * 0.48);
+    const bumpZ = p0.z - entryNormZ0 * (bumpLen * 0.48);
     const bumpGroundY = this.terrain.getHeight(bumpX, bumpZ);
-    const bumpTopY = p0.y - 0.04;
-    const bumpW = shape === 'box' || shape === 'battleship' ? meta.width + 0.5 : type === 'log' ? 1.5 : 1.8;
+    const bumpTopY = p0.y - 0.03;
+    const bumpW = shape === 'box' || shape === 'battleship' ? meta.width + 0.5 : isLog ? 3.8 : 1.8;
+    const bumpH = Math.max(isLog ? 0.85 : 0.42, (bumpTopY - bumpGroundY) * 0.72);
     const bump = new THREE.Mesh(
-      new THREE.BoxGeometry(bumpW, Math.max(0.42, (bumpTopY - bumpGroundY) * 0.65), bumpLen),
+      new THREE.BoxGeometry(bumpW, bumpH, bumpLen),
       this.kickerMat
     );
-    bump.position.set(bumpX, (bumpGroundY + bumpTopY) * 0.5 - 0.25, bumpZ);
+    bump.position.set(bumpX, (bumpGroundY + bumpTopY) * 0.5 - (isLog ? 0.18 : 0.25), bumpZ);
     bump.rotation.order = 'YXZ';
     bump.rotation.y = entryRotY;
-    bump.rotation.x = Math.atan2(Math.max(0.28, bumpTopY - bumpGroundY), bumpLen);
+    bump.rotation.x = Math.atan2(Math.max(isLog ? 0.65 : 0.28, bumpTopY - bumpGroundY), bumpLen);
+    bump.castShadow = isLog;
+    bump.receiveShadow = true;
     group.add(bump);
+
+    if (isLog) {
+      // Glowing amber lip strip + twin flanking entry stakes right at the log on-ramp crest!
+      const lipBar = new THREE.Mesh(
+        new THREE.BoxGeometry(bumpW + 0.12, 0.22, 0.55),
+        this.kickerLipMat
+      );
+      lipBar.position.set(p0.x, p0.y - 0.06, p0.z);
+      lipBar.rotation.y = entryRotY;
+      group.add(lipBar);
+
+      const perpX = -entryNormZ0;
+      const perpZ = entryNormX0;
+      for (const s of [-1, 1]) {
+        const sx = p0.x + perpX * s * (bumpW * 0.54);
+        const sz = p0.z + perpZ * s * (bumpW * 0.54);
+        const sy = this.terrain.getHeight(sx, sz);
+        const stake = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.13, 2.5, 6),
+          this.steelRailMat
+        );
+        stake.position.set(sx, sy + 1.15, sz);
+        group.add(stake);
+
+        const flag = new THREE.Mesh(
+          new THREE.BoxGeometry(0.65, 0.42, 0.08),
+          this.kickerLipMat
+        );
+        flag.position.set(sx - perpX * s * 0.3, sy + 2.15, sz - perpZ * s * 0.3);
+        flag.rotation.y = entryRotY;
+        group.add(flag);
+      }
+    }
 
     this.scene.add(group);
 
@@ -1883,8 +1926,9 @@ export class SurfCourse {
 
         const rawT = ((pos.x - seg.a.x) * abx + (pos.z - seg.a.z) * abz) / abLenSq;
         // Release cleanly at the physical ends of the rail — never rubber-band back onto endpoints!
+        // Logs get a slightly deeper entry lip auto-clip window to match their wider snow on-ramp!
         if (s === lastSegIdx && rawT > 1.0) continue;
-        if (s === 0 && rawT < -0.15) continue;
+        if (s === 0 && rawT < (r.type === 'log' ? -0.35 : -0.15)) continue;
 
         let t = rawT;
         if (t < 0) t = 0;
