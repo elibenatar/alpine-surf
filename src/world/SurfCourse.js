@@ -529,6 +529,10 @@ export class SurfCourse {
     this.patternIndex = 0;
     this.patternBag = [];
     this.runSeed = Math.floor(Math.random() * 100000);
+    // Fresh warped mountain every run (must precede any portal/chunk spawning)
+    if (this.terrain && typeof this.terrain.setSeed === 'function') {
+      this.terrain.setSeed(this.runSeed);
+    }
 
     // Pick initial weather ('clear' or 'light') and hold for 1-2 chunks before transitioning
     const initRoll = Math.abs(Math.sin(this.runSeed * 0.37));
@@ -1047,10 +1051,14 @@ export class SurfCourse {
       const gateStep = Math.round(44 - diff * 10);
       const gateHalf = Math.max(4.8, 7.6 - diff * 2.2);
       const swingBase = 7.5 + diff * 8.0;
-      for (let d = safeStart; d <= playLen - 22; d += gateStep) {
+      const swing = this._makeSwing(rand, 3, 6 + diff * 5, 0.012);
+      for (let d = safeStart; d <= playLen - 22; d += gateStep + Math.round((rand(d + 61) - 0.5) * gateStep * 0.4)) {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = valleyX + curSide * (swingBase + rand(d) * (7 + diff * 7));
+        const gx = this._canyonClampX(
+          valleyX + curSide * (swingBase + rand(d) * (7 + diff * 7)) + swing(d),
+          gz
+        );
         mainTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
         this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
         curSide *= -1;
@@ -1108,10 +1116,11 @@ export class SurfCourse {
       // 1: TERRAIN PARK — Slopestyle steel down-rails, twin parallel rails, big-air kickers & rings!
       const parkTrail = [];
       const gateHalf = Math.max(5.5, 7.8 - diff * 1.6);
-      for (let d = safeStart; d <= playLen - 26; d += 76) {
+      const swing = this._makeSwing(rand, 7, 7 + diff * 4, 0.010);
+      for (let d = safeStart; d <= playLen - 26; d += 76 + Math.round((rand(d + 61) - 0.5) * 26)) {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = valleyX + curSide * (6 + rand(d) * 7);
+        const gx = this._canyonClampX(valleyX + curSide * (6 + rand(d) * 7) + swing(d), gz);
         parkTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
         this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
         curSide *= -1;
@@ -1289,13 +1298,15 @@ export class SurfCourse {
       const gateStep = Math.round(46 - diff * 8);
       const gateHalfL = Math.max(4.8, 7.0 - diff * 1.8);
       const gateHalfR = Math.max(5.2, 7.6 - diff * 1.9);
-      for (let d = safeStart; d <= playLen - 24; d += gateStep) {
+      const swing = this._makeSwing(rand, 11, 5 + diff * 4, 0.009);
+      for (let d = safeStart; d <= playLen - 24; d += gateStep + Math.round((rand(d + 61) - 0.5) * gateStep * 0.35)) {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
         const splitEnv = Math.sin(((d - safeStart) / Math.max(1, playLen - 24 - safeStart)) * Math.PI);
         const spread = 11 + splitEnv * (11 + diff * 6);
-        const lx = valleyX - spread + (rand(d + 2) - 0.5) * 4;
-        const rx = valleyX + spread + (rand(d + 7) - 0.5) * 4;
+        const sw = swing(d);
+        const lx = this._canyonClampX(valleyX - spread + sw + (rand(d + 2) - 0.5) * 4, gz);
+        const rx = this._canyonClampX(valleyX + spread + sw + (rand(d + 7) - 0.5) * 4, gz);
         leftTrail.push({ x: lx, z: gz, halfWidth: gateHalfL });
         rightTrail.push({ x: rx, z: gz, halfWidth: gateHalfR });
         this._addSlalomGate(lx, gz, true, gateHalfL);
@@ -1362,10 +1373,11 @@ export class SurfCourse {
       // 3: POWDER BOWL — Open rolling big-air terrain park with staggered kickers, rings & bonus steel rails!
       const parkTrail = [];
       const gateHalf = Math.max(5.4, 7.8 - diff * 1.9);
-      for (let d = safeStart; d <= playLen - 26; d += 48) {
+      const swing = this._makeSwing(rand, 13, 6 + diff * 5, 0.013);
+      for (let d = safeStart; d <= playLen - 26; d += 48 + Math.round((rand(d + 61) - 0.5) * 18)) {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = valleyX + curSide * (7 + diff * 5 + rand(d) * 8);
+        const gx = this._canyonClampX(valleyX + curSide * (7 + diff * 5 + rand(d) * 8) + swing(d), gz);
         parkTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
         this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
         curSide *= -1;
@@ -1421,10 +1433,11 @@ export class SurfCourse {
       const chuteTrail = [];
       const gateStep = Math.max(24, Math.round(32 - diff * 6));
       const gateHalf = Math.max(4.6, 6.4 - diff * 1.5);
-      for (let d = safeStart; d <= playLen - 22; d += gateStep) {
+      const swing = this._makeSwing(rand, 17, 5 + diff * 4, 0.016);
+      for (let d = safeStart; d <= playLen - 22; d += gateStep + Math.round((rand(d + 61) - 0.5) * 10)) {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = valleyX + curSide * (6 + diff * 5 + rand(d) * 7);
+        const gx = this._canyonClampX(valleyX + curSide * (6 + diff * 5 + rand(d) * 7) + swing(d), gz);
         chuteTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
         this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
         curSide *= -1;
@@ -1515,6 +1528,7 @@ export class SurfCourse {
     const gapScale = 21 + diff * 11;
     const sideSpread = 9.5 + diff * 6.5;
 
+    const rampStartIdx = this.ramps.length;
     let zCur = zStart - 11;
     let side = rand(17) > 0.5 ? 1 : -1;
 
@@ -1542,7 +1556,7 @@ export class SurfCourse {
     side *= -1;
 
     // Dynamically fill the chasm until ~88m before the far landing cliff!
-    const zStopFilling = zEnd + 92;
+    const zStopFilling = zEnd + 112;
     let segIdx = 0;
 
     while (zCur > zStopFilling) {
@@ -1607,6 +1621,7 @@ export class SurfCourse {
             peakHeight: rampPeakH,
             elevOffset: -5.8,
             floating: true,
+            allowOverlap: true,
             rotY: arcRot,
             lipLift: seg === 2 ? 1.3 : 0.0,
           });
@@ -1681,22 +1696,33 @@ export class SurfCourse {
       segIdx++;
     }
 
-    // Final Suspended Exit Wedge aimed cleanly onto the far snowy landing cliff!
-    const lenFin = Math.max(54, Math.min(72, zCur - (zEnd + 18)));
-    const zFin = Math.max(zCur, zEnd + lenFin + 18);
-    const xFin = this.terrain.getValleyCenterX(zFin - lenFin * 0.5);
-    this._addRamp({
-      type: 'wedge',
-      x: xFin,
-      z: zFin,
-      length: lenFin,
-      halfWidth: Math.max(10.4, rampHalfW + 0.5),
-      peakHeight: Math.max(12.2, (rampHalfW + 0.5) * 1.18),
-      elevOffset: -4.8,
-      floating: true,
-      rotY: -this.terrain.getValleySlopeX(zFin - lenFin * 0.5) * 0.72,
-      lipLift: 1.7,
-    });
+    // Final Suspended Exit Wedge: always starts >=16m beyond the furthest ramp placed in this chunk
+    let minRampEndZ = zCur + gapScale;
+    for (let i = rampStartIdx; i < this.ramps.length; i++) {
+      const r = this.ramps[i];
+      if (r.floating && r.endZ < minRampEndZ) minRampEndZ = r.endZ;
+    }
+    const gapAvail = minRampEndZ - 16 - (zEnd + 18);
+    if (gapAvail >= 24) {
+      const lenFin = gapAvail >= 38 ? Math.min(68, gapAvail) : gapAvail;
+      const zFin = Math.max(
+        minRampEndZ - 16,
+        Math.min(minRampEndZ - 28, zEnd + 18 + lenFin)
+      );
+      const xFin = this.terrain.getValleyCenterX(zFin - lenFin * 0.5);
+      this._addRamp({
+        type: 'wedge',
+        x: xFin,
+        z: zFin,
+        length: lenFin,
+        halfWidth: Math.max(10.4, rampHalfW + 0.5),
+        peakHeight: Math.max(12.2, (rampHalfW + 0.5) * 1.18),
+        elevOffset: -4.8,
+        floating: true,
+        rotY: -this.terrain.getValleySlopeX(zFin - lenFin * 0.5) * 0.72,
+        lipLift: 1.7,
+      });
+    }
 
     // Exit Portal Gate welcoming you back onto fresh snow for the next Downhill Chunk!
     const nextDown = this.chunkTimeline[ch.index + 1];
@@ -2559,8 +2585,25 @@ export class SurfCourse {
     const mainExitX = this._sampleTrailX(mainTrail, rejoinZ);
 
     // Push the bonus log cleanly off the main flagged line into a carved side glade
-    const lateralOffset = side * (16 + Math.min(4, Math.max(0, (30 - logLen) * 0.15)));
-    const spurX = mainMidX + lateralOffset;
+    const lateralOffset0 = side * (16 + Math.min(4, Math.max(0, (30 - logLen) * 0.15)));
+    const hardLim = Math.max(8, WORLD.CANYON_HALF_WIDTH - 14);
+    const vCenter = this.terrain.getValleyCenterX(railZStart - logLen * 0.5);
+    const clampSpur = (sx) => Math.max(vCenter - hardLim, Math.min(vCenter + hardLim, sx));
+    const nearKicker = (sx) =>
+      this.ramps.some(
+        (r) =>
+          r.type === 'kicker' &&
+          !r.floating &&
+          railZStart + logLen + 24 > r.endZ &&
+          railZStart - logLen - 24 < r.z &&
+          Math.abs(sx - r.x) < r.halfWidth + 9
+      );
+    let spurX = clampSpur(mainMidX + lateralOffset0);
+    if (nearKicker(spurX)) {
+      const alt = clampSpur(mainMidX - lateralOffset0);
+      if (!nearKicker(alt)) spurX = alt;
+    }
+    const lateralOffset = spurX - mainMidX;
     const valleySlope = this.terrain.getValleySlopeX(railZStart - logLen * 0.5);
     const rotY = -valleySlope * 0.72;
 
@@ -2590,6 +2633,88 @@ export class SurfCourse {
     const forkX = mainEntryX + lateralOffset * 0.42;
     const forkZ = zEntry - 12;
     this._addSlalomGate(forkX, forkZ, side > 0, 5.2, false);
+  }
+
+  /** Clamp an X so it stays well inside the canyon walls. */
+  _canyonClampX(x, z, margin = 14) {
+    const c = this.terrain.getValleyCenterX(z);
+    const lim = Math.max(8, WORLD.CANYON_HALF_WIDTH - margin);
+    return Math.max(c - lim, Math.min(c + lim, x));
+  }
+
+  /** Deterministic per-chunk sinusoidal S-swing (metres of lateral offset vs. distance d). */
+  _makeSwing(rand, k, amp, baseFreq) {
+    const phase = rand(k) * Math.PI * 2;
+    const freq = baseFreq * (0.8 + rand(k + 1) * 0.5);
+    const a = amp * (0.75 + rand(k + 2) * 0.5);
+    const phase2 = rand(k + 3) * Math.PI * 2;
+    return (d) => a * Math.sin(d * freq + phase) + a * 0.35 * Math.sin(d * freq * 2.3 + phase2);
+  }
+
+  /**
+   * True closest-point distance from (x,z) to a trail polyline, minus a curvature-based widening
+   * so sharp bends never pinch obstacles onto the racing line.
+   */
+  _minDistToTrail(tr, x, z) {
+    if (!tr || tr.length === 0) return Infinity;
+    if (tr.length === 1) return Math.hypot(x - tr[0].x, z - tr[0].z);
+    let best = Infinity;
+    let bi = 0;
+    for (let i = 0; i < tr.length - 1; i++) {
+      const a = tr[i];
+      const b = tr[i + 1];
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const l2 = abx * abx + abz * abz || 1;
+      let t = ((x - a.x) * abx + (z - a.z) * abz) / l2;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const d = Math.hypot(x - (a.x + abx * t), z - (a.z + abz * t));
+      if (d < best) {
+        best = d;
+        bi = i;
+      }
+    }
+    const slope = (i) => {
+      const j = Math.max(0, Math.min(tr.length - 2, i));
+      const a = tr[j];
+      const b = tr[j + 1];
+      return (b.x - a.x) / Math.max(0.01, a.z - b.z);
+    };
+    const curv = Math.abs(slope(bi + 1) - slope(bi - 1));
+    return best - Math.min(2.6, curv * 3.2);
+  }
+
+  /** Lightweight spatial hash (cell = 8m) enforcing Poisson-like minimum obstacle spacing. */
+  _makeSpacingGrid() {
+    const cell = 8;
+    const cells = new Map();
+    const minD = (a, b) => (a === 'rock' && b === 'rock' ? 6.8 : a === 'rock' || b === 'rock' ? 6.0 : 5.6);
+    const keyOf = (i, j) => i * 100003 + j;
+    return {
+      canPlace(x, z, kind) {
+        const cx = Math.floor(x / cell);
+        const cz = Math.floor(z / cell);
+        for (let i = -1; i <= 1; i++) {
+          for (let j = -1; j <= 1; j++) {
+            const list = cells.get(keyOf(cx + i, cz + j));
+            if (!list) continue;
+            for (const o of list) {
+              const d = minD(kind, o.kind);
+              const dx = o.x - x;
+              const dz = o.z - z;
+              if (dx * dx + dz * dz < d * d) return false;
+            }
+          }
+        }
+        return true;
+      },
+      add(x, z, kind) {
+        const key = keyOf(Math.floor(x / cell), Math.floor(z / cell));
+        let list = cells.get(key);
+        if (!list) cells.set(key, (list = []));
+        list.push({ x, z, kind });
+      },
+    };
   }
 
   _sampleTrailX(trail, z) {
@@ -2625,6 +2750,7 @@ export class SurfCourse {
         : mode === 'boulder_field'
         ? Math.min(10, Math.round(5 + diff * 5.0))
         : Math.round(5 + diff * 3.0);
+    const spacing = this._makeSpacingGrid();
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
@@ -2651,8 +2777,8 @@ export class SurfCourse {
         for (const tr of trailCorridors) {
           // Guard short side-spur corridors so they don't carve outside their own Z span!
           if (zOff > tr[0].z + 8 || zOff < tr[tr.length - 1].z - 10) continue;
-          const tx = this._sampleTrailX(tr, zOff);
-          if (Math.abs(x - tx) < pad) {
+          const dEff = this._minDistToTrail(tr, x, zOff);
+          if (dEff < pad) {
             inCorridor = true;
             break;
           }
@@ -2660,10 +2786,13 @@ export class SurfCourse {
         if (inCorridor) continue;
         if (this._isNearAnyRamp(x, zOff, 10.0)) continue;
 
-        const y = this.terrain.getHeight(x, zOff);
         const rockChance =
           mode === 'boulder_field' ? 0.68 : mode === 'dense_timber' ? 0.14 : 0.24;
         const isRock = r2 < rockChance;
+        if (!spacing.canPlace(x, zOff, isRock ? 'rock' : 'tree')) continue;
+        spacing.add(x, zOff, isRock ? 'rock' : 'tree');
+
+        const y = this.terrain.getHeight(x, zOff);
 
         if (isRock) {
           const scale =
@@ -3247,6 +3376,7 @@ export class SurfCourse {
       rotY = 0,
       lipLift = 1.0,
       floating = false,
+      allowOverlap = false,
     } = cfg;
 
     const endX = x - Math.sin(rotY) * length;
@@ -3257,6 +3387,16 @@ export class SurfCourse {
     const baseY = floating
       ? z * grade + elevOffset
       : this.terrain.getHeight(x, z) + elevOffset;
+
+    // Never double-spawn floating surf ramps on top of each other (kickers/launch ramps exempt)
+    if (
+      floating &&
+      !allowOverlap &&
+      type !== 'kicker' &&
+      this._wouldRampOverlap(x, z, endX, endZ, length, halfWidth, baseY, peakHeight, floating)
+    ) {
+      return null;
+    }
     const endGroundY = floating
       ? endZ * grade + elevOffset
       : this.terrain.getHeight(endX, endZ) + elevOffset;
@@ -3286,6 +3426,42 @@ export class SurfCourse {
     this.scene.add(ramp.mesh);
     this.ramps.push(ramp);
     return ramp;
+  }
+
+  /**
+   * Conservative footprint overlap test for floating surf ramps. Blocks only when Z spans,
+   * horizontal footprints AND vertical bands all overlap (stacked double-deckers >= 6m apart pass).
+   */
+  _wouldRampOverlap(x, z, endX, endZ, length, halfWidth, baseY, peakHeight, floating) {
+    if (!floating) return false;
+    const nEndZ = Math.min(z, endZ);
+    const len = Math.max(0.01, length);
+    const dX = (endX - x) / len;
+    const dZ = (endZ - z) / len;
+    const pX = -dZ;
+    const pZ = dX;
+    for (let i = 0; i < this.ramps.length; i++) {
+      const r = this.ramps[i];
+      if (!r.floating || r.type === 'kicker') continue;
+      if (nEndZ > r.z - 2 || z < r.endZ + 2) continue; // Z spans disjoint
+      if (Math.abs(baseY - r.y) >= 5.5) continue; // vertically separated
+      // Sample the new footprint (inset 2m along its axis) inside the existing ramp's local frame
+      const hw = halfWidth + 0.5;
+      for (let u = 2; u <= len - 2; u += 4) {
+        for (let k = -1; k <= 1; k++) {
+          const px = x + dX * u + pX * hw * k;
+          const pz = z + dZ * u + pZ * hw * k;
+          const ddx = px - r.x;
+          const ddz = pz - r.z;
+          const lx = ddx * r.cosY - ddz * r.sinY;
+          const ru = -(ddx * r.sinY + ddz * r.cosY);
+          if (ru > 2 && ru < r.length - 2 && lx > r.minLx - 0.5 && lx < r.maxLx + 0.5) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   _evalRampSurfaceY(ramp, lx, u) {
@@ -3626,6 +3802,7 @@ export class SurfCourse {
     const count = Math.min(10, Math.round(Math.max(2, baseCount - 1) + diff * 4.5));
     const theme = this.map.obstacleTheme || 'alpine';
     const rampPad = Math.max(9.5, 14.0 - diff * 3.5);
+    const spacing = this._makeSpacingGrid();
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
@@ -3643,8 +3820,11 @@ export class SurfCourse {
         if (zOff > -65 && Math.abs(offsetX) < 26) continue;
         if (this._isNearAnyRamp(x, zOff, rampPad)) continue;
 
-        const y = this.terrain.getHeight(x, zOff);
         const isRock = r2 > 0.76;
+        if (!spacing.canPlace(x, zOff, isRock ? 'rock' : 'tree')) continue;
+        spacing.add(x, zOff, isRock ? 'rock' : 'tree');
+
+        const y = this.terrain.getHeight(x, zOff);
 
         if (theme === 'crystal' && !isRock) {
           // Neon Citadel crystal monolith spires

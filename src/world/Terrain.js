@@ -22,6 +22,7 @@ export class AlpineTerrain {
     this.segZ = 34;
 
     this.graphicsMode = 'enhanced';
+    this.runSeed = 0;
 
     // Classic faceted alpine materials
     this.classicTerrainMat = new THREE.MeshStandardMaterial({
@@ -174,16 +175,75 @@ vec3 _spkHash33( vec3 p3 ) {
     this.chunkProvider = fn;
   }
 
+  setSeed(seed) {
+    const next = Number.isFinite(seed) ? seed : 0;
+    if (next === this.runSeed) return;
+    this.runSeed = next;
+    this.reset();
+  }
+
+  _sp() {
+    // Bounded phase derived from the run seed
+    return ((this.runSeed % 1000) + 1000) % 1000 * 0.137;
+  }
+
   getValleyCenterX(z) {
     const a1 = this.map.valleyAmp1 ?? 24;
     const a2 = this.map.valleyAmp2 ?? 16;
-    return Math.sin(z * 0.0042) * a1 + Math.sin(z * 0.0017 + 1.3) * a2;
+    const s = this._sp();
+    const zw = z + Math.sin(z * 0.0021 + s * 1.7) * 55;
+    let c =
+      Math.sin(zw * 0.0042 + s) * a1 * 0.62 +
+      Math.sin(zw * 0.0017 + 1.3 + s * 0.7) * a2 * 0.9 +
+      Math.sin(zw * 0.0095 + s * 2.3) * 7;
+    const fade = 1 - Math.exp(-Math.pow(z / 70, 2));
+    c *= fade;
+    return Math.max(-48, Math.min(48, c));
   }
 
   getValleySlopeX(z) {
-    const a1 = this.map.valleyAmp1 ?? 24;
-    const a2 = this.map.valleyAmp2 ?? 16;
-    return Math.cos(z * 0.0042) * a1 * 0.0042 + Math.cos(z * 0.0017 + 1.3) * a2 * 0.0017;
+    return this.getValleyCenterX(z + 0.5) - this.getValleyCenterX(z - 0.5);
+  }
+
+  _chunkSculpt(dx, z, ch, rollers) {
+    // Returns { add, rollMul } for the active staged downhill chunk, blended by a 28m envelope
+    const theme = ch.downhillThemeIdx;
+    if (theme === undefined || theme === null || ch.kind === 'surf') return null;
+    const dIn = ch.zStart - z;
+    const dOut = z - ch.zEnd;
+    const e = Math.max(0, Math.min(1, Math.min(dIn, dOut) / 28));
+    const env = e * e * (3 - 2 * e);
+    if (env <= 0) return null;
+    const ad = Math.abs(dx);
+    const ss = (a, b, v) => {
+      const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const hw = WORLD.CANYON_HALF_WIDTH;
+    let add = 0;
+    let rollMul = 1;
+    if (theme === 1 || theme === 6) {
+      rollMul = 1 - 0.7 * ss(16, 6, ad);
+      add = ss(14, 26, ad) * 2.4 * ss(hw, 22, ad);
+    } else if (theme === 5) {
+      const n = Math.min(1.3, ad / 22);
+      add = (n * n * 5.5 - 3.2) * ss(hw * 0.95, 8, ad) - 0.4 * Math.cos(z * 0.02);
+      rollMul = 0.35;
+    } else if (theme === 7) {
+      const m = Math.sin(z * 0.19) * Math.sin(dx * 0.23 + Math.sin(z * 0.05) * 1.6);
+      add = m * 1.5 * ss(hw, 10, ad);
+      rollMul = 0.5;
+    } else if (theme === 4 || theme === 10) {
+      add = ss(18, hw - 4, ad) * 5.5;
+      rollMul = 0.6;
+    } else if (theme === 3 || theme === 8) {
+      add = -ss(hw * 0.9, 0, ad) * 3.2;
+      rollMul = 0.7;
+    } else {
+      add = Math.sin(z * 0.031 + dx * 0.03) * 1.3 + Math.sin(dx * 0.06 - z * 0.017) * 0.7;
+      rollMul = 1.25;
+    }
+    return { add: add * env, rollMul: 1 + (rollMul - 1) * env };
   }
 
   getHeight(x, z) {
@@ -195,31 +255,47 @@ vec3 _spkHash33( vec3 p3 ) {
     const absDx = Math.abs(dx);
 
     const rScale = this.map.rollerScale ?? 1.0;
+    const sp = this._sp();
+    const wx = dx + Math.sin(z * 0.011 + sp) * 6 + Math.sin(dx * 0.03 + z * 0.006) * 3;
+    const wz = z + Math.cos(dx * 0.021 + sp * 1.3) * 9 + Math.sin(z * 0.008 + dx * 0.012) * 5;
     const rollers =
-      (Math.sin(z * 0.018 + dx * 0.014) * 1.05 +
-        Math.cos(dx * 0.05 + z * 0.012) * 0.8 +
-        Math.sin(dx * 0.1 - z * 0.025) * 0.28) *
+      (Math.sin(wz * 0.018 + wx * 0.014) * 1.05 +
+        Math.cos(wx * 0.05 + wz * 0.012) * 0.8 +
+        Math.sin(wx * 0.1 - wz * 0.025) * 0.28) *
       rScale;
 
     const bowlNorm = dx / WORLD.CANYON_HALF_WIDTH;
     const bowl = bowlNorm * bowlNorm * 7.5;
 
     let wall = 0;
-    const wallStart = WORLD.CANYON_HALF_WIDTH - 10;
+    const wallStart =
+      WORLD.CANYON_HALF_WIDTH - 10 + Math.sin(z * 0.013 + sp * 0.9) * 4 + Math.sin(z * 0.037 + sp) * 1.8;
     if (absDx > wallStart) {
       const over = absDx - wallStart;
       wall = Math.pow(over, 1.52) * 0.42 + Math.sin(z * 0.045 + x * 0.08) * Math.min(over * 0.15, 4.5);
     }
 
     const startFlatten = Math.exp(-Math.pow(z / 30, 2));
-    const finalRollers = rollers * (1 - startFlatten * 0.75);
+    let finalRollers = rollers * (1 - startFlatten * 0.75);
+
+    let sculpt = 0;
+    let ch = null;
+    if (this.map.mode === 'staged' && this.chunkProvider && z < -20) {
+      ch = this.chunkProvider(z);
+      if (ch && ch.kind !== 'surf') {
+        const s = this._chunkSculpt(dx, z, ch, rollers);
+        if (s) {
+          sculpt = s.add;
+          finalRollers *= s.rollMul;
+        }
+      }
+    }
 
     // On staged maps (Alpine Gauntlet), drop the valley floor sharply into a deep -72m chasm
     // across the exact [zStart, zEnd] span of each variable-length Pure Surf chunk (490-910m)!
     let gorgeDrop = 0;
-    if (this.map.mode === 'staged' && this.chunkProvider && z < -20) {
-      const ch = this.chunkProvider(z);
-      if (ch && ch.kind === 'surf') {
+    if (ch && ch.kind === 'surf') {
+      {
         const distInto = ch.zStart - z; // 0 at cliff entry -> ch.length at exit cliff
         const distFromEnd = z - ch.zEnd;
         if (distInto > 2 && distFromEnd > 6) {
@@ -233,7 +309,7 @@ vec3 _spkHash33( vec3 p3 ) {
       }
     }
 
-    return baseSlope + finalRollers + bowl + wall + gorgeDrop;
+    return baseSlope + finalRollers + bowl + wall + gorgeDrop + sculpt;
   }
 
   getNormal(x, z, out = new THREE.Vector3()) {
@@ -300,6 +376,17 @@ vec3 _spkHash33( vec3 p3 ) {
     const colorAbyssNeon = new THREE.Color(0x190b33);
     const colorAbyssLava = new THREE.Color(0x6b180c);
     const colorAbyssAurora = new THREE.Color(0x093b39);
+    const abyssPalette = [
+      colorAbyssCloud, // 0
+      colorAbyssNeon, // 1
+      colorAbyssLava, // 2
+      colorAbyssAurora, // 3
+      new THREE.Color(0x2a4a78), // 4 Sky Bridge golden-blue
+      new THREE.Color(0x3a2a6e), // 5 Crystal Canyon violet-cyan
+      new THREE.Color(0x0d0f33), // 6 Storm Abyss dark indigo
+      new THREE.Color(0x6e4a10), // 7 Golden Spiral deep amber
+      new THREE.Color(0x151047), // 8 Zero-G cosmic indigo
+    ];
     const colorTmp = new THREE.Color();
 
     let ptr = 0;
@@ -330,14 +417,7 @@ vec3 _spkHash33( vec3 p3 ) {
           // Deep abyssal chasm shading — reads exact themeIdx from the active variable-length surf chunk!
           const ch = this.chunkProvider ? this.chunkProvider(z) : null;
           const themeIdx = ch && ch.surfThemeIdx !== undefined ? ch.surfThemeIdx : 0;
-          const abyssCol =
-            themeIdx === 0
-              ? colorAbyssCloud
-              : themeIdx === 1
-              ? colorAbyssNeon
-              : themeIdx === 2
-              ? colorAbyssLava
-              : colorAbyssAurora;
+          const abyssCol = abyssPalette[Math.max(0, Math.min(8, themeIdx | 0))];
           const depthMix = Math.min(1, (dropBelowSlope - 10) / 36);
           colorTmp.copy(colorRock).lerp(abyssCol, depthMix);
         } else if (absLocal > WORLD.CANYON_HALF_WIDTH + 6) {
