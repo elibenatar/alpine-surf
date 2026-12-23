@@ -1,4 +1,4 @@
-import { WORLD, MAPS, MAP_ORDER, GAUNTLET_CHUNKS } from '../config.js';
+import { WORLD, MAPS, MAP_ORDER, GAUNTLET_CHUNKS, FINISH_ARENAS } from '../config.js';
 
 const STORAGE_KEY = 'alpine_surf_records_v1';
 
@@ -42,6 +42,7 @@ export class HUD {
       mpConfigurePanel: document.getElementById('mp-configure-panel'),
       mpCfgSubtitle: document.getElementById('mp-cfg-subtitle'),
       mpCfgRows: document.getElementById('mp-cfg-rows'),
+      mpCfgFinish: document.getElementById('mp-cfg-finish'),
       btnMpCfgRandom: document.getElementById('btn-mp-cfg-random'),
       btnMpCfgReset: document.getElementById('btn-mp-cfg-reset'),
       mpPingBadge: document.getElementById('mp-ping-badge'),
@@ -398,7 +399,7 @@ export class HUD {
     this.el.mpStatus.classList.toggle('is-error', Boolean(isError));
   }
 
-  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], pingMs = null, players = [], selfId = null }) {
+  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], finishThemeIdx = null, pingMs = null, players = [], selfId = null }) {
     if (this.el.mpJoinView) this.el.mpJoinView.classList.toggle('hidden', Boolean(inRoom));
     if (this.el.mpRoomView) this.el.mpRoomView.classList.toggle('hidden', !inRoom);
     if (!inRoom) {
@@ -407,7 +408,7 @@ export class HUD {
       return;
     }
 
-    this.renderMpConfigure({ totalStages, stageChunks, isHost });
+    this.renderMpConfigure({ totalStages, stageChunks, finishThemeIdx, isHost });
 
     if (this.el.mpRoomCode) {
       this.el.mpRoomCode.textContent = roomCode || '----';
@@ -486,7 +487,7 @@ export class HUD {
     }
   }
 
-  renderMpConfigure({ totalStages = 3, stageChunks = [], isHost = false } = {}) {
+  renderMpConfigure({ totalStages = 3, stageChunks = [], finishThemeIdx = null, isHost = false } = {}) {
     const count = Math.max(2, Math.min(4, Number(totalStages) || 3));
     if (this.el.mpCfgSubtitle) {
       this.el.mpCfgSubtitle.textContent = `${count} STAGES · ${count * 2} CHUNKS${isHost ? '' : ' (HOST ONLY)'}`;
@@ -560,6 +561,27 @@ export class HUD {
         surfSel.value = String(((cfg.surf ?? i) % surfs.length + surfs.length) % surfs.length);
         surfSel.disabled = !isHost;
       }
+    }
+
+    const finishSel = this.el.mpCfgFinish;
+    if (finishSel) {
+      if (finishSel.options.length === 0) {
+        const randOpt = document.createElement('option');
+        randOpt.value = '';
+        randOpt.textContent = '🎲 RANDOM BY SEED';
+        finishSel.appendChild(randOpt);
+        FINISH_ARENAS.forEach((a) => {
+          const opt = document.createElement('option');
+          opt.value = String(a.idx);
+          opt.textContent = `${a.icon} ${a.name}`;
+          finishSel.appendChild(opt);
+        });
+      }
+      finishSel.value =
+        Number.isInteger(finishThemeIdx) && finishThemeIdx >= 0 && finishThemeIdx < FINISH_ARENAS.length
+          ? String(finishThemeIdx)
+          : '';
+      finishSel.disabled = !isHost;
     }
   }
 
@@ -683,27 +705,31 @@ export class HUD {
           const isSurf = stageInfo.zone === 'surf';
           this.el.stagePill.classList.toggle('is-surf', isSurf);
           if (isSurf) {
-            const icon =
-              stageInfo.surfTheme === 'LAVA RIFT'
-                ? '🔥'
-                : stageInfo.surfTheme === 'NEON VOID'
-                ? '⚡'
-                : stageInfo.surfTheme === 'AURORA ABYSS'
-                ? '🌌'
-                : '☁️';
+            const finishMatch = FINISH_ARENAS.find((a) => a.name === stageInfo.surfTheme);
+            const icon = finishMatch
+              ? finishMatch.icon
+              : stageInfo.surfTheme === 'LAVA RIFT'
+              ? '🔥'
+              : stageInfo.surfTheme === 'NEON VOID'
+              ? '⚡'
+              : stageInfo.surfTheme === 'AURORA ABYSS'
+              ? '🌌'
+              : '☁️';
             this.el.stagePill.textContent = `${icon} LV.${stageInfo.stageNum} · ${stageInfo.surfTheme}${weatherTag}`;
           } else {
             const dTheme = stageInfo.downhillTheme || 'DOWNHILL';
-            const dIcon =
-              dTheme === 'TERRAIN PARK'
-                ? '🏂'
-                : dTheme === 'BOULDER RUN'
-                ? '🪨'
-                : dTheme === 'POWDER BOWL'
-                ? '🏔️'
-                : dTheme === 'CHUTE SLALOM'
-                ? '❄️'
-                : '🌲';
+            const finishMatch = FINISH_ARENAS.find((a) => a.name === dTheme);
+            const dIcon = finishMatch
+              ? finishMatch.icon
+              : dTheme === 'TERRAIN PARK'
+              ? '🏂'
+              : dTheme === 'BOULDER RUN'
+              ? '🪨'
+              : dTheme === 'POWDER BOWL'
+              ? '🏔️'
+              : dTheme === 'CHUTE SLALOM'
+              ? '❄️'
+              : '🌲';
             this.el.stagePill.textContent = `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}${weatherTag}`;
           }
         } else {

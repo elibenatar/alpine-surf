@@ -69,6 +69,13 @@ function sanitizeBotCount(n, fallback = 0) {
   return Math.max(0, Math.min(MAX_BOTS, Math.round(v)));
 }
 
+function sanitizeFinishThemeIdx(idx) {
+  if (idx === null || idx === undefined || idx === '' || idx === 'random') return null;
+  const v = Number(idx);
+  if (!Number.isInteger(v)) return null;
+  return v >= 0 && v <= 3 ? v : null;
+}
+
 function sanitizeName(name) {
   const trimmed = String(name ?? '').trim().slice(0, 18);
   return trimmed || 'RIDER';
@@ -156,6 +163,7 @@ export class MultiplayerManager {
     this.totalStages = 3;
     this.botCount = 0;
     this.stageChunks = defaultStageChunks(3);
+    this.finishThemeIdx = null;
 
     this.seed = null;
     this.racing = false;
@@ -231,6 +239,7 @@ export class MultiplayerManager {
       totalStages: this.totalStages,
       botCount: this.botCount,
       stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
+      finishThemeIdx: this.finishThemeIdx,
       seed: this.seed,
       racing: this.racing,
     };
@@ -769,6 +778,9 @@ export class MultiplayerManager {
           } else {
             this.stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
           }
+          if ('finishThemeIdx' in msg.meta) {
+            this.finishThemeIdx = sanitizeFinishThemeIdx(msg.meta.finishThemeIdx);
+          }
           this.seed = msg.meta.seed ?? this.seed;
           this.racing = Boolean(msg.meta.racing);
         }
@@ -805,6 +817,9 @@ export class MultiplayerManager {
         } else {
           this.stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
         }
+        if ('finishThemeIdx' in msg) {
+          this.finishThemeIdx = sanitizeFinishThemeIdx(msg.finishThemeIdx);
+        }
         this.racing = true;
         this._lastSeqById.clear();
         if (Array.isArray(msg.players)) {
@@ -820,6 +835,7 @@ export class MultiplayerManager {
           totalStages: this.totalStages,
           botCount: this.botCount,
           stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
+          finishThemeIdx: this.finishThemeIdx,
           startAtMs: msg.startAtMs,
           players: this._getPlayersArray(),
         });
@@ -972,6 +988,16 @@ export class MultiplayerManager {
   }
 
   /**
+   * Host sets finish arena theme (null = random by seed, or 0..3) and broadcasts lobby.
+   */
+  setFinishTheme(idx) {
+    if (!this.inRoom || !this.isHost) return;
+    this.finishThemeIdx = sanitizeFinishThemeIdx(idx);
+    this._broadcastLobby();
+    this._emitLobby();
+  }
+
+  /**
    * Host sets AI bot count (0..5) and broadcasts lobby.
    */
   setBotCount(n) {
@@ -1097,6 +1123,7 @@ export class MultiplayerManager {
       totalStages: this.totalStages,
       botCount: this.botCount,
       stageChunks,
+      finishThemeIdx: this.finishThemeIdx,
       startAtMs,
       players,
     });
@@ -1108,6 +1135,7 @@ export class MultiplayerManager {
       totalStages: this.totalStages,
       botCount: this.botCount,
       stageChunks,
+      finishThemeIdx: this.finishThemeIdx,
       startAtMs,
       players,
     });
@@ -1336,6 +1364,7 @@ export class MultiplayerManager {
     this.seed = null;
     this.racing = false;
     this.botCount = 0;
+    this.finishThemeIdx = null;
     this.rttMs = 0;
     this.clockOffsetMs = 0;
     this._hasClockSync = false;

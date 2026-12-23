@@ -10,6 +10,7 @@ import {
 import { buildExtraDownhillChunk } from './DownhillChunks.js';
 import { buildExtraSurfChunk } from './SurfChunks.js';
 import { PropFactory } from './PropFactory.js';
+import { buildFinishArena, FINISH_THEMES } from './FinishArenaBuilder.js';
 
 /**
  * Generates and manages map-themed CS-Surf courses:
@@ -52,6 +53,8 @@ export class SurfCourse {
     this.raceConfig = null;
     this.finishZ = null;
     this._finishArchBuilt = false;
+    this._finishArena = null;
+    this._finishElapsed = 0;
     this.graphicsMode = 'enhanced';
 
     // Reusable scratch vectors for slope-aligning contact shadows (zero per-prop allocs)
@@ -631,6 +634,12 @@ export class SurfCourse {
     this.runSeed = this.forcedSeed !== null ? this.forcedSeed : Math.floor(Math.random() * 100000);
     this.finishZ = null;
     this._finishArchBuilt = false;
+    if (this._finishArena) {
+      this._finishArena.dispose();
+      this.scene.remove(this._finishArena.group);
+      this._finishArena = null;
+      this._finishElapsed = 0;
+    }
     // Fresh warped mountain every run (must precede any portal/chunk spawning)
     if (this.terrain && typeof this.terrain.setSeed === 'function') {
       this.terrain.setSeed(this.runSeed);
@@ -871,11 +880,26 @@ export class SurfCourse {
     }
   }
 
+  _getFinishTheme() {
+    if (this._finishArena && this._finishArena.theme) {
+      return this._finishArena.theme;
+    }
+    const rawIdx = this.raceConfig?.finishThemeIdx;
+    if (Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < FINISH_THEMES.length) {
+      return FINISH_THEMES[rawIdx];
+    }
+    const fallbackIdx =
+      ((Math.abs(Math.floor(this.runSeed || 0)) % FINISH_THEMES.length) + FINISH_THEMES.length) %
+      FINISH_THEMES.length;
+    return FINISH_THEMES[fallbackIdx] || { name: 'FINISH ARENA' };
+  }
+
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
     if (this.raceConfig && this.finishZ !== null && z < this.finishZ + 28) {
       const lastRaceIdx = this.raceConfig.totalStages * 2 - 1;
       const lastRaceCh = this.chunkTimeline[lastRaceIdx];
+      const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
       return {
         index: lastRaceIdx + 1,
         stageIdx: this.raceConfig.totalStages,
@@ -886,9 +910,9 @@ export class SurfCourse {
         length: 2028,
         diff: lastRaceCh ? lastRaceCh.diff : 0.5,
         downhillThemeIdx: 0,
-        downhillTheme: 'FINISH FLAT',
+        downhillTheme: arenaName,
         surfThemeIdx: 0,
-        surfTheme: 'FINISH FLAT',
+        surfTheme: arenaName,
         weather: 'clear',
       };
     }
@@ -903,11 +927,26 @@ export class SurfCourse {
     if (this.chunkTimeline[0] && z > this.chunkTimeline[0].zStart) {
       return null;
     }
+    let found = null;
     for (let i = 0; i < this.chunkTimeline.length; i++) {
       const ch = this.chunkTimeline[i];
-      if (z <= ch.zStart && z > ch.zEnd) return ch;
+      if (z <= ch.zStart && z > ch.zEnd) {
+        found = ch;
+        break;
+      }
     }
-    return this.chunkTimeline[this.chunkTimeline.length - 1] || null;
+    if (!found) {
+      found = this.chunkTimeline[this.chunkTimeline.length - 1] || null;
+    }
+    if (found && this.raceConfig && this.finishZ !== null && z < this.finishZ + 95) {
+      const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
+      return {
+        ...found,
+        downhillTheme: arenaName,
+        surfTheme: arenaName,
+      };
+    }
+    return found;
   }
 
   getWeatherAtZ(z) {
@@ -1090,6 +1129,11 @@ export class SurfCourse {
       if (ring.collected) {
         ring.mesh.scale.multiplyScalar(1 + dt * 2.8);
       }
+    }
+
+    if (this._finishArena) {
+      this._finishElapsed += dt;
+      this._finishArena.update(dt, this._finishElapsed);
     }
 
     if (this.graphicsMode === 'enhanced' && this._chasmShaderMats) {
@@ -2643,161 +2687,35 @@ export class SurfCourse {
   }
 
   /**
-   * Builds a giant checkered black/white + glowing gold FINISH LINE ARCH straddling the race finish apron.
+   * Builds a themed 3D Finish Arena straddling the race finish line via FinishArenaBuilder.
    */
   _buildFinishArch(z) {
-    const x = this.terrain.getValleyCenterX(z);
-    const y = this.terrain.getHeight(x, z);
-    const group = new THREE.Group();
-    const halfSpan = 22;
-    const height = 15.5;
-
-    // Checkered banner canvas texture (black/white grid + bold FINISH lettering)
-    const bannerCanvas = document.createElement('canvas');
-    bannerCanvas.width = 1024;
-    bannerCanvas.height = 192;
-    const bctx = bannerCanvas.getContext('2d');
-    const sq = 32;
-    for (let cy = 0; cy < bannerCanvas.height; cy += sq) {
-      for (let cx = 0; cx < bannerCanvas.width; cx += sq) {
-        const isBlack = ((cx / sq + cy / sq) & 1) === 0;
-        bctx.fillStyle = isBlack ? '#0b111a' : '#f8fafc';
-        bctx.fillRect(cx, cy, sq, sq);
-      }
+    if (this._finishArena) {
+      this._finishArena.dispose();
+      this.scene.remove(this._finishArena.group);
+      this._finishArena = null;
+      this._finishElapsed = 0;
     }
-    // Dark translucent center ribbon behind bold gold FINISH lettering for crisp readability
-    bctx.fillStyle = 'rgba(11, 17, 26, 0.86)';
-    bctx.fillRect(282, 42, 460, 108);
-    bctx.strokeStyle = '#ffcf40';
-    bctx.lineWidth = 6;
-    bctx.strokeRect(282, 42, 460, 108);
-    bctx.fillStyle = '#ffcf40';
-    bctx.font = '900 84px system-ui, -apple-system, sans-serif';
-    bctx.textAlign = 'center';
-    bctx.textBaseline = 'middle';
-    bctx.fillText('FINISH', 512, 99);
 
-    const bannerTex = new THREE.CanvasTexture(bannerCanvas);
-    const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex });
+    const rawIdx = this.raceConfig?.finishThemeIdx;
+    const themeIdx =
+      Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < FINISH_THEMES.length
+        ? rawIdx
+        : null;
 
-    // Pure checkered canvas texture for flanking vertical banners & ground finish strip
-    const chkCanvas = document.createElement('canvas');
-    chkCanvas.width = 256;
-    chkCanvas.height = 256;
-    const cctx = chkCanvas.getContext('2d');
-    for (let cy = 0; cy < 256; cy += 32) {
-      for (let cx = 0; cx < 256; cx += 32) {
-        cctx.fillStyle = ((cx / 32 + cy / 32) & 1) === 0 ? '#0b111a' : '#f8fafc';
-        cctx.fillRect(cx, cy, 32, 32);
-      }
-    }
-    const chkTex = new THREE.CanvasTexture(chkCanvas);
-    chkTex.wrapS = THREE.RepeatWrapping;
-    chkTex.wrapT = THREE.RepeatWrapping;
-    chkTex.repeat.set(1, 3);
-    const chkMat = new THREE.MeshStandardMaterial({
-      map: chkTex,
-      roughness: 0.45,
-      metalness: 0.1,
+    const arena = buildFinishArena({
+      terrain: this.terrain,
+      zFinish: z,
+      seed: this.runSeed,
+      themeIdx,
+      graphicsMode: this.graphicsMode,
     });
 
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xffd24c,
-      emissive: 0xffa800,
-      emissiveIntensity: 0.95,
-      roughness: 0.2,
-      metalness: 0.55,
-    });
-
-    const postGeo = new THREE.BoxGeometry(1.45, height + 7, 1.45);
-    for (const s of [-1, 1]) {
-      const px = x + s * halfSpan;
-      const py = this.terrain.getHeight(px, z);
-
-      const post = new THREE.Mesh(postGeo, this.deckFrameMat);
-      post.position.set(px, py + height * 0.5 - 2.0, z);
-      group.add(post);
-
-      const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(0.45, height + 2, 1.6), goldMat);
-      goldStrip.position.set(px - s * 0.55, py + height * 0.5, z);
-      group.add(goldStrip);
-
-      // Vertical checkered side pennant banner
-      const sideBanner = new THREE.Mesh(new THREE.BoxGeometry(0.28, 7.5, 2.2), chkMat);
-      sideBanner.position.set(px - s * 1.4, py + height - 5.2, z);
-      group.add(sideBanner);
-
-      // Outer gold beacon finial atop each pillar
-      const finial = new THREE.Mesh(new THREE.OctahedronGeometry(1.3, 0), goldMat);
-      finial.position.set(px, py + height + 2.4, z);
-      group.add(finial);
+    if (arena && arena.group) {
+      this.scene.add(arena.group);
+      this._finishArena = arena;
+      this._finishElapsed = 0;
     }
-
-    // Main overhead gantry frame + double-sided FINISH checkered banner
-    const spanW = halfSpan * 2 + 2.2;
-    const gantryFrame = new THREE.Mesh(new THREE.BoxGeometry(spanW, 3.6, 1.4), this.deckFrameMat);
-    gantryFrame.position.set(x, y + height - 0.2, z);
-    group.add(gantryFrame);
-
-    const bannerGeo = new THREE.PlaneGeometry(spanW - 1.0, 3.2);
-    const frontBanner = new THREE.Mesh(bannerGeo, bannerMat);
-    frontBanner.position.set(x, y + height - 0.2, z + 0.74);
-    group.add(frontBanner);
-
-    const backBanner = new THREE.Mesh(bannerGeo, bannerMat);
-    backBanner.position.set(x, y + height - 0.2, z - 0.74);
-    backBanner.rotation.y = Math.PI;
-    group.add(backBanner);
-
-    // Top & bottom glowing gold trim bars framing the gantry
-    for (const dy of [-1.95, 1.55]) {
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(spanW + 0.8, 0.48, 1.65), goldMat);
-      trim.position.set(x, y + height + dy, z);
-      group.add(trim);
-    }
-
-    // Checkered snow-hugging finish line strip across the valley floor
-    const stripTex = new THREE.CanvasTexture(chkCanvas);
-    stripTex.wrapS = THREE.RepeatWrapping;
-    stripTex.wrapT = THREE.RepeatWrapping;
-    stripTex.repeat.set(12, 1);
-    const stripMat = new THREE.MeshBasicMaterial({
-      map: stripTex,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    const segs = 24;
-    const stripDepth = 3.2;
-    const positions = [];
-    const uvs = [];
-    const indices = [];
-    for (let i = 0; i <= segs; i++) {
-      const u = i / segs;
-      const sx = x - halfSpan + u * halfSpan * 2;
-      const syFront = this.terrain.getHeight(sx, z + stripDepth * 0.5) + 0.16;
-      const syBack = this.terrain.getHeight(sx, z - stripDepth * 0.5) + 0.16;
-      positions.push(sx, syFront, z + stripDepth * 0.5);
-      positions.push(sx, syBack, z - stripDepth * 0.5);
-      uvs.push(u, 0, u, 1);
-    }
-    for (let i = 0; i < segs; i++) {
-      const a = i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      indices.push(a, c, b, b, c, d);
-    }
-    const stripGeo = new THREE.BufferGeometry();
-    stripGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    stripGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    stripGeo.setIndex(indices);
-    stripGeo.computeVertexNormals();
-    const stripMesh = new THREE.Mesh(stripGeo, stripMat);
-    group.add(stripMesh);
-
-    this.scene.add(group);
-    this.decorations.push({ z, mesh: group });
   }
 
   /**

@@ -230,3 +230,14 @@ export const GAUNTLET_CHUNKS = {
     { idx: 8, id: 'zero_g_rings', name: 'ZERO-G RINGS', icon: '🪐', desc: 'Cosmic nebula step-downs & ring tunnels' },
   ],
 };
+
+/**
+ * Single source of truth for multiplayer Finish Arena themes.
+ * Mirrors FINISH_THEMES exported by src/world/FinishArenaBuilder.js.
+ */
+export const FINISH_ARENAS = [
+  { idx: 0, id: 'stadium', name: 'ALPINE STADIUM', icon: '🏟️', desc: 'Snow-packed Olympic amphitheater with grandstands & jumbotron' },
+  { idx: 1, id: 'grandstands', name: 'GRANDSTANDS ARENA', icon: '🎪', desc: 'Festival finish corral with twin stands & cheering crowds' },
+  { idx: 2, id: 'resort', name: 'SKI RESORT VILLAGE', icon: '🏨', desc: 'Alpine chalet village with timber lodges & swaying gondolas' },
+  { idx: 3, id: 'worldcup', name: 'WORLD CUP ARENA', icon: '🌙', desc: 'Floodlit night World Cup bowl with sweeping sky beams' },
+];
