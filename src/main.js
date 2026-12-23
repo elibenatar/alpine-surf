@@ -125,8 +125,7 @@ const GRAPHICS_MODES = ['classic', 'enhanced', 'super', 'extreme'];
 
 function loadGraphicsMode() {
   try {
-    const saved = localStorage.getItem(GRAPHICS_STORAGE_KEY);
-    if (saved === 'classic' || saved === 'enhanced' || saved === 'super' || saved === 'extreme') return saved;
+    localStorage.removeItem(GRAPHICS_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
