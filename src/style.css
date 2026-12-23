@@ -2259,3 +2259,311 @@ body.is-mobile .race-item-name {
     font-size: 86px;
   }
 }
+
+/* =========================================================================
+   MINIMAL IN-GAME HUD REDESIGN (v1.35)
+   Clean borderless floating readouts, quiet center sky, zero clutter boxes.
+   Menu, lobby, pause, and podium overlays remain completely untouched.
+   ========================================================================= */
+#hud {
+  padding: 14px 20px 16px;
+  text-shadow: 0 2px 10px rgba(3, 10, 20, 0.72), 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+#hud .hud-top {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* Strip boxy dark slabs & heavy blurs off top corners */
+#hud .hud-card {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+#hud .label,
+#hud .label-xs {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: rgba(235, 246, 255, 0.68);
+}
+
+#hud .score-card .value {
+  font-size: 28px;
+  line-height: 1.02;
+  color: #fff;
+  text-shadow: 0 2px 14px rgba(3, 10, 20, 0.75);
+}
+
+#hud .sub-row {
+  margin-top: 2px;
+  gap: 5px;
+  font-size: 10px;
+  color: rgba(235, 246, 255, 0.6);
+}
+
+#hud .sub-value {
+  color: rgba(255, 205, 92, 0.92);
+}
+
+#hud .stats-card {
+  gap: 16px;
+  align-items: flex-start;
+}
+
+#hud .stats-card .stat-item.desktop-only {
+  display: none;
+}
+
+#hud .value-sm {
+  font-size: 17px;
+  margin-top: 1px;
+  line-height: 1.1;
+}
+
+/* Quiet, compact center top bar leaving the mountain & rider unobstructed */
+#hud .hud-center-status {
+  gap: 6px;
+}
+
+#hud .stage-pill {
+  padding: 3px 11px;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  background: rgba(7, 16, 30, 0.42);
+  border: 1px solid rgba(255, 205, 92, 0.32);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#hud .stage-pill.is-surf {
+  border-color: rgba(56, 232, 255, 0.42);
+  box-shadow: none;
+}
+
+#hud .status-pill {
+  padding: 4px 12px;
+  font-size: 10.5px;
+  letter-spacing: 0.13em;
+  background: rgba(7, 22, 36, 0.56);
+  border: 1px solid rgba(56, 232, 255, 0.6);
+  box-shadow: 0 0 12px rgba(56, 232, 255, 0.25);
+  animation: none;
+}
+
+#hud .status-pill .dot {
+  width: 6px;
+  height: 6px;
+}
+
+#hud .trick-banner {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  padding: 2px 8px;
+}
+
+#hud .trick-points {
+  font-size: 22px;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.72), 0 0 12px rgba(255, 190, 59, 0.45);
+}
+
+#hud .trick-names {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.88);
+  margin-top: 0;
+}
+
+/* Sleeker End-of-Rail Pop Timing Bar */
+#hud .rail-pop-meter {
+  margin-top: 4px;
+  min-width: 196px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: rgba(7, 16, 30, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+#hud .rail-pop-meter.in-perfect {
+  transform: scale(1.04);
+  box-shadow: 0 0 18px rgba(77, 255, 184, 0.52);
+}
+
+#hud .rail-pop-track {
+  height: 7px;
+}
+
+/* Move floating toasts cleanly to upper-right edge so center sky stays clear! */
+#hud .event-feed {
+  top: 72px;
+  left: auto;
+  right: 20px;
+  transform: none;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+#hud .event-toast {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  padding: 3px 10px;
+  background: rgba(7, 16, 30, 0.55);
+  border-width: 1px;
+  max-width: 280px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Clean minimal bottom-right telemetry: hairline surf sync + borderless speedometer */
+#hud .telemetry-cluster {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin-left: auto;
+}
+
+#hud .sync-widget {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  padding: 0;
+  min-width: 132px;
+}
+
+#hud .sync-header {
+  margin-bottom: 3px;
+  gap: 8px;
+}
+
+#hud .sync-state {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+}
+
+#hud .sync-bar-track {
+  height: 3px;
+  margin-bottom: 0;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Hide noisy 7-key visual strip during gameplay (IDs preserved for JS) */
+#hud .key-visual {
+  display: none;
+}
+
+#hud .speed-widget {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: none;
+  padding: 0;
+  min-width: 132px;
+}
+
+#hud .speed-number {
+  font-size: 40px;
+  line-height: 0.92;
+  text-shadow: 0 2px 16px rgba(3, 10, 20, 0.78);
+}
+
+#hud .speed-unit {
+  font-size: 10px;
+  color: rgba(235, 246, 255, 0.72);
+}
+
+#hud .speed-source {
+  display: none;
+}
+
+#hud .speed-bar-track {
+  height: 3px;
+  margin-top: 5px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Controls bar (still toggled with H) stays sleek & subtle when opened */
+#hud .controls-mini {
+  background: rgba(7, 16, 30, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px 11px;
+  font-size: 11px;
+  gap: 6px 11px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Slimmer race progress bar & clean corner item slot */
+#hud .race-progress-wrap {
+  padding: 3px 10px;
+  gap: 8px;
+  background: rgba(7, 16, 30, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+#hud .race-draft-pill {
+  padding: 2px 10px;
+  font-size: 10px;
+  background: rgba(8, 28, 42, 0.6);
+}
+
+#hud .race-item-slot {
+  left: 20px;
+  bottom: 18px;
+  min-width: 136px;
+  min-height: 50px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 14px;
+  border-width: 1.5px;
+  background: rgba(7, 16, 30, 0.62);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#hud .race-item-slot.is-empty {
+  opacity: 0.42;
+}
+
+@media (max-width: 720px) {
+  #hud {
+    padding: 10px 12px 12px;
+  }
+  #hud .score-card .value {
+    font-size: 22px;
+  }
+  #hud .value-sm {
+    font-size: 14px;
+  }
+  #hud .speed-number {
+    font-size: 30px;
+  }
+  #hud .event-feed {
+    top: 56px;
+    right: 12px;
+  }
+  #hud .event-toast {
+    font-size: 10px;
+    max-width: 190px;
+  }
+  body.is-mobile #hud .race-item-slot {
+    left: max(12px, env(safe-area-inset-left));
+    bottom: 96px;
+    min-width: 76px;
+    min-height: 76px;
+  }
+}
