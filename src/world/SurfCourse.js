@@ -1248,7 +1248,7 @@ export class SurfCourse {
     const trailCorridors = [];
 
     if (
-      downhillThemeIdx >= 5 &&
+      downhillThemeIdx >= 3 &&
       buildExtraDownhillChunk(this, ch, {
         rand,
         playLen,
@@ -1258,7 +1258,7 @@ export class SurfCourse {
         trailCorridors,
       })
     ) {
-      // Handled by DownhillChunks.js (5..10)
+      // Handled by DownhillChunks.js (3..7)
     } else if (downhillThemeIdx === 0) {
       // 0: TIMBERLINE GLADES — Dense pine woods + flagged trail + fallen timber logs to grind!
       const mainTrail = [];
@@ -1400,8 +1400,8 @@ export class SurfCourse {
           });
           this._addRing(cx, this.terrain.getHeight(cx, fz - 27) + 10.2, fz - 27);
         } else {
-          // Twin side-by-side park combo lines (choose left or right, or transfer mid-air!)
-          const comboPick = Math.floor(rand(d + 41) * 4);
+          // Twin & staggered park combo lines (choose left or right, or transfer mid-air!)
+          const comboPick = Math.floor(rand(d + 41) * 5);
           const colA = parkColors[(featureIdx + 1) % parkColors.length];
           const colB = parkColors[(featureIdx + 2) % parkColors.length];
           if (comboPick === 0) {
@@ -1473,7 +1473,7 @@ export class SurfCourse {
               height: 1.15,
               rotY: rot,
             });
-          } else {
+          } else if (comboPick === 3) {
             // Battleship + Down-Flat-Down pro street duel
             this._addRail({
               type: 'steel',
@@ -1493,6 +1493,28 @@ export class SurfCourse {
               z: fz - 3,
               length: 34,
               height: 1.25,
+              rotY: rot,
+            });
+          } else {
+            // Staggered street transfer: double-barrel feeding diagonally into a lower funbox (merged from Rail Yard!)
+            this._addRail({
+              type: 'steel',
+              shape: 'double_barrel',
+              colorVariant: colA,
+              x: cx - 7.0,
+              z: fz,
+              length: 28,
+              height: 1.3,
+              rotY: rot,
+            });
+            this._addRail({
+              type: 'steel',
+              shape: 'box',
+              colorVariant: colB,
+              x: cx + 7.0,
+              z: fz - 26,
+              length: 22,
+              height: 1.1,
               rotY: rot,
             });
           }
@@ -1580,103 +1602,6 @@ export class SurfCourse {
 
       this._scatterTerrainStage(zStart - 16, zPlayEnd, trailCorridors, {
         mode: 'boulder_field',
-        stageIdx,
-        diff,
-      });
-    } else if (downhillThemeIdx === 3) {
-      // 3: POWDER BOWL — Open rolling big-air terrain park with staggered kickers, rings & bonus steel rails!
-      const parkTrail = [];
-      const gateHalf = Math.max(5.4, 7.8 - diff * 1.9);
-      const swing = this._makeSwing(rand, 13, 6 + diff * 5, 0.013);
-      for (let d = safeStart; d <= playLen - 26; d += 48 + Math.round((rand(d + 61) - 0.5) * 18)) {
-        const gz = zStart - d;
-        const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = this._canyonClampX(valleyX + curSide * (7 + diff * 5 + rand(d) * 8) + swing(d), gz);
-        parkTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
-        this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
-        curSide *= -1;
-      }
-      this._addTrailRibbon(parkTrail);
-      trailCorridors.push(parkTrail);
-
-      const bowlJibs = ['box', 'rainbow', 'double_barrel', 'c_rail', 's_rail'];
-      const bowlColors = ['cyan', 'gold', 'magenta', 'mint'];
-      let pIdx = 0;
-      for (let d = 95; d <= playLen - 85; d += 140) {
-        const kz = zStart - d;
-        const kx = this._sampleTrailX(parkTrail, kz);
-        const rot = -this.terrain.getValleySlopeX(kz) * 0.72;
-        if (pIdx % 3 === 2) {
-          const shape = bowlJibs[Math.floor(rand(d + 31) * bowlJibs.length)];
-          const colorVariant = bowlColors[pIdx % bowlColors.length];
-          this._addRail({
-            type: 'steel',
-            shape,
-            colorVariant,
-            curveDir: rand(d + 17) > 0.5 ? 1 : -1,
-            x: kx,
-            z: kz,
-            length: 20 + Math.round(rand(d + 7) * 16),
-            height: shape === 'box' ? 1.05 : 1.25,
-            rotY: rot,
-          });
-        } else {
-          this._addRamp({
-            type: 'kicker',
-            x: kx,
-            z: kz,
-            length: 20,
-            halfWidth: Math.max(5.4, 7.2 - diff * 1.4),
-            peakHeight: 5.8,
-            elevOffset: -0.3,
-            rotY: rot,
-            lipLift: 0,
-          });
-          this._addRing(kx, this.terrain.getHeight(kx, kz - 26) + 10.2, kz - 26);
-        }
-        pIdx++;
-      }
-
-      this._scatterTerrainStage(zStart - 16, zPlayEnd, trailCorridors, {
-        mode: 'powder_bowl',
-        stageIdx,
-        diff,
-      });
-    } else {
-      // 4: CHUTE SLALOM — Tight pine-walled speed chute + rapid slalom gates + fallen timber logs!
-      const chuteTrail = [];
-      const gateStep = Math.max(24, Math.round(32 - diff * 6));
-      const gateHalf = Math.max(4.6, 6.4 - diff * 1.5);
-      const swing = this._makeSwing(rand, 17, 5 + diff * 4, 0.016);
-      for (let d = safeStart; d <= playLen - 22; d += gateStep + Math.round((rand(d + 61) - 0.5) * 10)) {
-        const gz = zStart - d;
-        const valleyX = this.terrain.getValleyCenterX(gz);
-        const gx = this._canyonClampX(valleyX + curSide * (6 + diff * 5 + rand(d) * 7) + swing(d), gz);
-        chuteTrail.push({ x: gx, z: gz, halfWidth: gateHalf });
-        this._addSlalomGate(gx, gz, curSide > 0, gateHalf);
-        curSide *= -1;
-      }
-      this._addTrailRibbon(chuteTrail);
-      trailCorridors.push(chuteTrail);
-
-      // Keep the tight speed chute clear for rapid slalom carving!
-      // Carve 1-2 widely spaced off-path bonus timber log pockets across the 630-1120m chute!
-      const chuteSidePaths = length >= 840 ? 2 : 1;
-      for (let s = 0; s < chuteSidePaths; s++) {
-        const frac = chuteSidePaths === 1 ? 0.45 : s === 0 ? 0.28 : 0.68;
-        const dEntry = Math.round(Math.max(70, Math.min(playLen - 200, playLen * frac)));
-        const side = (s + Math.floor(rand(89) * 2)) % 2 === 0 ? 1 : -1;
-        this._addForestSideRailPath(chuteTrail, zStart - dEntry, side, {
-          type: 'log',
-          shape: rand(dEntry + 11) > 0.5 ? 'c_rail' : 'straight',
-          curveDir: rand(dEntry + 23) > 0.5 ? 1 : -1,
-          length: 16 + Math.round(rand(dEntry + 5) * 12),
-          height: 1.0,
-        }, trailCorridors);
-      }
-
-      this._scatterTerrainStage(zStart - 16, zPlayEnd, trailCorridors, {
-        mode: 'chute_slalom',
         stageIdx,
         diff,
       });
@@ -3017,8 +2942,8 @@ export class SurfCourse {
   }
 
   _getBiomeScatterProfile(mode, themeIdx) {
-    // 9: BIRCH RUN — lush golden autumn birch grove (~50% birch, ~20% conifers, ~10% dead/stump, ~20% rock)
-    if (themeIdx === 9) {
+    // 6: BIRCH RUN — lush golden autumn birch grove (~50% birch, ~20% conifers, ~10% dead/stump, ~20% rock)
+    if (themeIdx === 6) {
       return {
         rockChance: 0.20,
         isBoulderField: false,
@@ -3042,9 +2967,9 @@ export class SurfCourse {
       };
     }
 
-    // 7: GLACIER MOGULS — icy alpine erratics & glowing ice shard clusters
+    // 4: GLACIER MOGULS — icy alpine erratics & glowing ice shard clusters
     // (Checked before mode === 'boulder_field' so Boulder Run never shadows Glacier Moguls!)
-    if (themeIdx === 7) {
+    if (themeIdx === 4) {
       return {
         rockChance: 0.56,
         isBoulderField: true,
@@ -3089,8 +3014,8 @@ export class SurfCourse {
       };
     }
 
-    // 4: CHUTE SLALOM & 10: NIGHT SLALOM — dense soaring alpine wall framing
-    if (themeIdx === 4 || themeIdx === 10 || mode === 'chute_slalom') {
+    // 7: NIGHT SLALOM — dense soaring alpine wall framing
+    if (themeIdx === 7 || mode === 'chute_slalom') {
       return {
         rockChance: 0.18,
         isBoulderField: false,
@@ -3112,13 +3037,11 @@ export class SurfCourse {
       };
     }
 
-    // 3: POWDER BOWL & parks (1, 5, 6, 8) — lush varied outer-rim framing
+    // Parks & bowls (1: Terrain Park, 3: Halfpipe Canyon, 5: Mega Airline) — lush outer-rim framing
     if (
-      themeIdx === 3 ||
       themeIdx === 1 ||
+      themeIdx === 3 ||
       themeIdx === 5 ||
-      themeIdx === 6 ||
-      themeIdx === 8 ||
       mode === 'powder_bowl'
     ) {
       return {
@@ -3204,18 +3127,18 @@ export class SurfCourse {
 
     // Lush, balanced staging while Poisson grid keeps trunks separated and trails clean
     const stepZ =
-      mode === 'dense_timber' || mode === 'chute_slalom' || themeIdx === 9 || themeIdx === 10
+      mode === 'dense_timber' || mode === 'chute_slalom' || themeIdx === 6 || themeIdx === 7
         ? Math.max(7.2, 10.2 - diff * 3.0)
         : Math.max(7.8, 10.5 - diff * 2.7);
     const perRow =
-      mode === 'dense_timber' || themeIdx === 9
+      mode === 'dense_timber' || themeIdx === 6
         ? Math.min(14, Math.round(9 + diff * 5.0))
-        : mode === 'chute_slalom' || themeIdx === 10
+        : mode === 'chute_slalom' || themeIdx === 7
         ? Math.min(13, Math.round(9 + diff * 4.0))
-        : mode === 'boulder_field' || themeIdx === 2 || themeIdx === 7
+        : mode === 'boulder_field' || themeIdx === 2 || themeIdx === 4
         ? Math.min(12, Math.round(9 + diff * 3.0))
         : Math.min(11, Math.round(9 + diff * 2.0));
-    const ambientPerRow = mode === 'boulder_field' || themeIdx === 7 || themeIdx === 9 ? 2 : 1;
+    const ambientPerRow = mode === 'boulder_field' || themeIdx === 4 || themeIdx === 6 ? 2 : 1;
     const spacing = this._makeSpacingGrid();
     const hash = (a, b, c) => {
       const s = Math.sin(this.runSeed + a * 17.31 + b * 83.7 + c * 41.9) * 43758.5453;

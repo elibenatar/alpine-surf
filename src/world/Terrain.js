@@ -222,21 +222,21 @@ vec3 _spkHash33( vec3 p3 ) {
     const hw = WORLD.CANYON_HALF_WIDTH;
     let add = 0;
     let rollMul = 1;
-    if (theme === 1 || theme === 6) {
+    if (theme === 1) {
       rollMul = 1 - 0.7 * ss(16, 6, ad);
       add = ss(14, 26, ad) * 2.4 * ss(hw, 22, ad);
-    } else if (theme === 5) {
+    } else if (theme === 3) {
       const n = Math.min(1.3, ad / 22);
       add = (n * n * 5.5 - 3.2) * ss(hw * 0.95, 8, ad) - 0.4 * Math.cos(z * 0.02);
       rollMul = 0.35;
-    } else if (theme === 7) {
+    } else if (theme === 4) {
       const m = Math.sin(z * 0.19) * Math.sin(dx * 0.23 + Math.sin(z * 0.05) * 1.6);
       add = m * 1.5 * ss(hw, 10, ad);
       rollMul = 0.5;
-    } else if (theme === 4 || theme === 10) {
+    } else if (theme === 7) {
       add = ss(18, hw - 4, ad) * 5.5;
       rollMul = 0.6;
-    } else if (theme === 3 || theme === 8) {
+    } else if (theme === 5) {
       add = -ss(hw * 0.9, 0, ad) * 3.2;
       rollMul = 0.7;
     } else {

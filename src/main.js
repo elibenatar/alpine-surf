@@ -47,16 +47,6 @@ const STAGE_MOODS = {
     hemiSky: 0xffd8bc, hemiGround: 0x594252, hemiInt: 0.94, sun: 0xffb366, sunInt: 2.05,
     sunDir: [0.58, 0.24, -0.78], aurora: false,
   },
-  'POWDER BOWL': {
-    top: 0x1a5699, mid: 0x82c9f2, horizon: 0xeaf8ff, bg: 0x90d0f5, fog: 0xc2e6fa, fogMul: 0.94,
-    hemiSky: 0xe6f8ff, hemiGround: 0x5e89ab, hemiInt: 1.06, sun: 0xf2faff, sunInt: 1.92,
-    sunDir: [-0.36, 0.52, -0.77], aurora: false,
-  },
-  'CHUTE SLALOM': {
-    top: 0x0c214a, mid: 0x224c85, horizon: 0x7aa4cf, bg: 0x254b7d, fog: 0x456e9c, fogMul: 1.12,
-    hemiSky: 0x9ec6ff, hemiGround: 0x273f5e, hemiInt: 0.88, sun: 0xcbe3ff, sunInt: 1.48,
-    sunDir: [-0.48, 0.28, -0.83], aurora: false,
-  },
   'CLOUD CHASM': {
     top: 0x1c63b8, mid: 0x75c7f7, horizon: 0xfff5e4, bg: 0x8ad0f7, fog: 0xc9e8fa, fogMul: 0.78,
     hemiSky: 0xf5fbff, hemiGround: 0x8fb8d6, hemiInt: 1.1, sun: 0xfff6e0, sunInt: 2.08,
@@ -81,11 +71,6 @@ const STAGE_MOODS = {
     top: 0x1a4f9c, mid: 0xe09a6a, horizon: 0xffd9a8, bg: 0xd9a27c, fog: 0xe8b890, fogMul: 0.96,
     hemiSky: 0xffe6cc, hemiGround: 0x6e5444, hemiInt: 0.98, sun: 0xffd09a, sunInt: 2.0,
     sunDir: [0.5, 0.4, -0.77], aurora: false,
-  },
-  'RAIL YARD': {
-    top: 0x24407a, mid: 0x7fa6d4, horizon: 0xdfe8f2, bg: 0x8aa8c8, fog: 0xb4c6d8, fogMul: 0.9,
-    hemiSky: 0xeaf0fa, hemiGround: 0x5a6a80, hemiInt: 1.0, sun: 0xfff4e0, sunInt: 1.9,
-    sunDir: [0.3, 0.55, -0.78], aurora: false,
   },
   'GLACIER MOGULS': {
     top: 0x0f5fa8, mid: 0x6fd2f2, horizon: 0xe6fcff, bg: 0x86dcf4, fog: 0xbdeef8, fogMul: 0.92,

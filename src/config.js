@@ -207,16 +207,13 @@ export const RIDER_PROFILES = {
 export const GAUNTLET_CHUNKS = {
   downhill: [
     { idx: 0, id: 'timberline', name: 'TIMBERLINE GLADES', icon: '🌲', desc: 'Dense pines, flagged trail & side-path logs' },
-    { idx: 1, id: 'terrain_park', name: 'TERRAIN PARK', icon: '🏂', desc: 'All rail shapes, twin combos & kickers' },
+    { idx: 1, id: 'terrain_park', name: 'TERRAIN PARK', icon: '🏂', desc: 'All 8 rail shapes, twin & staggered combos & kickers' },
     { idx: 2, id: 'boulder_run', name: 'BOULDER RUN', icon: '🪨', desc: 'Avalanche boulders & split dual lines' },
-    { idx: 3, id: 'powder_bowl', name: 'POWDER BOWL', icon: '🏔️', desc: 'Open powder kickers & steel jibs' },
-    { idx: 4, id: 'chute_slalom', name: 'CHUTE SLALOM', icon: '❄️', desc: 'Tight pine speed chute & slalom gates' },
-    { idx: 5, id: 'halfpipe_canyon', name: 'HALFPIPE CANYON', icon: '🛹', desc: 'Banked canyon walls, flow kickers & side boxes' },
-    { idx: 6, id: 'rail_yard', name: 'RAIL YARD', icon: '🛠️', desc: 'Pro street park stacked with all 8 rail shapes' },
-    { idx: 7, id: 'glacier_moguls', name: 'GLACIER MOGULS', icon: '🧊', desc: 'Fast icy rollers, mini-kickers & side logs' },
-    { idx: 8, id: 'mega_airline', name: 'MEGA AIRLINE', icon: '🚀', desc: 'Championship big-air jump line & stacked rings' },
-    { idx: 9, id: 'birch_run', name: 'BIRCH RUN', icon: '🍂', desc: 'Dual-fork scenic glades & island carving' },
-    { idx: 10, id: 'night_slalom', name: 'NIGHT SLALOM', icon: '🌙', desc: 'Floodlit alpine race chute & rhythm gates' },
+    { idx: 3, id: 'halfpipe_canyon', name: 'HALFPIPE CANYON', icon: '🛹', desc: 'Banked canyon walls, flow kickers & wall rails' },
+    { idx: 4, id: 'glacier_moguls', name: 'GLACIER MOGULS', icon: '🧊', desc: 'Icy mogul rollers, bump kickers & ice shards' },
+    { idx: 5, id: 'mega_airline', name: 'MEGA AIRLINE', icon: '🚀', desc: 'Championship big-air jump line & stacked rings' },
+    { idx: 6, id: 'birch_run', name: 'BIRCH RUN', icon: '🍂', desc: 'Asymmetric dual-fork birch glades & island carving' },
+    { idx: 7, id: 'night_slalom', name: 'NIGHT SLALOM', icon: '🌙', desc: 'Aurora night race chute, hairpin chicanes & side rails' },
   ],
   surf: [
     { idx: 0, id: 'cloud_chasm', name: 'CLOUD CHASM', icon: '☁️', desc: 'Floating surf walls over clouds' },
