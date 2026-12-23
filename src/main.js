@@ -607,11 +607,17 @@ class AlpineSurfGame {
           }
 
           // Crisp glowing sun disc + warm atmospheric corona halo
-          // In Super HDR mode, push sun disc & corona into linear HDR (>1.0) for physical bloom & AgX roll-off
-          float corona = pow(sunDot, 9.0) * 0.28 + pow(sunDot, 52.0) * (0.48 + uHdrBoost * 0.72);
+          // In Super HDR mode, deepen linear sky saturation/richness (matching sRGB-transferred sky vibrancy)
+          // and push sun disc & corona into linear HDR (>1.0) for physical bloom & AgX roll-off
+          if (uHdrBoost > 0.5) {
+            col = pow(max(col, vec3(0.0)), vec3(1.26));
+            float skyLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col = mix(vec3(skyLuma), col, 1.24);
+          }
+          float corona = pow(sunDot, 9.0) * 0.28 + pow(sunDot, 52.0) * (0.48 + uHdrBoost * 0.85);
           float disc = smoothstep(0.9968, 0.9987, sunDot);
           col += uSunColor * corona * smoothstep(-0.08, 0.08, h);
-          col += (uSunColor * (1.35 + uHdrBoost * 2.1) + vec3(0.28 + uHdrBoost * 0.45)) * disc * smoothstep(-0.03, 0.05, h);
+          col += (uSunColor * (1.35 + uHdrBoost * 2.2) + vec3(0.28 + uHdrBoost * 0.45)) * disc * smoothstep(-0.03, 0.05, h);
 
           gl_FragColor = vec4(mix(classicCol, col, uEnhanced), 1.0);
         }
@@ -727,9 +733,10 @@ class AlpineSurfGame {
     const l = mapCfg.lights;
     this._activeMoodKey = null;
 
+    const isSuper = this.graphicsMode === 'super';
     this.scene.background.setHex(s.bg);
     this.scene.fog.color.setHex(s.fog);
-    this.scene.fog.density = this.graphicsMode === 'super' ? s.fogDensity * 0.42 : s.fogDensity;
+    this.scene.fog.density = isSuper ? s.fogDensity * 0.08 : s.fogDensity;
 
     if (this.skyMat) {
       this.skyMat.uniforms.topColor.value.setHex(s.top);
@@ -743,11 +750,11 @@ class AlpineSurfGame {
     if (this.hemiLight) {
       this.hemiLight.color.setHex(l.hemiSky);
       this.hemiLight.groundColor.setHex(l.hemiGround);
-      this.hemiLight.intensity = l.hemiInt;
+      this.hemiLight.intensity = isSuper ? l.hemiInt * 0.48 : l.hemiInt;
     }
     if (this.sunLight) {
       this.sunLight.color.setHex(l.sun);
-      this.sunLight.intensity = l.sunInt;
+      this.sunLight.intensity = isSuper ? l.sunInt * 1.28 : l.sunInt;
     }
 
     if (this.auroraMesh) {
@@ -840,15 +847,18 @@ class AlpineSurfGame {
       this.skyMat.uniforms.uSunDir.value.copy(this._curSunDir);
     }
 
+    const isSuper = this.graphicsMode === 'super';
     if (this.hemiLight) {
       this.hemiLight.color.lerp(this._targetHemiSky, alpha);
       this.hemiLight.groundColor.lerp(this._targetHemiGround, alpha);
-      this.hemiLight.intensity += (mood.hemiInt - this.hemiLight.intensity) * alpha;
+      const targetHemiInt = isSuper ? mood.hemiInt * 0.48 : mood.hemiInt;
+      this.hemiLight.intensity += (targetHemiInt - this.hemiLight.intensity) * alpha;
     }
 
     if (this.sunLight) {
       this.sunLight.color.lerp(this._targetSun, alpha);
-      this.sunLight.intensity += (mood.sunInt - this.sunLight.intensity) * alpha;
+      const targetSunInt = isSuper ? mood.sunInt * 1.28 : mood.sunInt;
+      this.sunLight.intensity += (targetSunInt - this.sunLight.intensity) * alpha;
     }
 
     if (this.auroraMesh) {
@@ -3385,7 +3395,7 @@ class AlpineSurfGame {
       this.particles.setWeather(weather);
       const moodFogMul = this._updateStageLighting(frameDt, false) || 1.0;
       const baseFog = MAPS[this.selectedMap].sky.fogDensity * moodFogMul;
-      const superFogScale = this.graphicsMode === 'super' ? 0.42 : 1.0;
+      const superFogScale = this.graphicsMode === 'super' ? 0.08 : 1.0;
       const targetFog =
         (weather === 'medium' ? baseFog * 1.48 : weather === 'light' ? baseFog * 1.15 : baseFog * 0.85) * superFogScale;
       this.scene.fog.density += (targetFog - this.scene.fog.density) * Math.min(1, frameDt * 0.8);

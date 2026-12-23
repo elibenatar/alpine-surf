@@ -392,8 +392,14 @@ function generateSuperHDRI(renderer, palette = {}) {
   }
   const sunLift = Math.max(0.18, _vSun.y);
   const isNight = (_cTop.r + _cTop.g + _cTop.b) < 0.08;
-  const hdrSunPeak = isNight ? 5.5 : 15.0;
-  const hdrCoronaPeak = isNight ? 1.4 : 3.4;
+  const hdrSunPeak = isNight ? 6.5 : 18.0;
+  const hdrCoronaPeak = isNight ? 1.5 : 3.8;
+
+  // Deepen zenith sky slightly so HDRI reflections carry crisp alpine contrast instead of milky haze
+  _cTop.r = Math.pow(Math.max(0, _cTop.r), 1.18);
+  _cTop.g = Math.pow(Math.max(0, _cTop.g), 1.18);
+  _cTop.b = Math.pow(Math.max(0, _cTop.b), 1.12);
+  _cGnd.copy(_cHor).lerp(_cMid, 0.52).multiplyScalar(0.46);
 
   for (let y = 0; y < H; y++) {
     const v = (y + 0.5) / H;
@@ -451,10 +457,10 @@ function generateSuperHDRI(renderer, palette = {}) {
       } else {
         const tG = clamp01(-dy / 0.58);
         const smG = tG * tG * (3 - 2 * tG);
-        const bounceBoost = isNight ? 0.55 : 1.08;
-        r = lerp(_cHor.r * 0.92, _cGnd.r * bounceBoost, smG);
-        g = lerp(_cHor.g * 0.92, _cGnd.g * bounceBoost, smG);
-        b = lerp(_cHor.b * 0.96, _cGnd.b * bounceBoost, smG);
+        const bounceBoost = isNight ? 0.42 : 0.64;
+        r = lerp(_cHor.r * 0.68, _cGnd.r * bounceBoost, smG);
+        g = lerp(_cHor.g * 0.68, _cGnd.g * bounceBoost, smG);
+        b = lerp(_cHor.b * 0.74, _cGnd.b * bounceBoost, smG);
       }
 
       const sunDot = Math.max(0, dx * _vSun.x + dy * _vSun.y + dz * _vSun.z);
@@ -616,12 +622,12 @@ class SuperDeferredCorePass extends Pass {
         uZenithColor: { value: new THREE.Color(0x2d6cb5) },
         uSunColor: { value: new THREE.Color(0xffe8c6) },
         uRefHeight: { value: 0.0 },
-        uDensity: { value: 0.0021 },
-        uHeightFalloff: { value: 0.024 },
-        uMieStrength: { value: 0.34 },
-        uAoStrength: { value: 0.50 },
-        uContactShadowStrength: { value: 0.36 },
-        uSsrStrength: { value: 0.62 },
+        uDensity: { value: 0.0010 },
+        uHeightFalloff: { value: 0.028 },
+        uMieStrength: { value: 0.16 },
+        uAoStrength: { value: 0.54 },
+        uContactShadowStrength: { value: 0.42 },
+        uSsrStrength: { value: 0.66 },
       },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: /* glsl */ `
@@ -726,23 +732,25 @@ class SuperDeferredCorePass extends Pass {
           }
           float contactFactor = 1.0 - contactHit * csFade * sunFacing;
 
-          float shade = clamp(aoFactor * contactFactor, 0.38, 1.0);
-          vec3 litCol = base.rgb * mix(vec3(0.68, 0.80, 0.96), vec3(1.0), shade);
+          float shade = clamp(aoFactor * contactFactor, 0.30, 1.0);
+          vec3 litCol = base.rgb * mix(vec3(0.36, 0.48, 0.68), vec3(1.0), shade);
 
           // ---------------------------------------------------------------
           // 3. Physically Accurate Screen-Space Reflections (8 constant steps)
           //    Schlick Fresnel grazing reflection + energy-conserving linear HDR blend
           // ---------------------------------------------------------------
           float ndotv = clamp(dot(viewNormal, viewDir), 0.0, 1.0);
-          // Dielectric ice/packed snow F0 (~0.04) boosted on glossy/cyan ice ramps & metallic surfaces
+          // Dielectric ice/packed snow F0 (~0.04) boosted on glossy cyan ice ramps & bright metallic highlights
+          // Guard dark shadows/foliage/tree trunks with lumaFloor so SSR NEVER washes out black levels!
           float maxC = max(base.r, max(base.g, base.b));
           float minC = min(base.r, min(base.g, base.b));
           float chroma = (maxC - minC) / max(maxC, 0.001);
-          // Cool glossy ice / surf walls (blue/cyan sheen) and dark metallic rails reflect more sharply than matte powder
-          float iceCue = smoothstep(0.12, 0.55, (base.b - base.r) / max(maxC, 0.1)) * smoothstep(0.08, 0.45, chroma);
-          float metalCue = smoothstep(0.32, 0.08, maxC) * (1.0 - smoothstep(0.25, 0.65, chroma));
-          float glossMask = clamp(0.18 + iceCue * 0.62 + metalCue * 0.45, 0.15, 0.92);
-          float fresnel = 0.035 + (1.0 - 0.035) * pow(1.0 - ndotv, 4.2);
+          float lumaFloor = smoothstep(0.10, 0.32, maxC);
+          // Cool glossy ice / surf walls (blue/cyan sheen) and sunlit grazing snow reflect cleanly; matte dark trunks/pines stay crisp!
+          float iceCue = smoothstep(0.10, 0.48, (base.b - base.r) / max(maxC, 0.1)) * smoothstep(0.08, 0.42, chroma);
+          float snowSheen = smoothstep(0.45, 0.95, maxC) * (1.0 - smoothstep(0.18, 0.45, chroma)) * 0.24;
+          float glossMask = clamp((0.05 + iceCue * 0.78 + snowSheen) * lumaFloor, 0.0, 0.92);
+          float fresnel = 0.03 + (1.0 - 0.03) * pow(1.0 - ndotv, 4.4);
 
           vec3 reflDir = normalize(reflect(-viewDir, viewNormal));
           // Avoid reflecting rays pointing back toward the camera lens
@@ -782,7 +790,7 @@ class SuperDeferredCorePass extends Pass {
           litCol = mix(litCol, ssrAccum, reflFactor);
 
           // ---------------------------------------------------------------
-          // 4. Depth-Based Linear HDR Atmospheric Perspective & Valley Haze
+          // 4. Depth-Based Linear HDR Atmospheric Perspective (distant depth only -> crisp foreground blacks!)
           // ---------------------------------------------------------------
           vec4 worldPos = uCameraWorld * vec4(viewPos, 1.0);
           vec3 toFrag = worldPos.xyz - uCameraPos;
@@ -791,17 +799,18 @@ class SuperDeferredCorePass extends Pass {
 
           float relH = worldPos.y - (uRefHeight - 16.0);
           float heightFactor = exp(-uHeightFalloff * max(0.0, relH));
-          float valleyBoost = mix(0.55, 1.48, clamp(heightFactor, 0.0, 1.0));
+          float valleyBoost = mix(0.62, 1.16, clamp(heightFactor, 0.0, 1.0));
 
-          float effDist = max(0.0, dist - 18.0);
+          // Start aerial haze past 58m so foreground/midground trees, rocks, rails & rider keep rich dark contrast
+          float effDist = max(0.0, dist - 58.0);
           float opticalDepth = effDist * uDensity * valleyBoost;
-          float fogAmount = 1.0 - exp(-opticalDepth * (1.0 + opticalDepth * 0.14));
-          fogAmount = clamp(fogAmount, 0.0, 0.84);
+          float fogAmount = 1.0 - exp(-opticalDepth * (1.0 + opticalDepth * 0.10));
+          fogAmount = clamp(fogAmount, 0.0, 0.52);
 
           float elevT = clamp(rayDir.y * 1.6 + 0.15, 0.0, 1.0);
-          vec3 scatterCol = mix(uHorizonColor, uZenithColor, elevT * 0.45);
+          vec3 scatterCol = mix(uHorizonColor, uZenithColor, elevT * 0.55);
           float cosTheta = max(0.0, dot(rayDir, normalize(uSunDir)));
-          float miePhase = pow(cosTheta, 6.0) * 0.62 + pow(cosTheta, 28.0) * 1.12;
+          float miePhase = pow(cosTheta, 7.0) * 0.48 + pow(cosTheta, 32.0) * 0.90;
           vec3 inScatter = scatterCol + uSunColor * (miePhase * uMieStrength);
 
           vec3 geoOut = mix(litCol, inScatter, fogAmount);
@@ -1031,10 +1040,10 @@ class SuperDeferredCorePass extends Pass {
     if (zenithColor) this._litMat.uniforms.uZenithColor.value.copy(zenithColor);
     if (sunColor) this._litMat.uniforms.uSunColor.value.copy(sunColor);
     this._litMat.uniforms.uRefHeight.value = Number.isFinite(refHeight) ? refHeight : 0;
-    this._litMat.uniforms.uDensity.value = Math.max(0.0012, Math.min(0.0042, (fogDensity || 0.0024) * 0.82));
-    this._litMat.uniforms.uAoStrength.value = isMobile ? 0.34 : 0.50;
-    this._litMat.uniforms.uContactShadowStrength.value = isMobile ? 0.22 : 0.36;
-    this._litMat.uniforms.uSsrStrength.value = isMobile ? 0.42 : 0.62;
+    this._litMat.uniforms.uDensity.value = Math.max(0.0005, Math.min(0.0017, (fogDensity || 0.0024) * 0.42));
+    this._litMat.uniforms.uAoStrength.value = isMobile ? 0.38 : 0.54;
+    this._litMat.uniforms.uContactShadowStrength.value = isMobile ? 0.28 : 0.42;
+    this._litMat.uniforms.uSsrStrength.value = isMobile ? 0.46 : 0.66;
     this._mbMat.uniforms.uBlurScale.value = isMobile ? 0.18 : 0.28;
   }
 
@@ -1153,10 +1162,12 @@ class SuperOutputPass extends Pass {
 
     this.uniforms = {
       tDiffuse: { value: null },
-      toneMappingExposure: { value: 1.04 },
+      toneMappingExposure: { value: 1.38 },
       uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
-      uSharpen: { value: 0.22 },
-      uVignette: { value: 0.085 },
+      uSharpen: { value: 0.24 },
+      uVignette: { value: 0.075 },
+      uContrastPow: { value: 1.20 },
+      uSaturation: { value: 1.22 },
     };
 
     this.material = new THREE.RawShaderMaterial({
@@ -1187,6 +1198,8 @@ class SuperOutputPass extends Pass {
         uniform vec2 uTexelSize;
         uniform float uSharpen;
         uniform float uVignette;
+        uniform float uContrastPow;
+        uniform float uSaturation;
 
         #include <tonemapping_pars_fragment>
         #include <colorspace_pars_fragment>
@@ -1231,15 +1244,28 @@ class SuperOutputPass extends Pass {
           // 2. Cinematic AgX Tone Mapping (strictly AFTER Linear HDR lighting, SSR, TAA, Motion Blur & Bloom!)
           vec3 mapped = AgXToneMapping(hdrCol);
 
-          // 3. Subtle alpine realism balance (crisp cool shadows, clean warm sunlit highlights)
-          float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-          float shadowMask = smoothstep(0.45, 0.05, luma);
-          float hiMask = smoothstep(0.55, 0.95, luma);
-          mapped *= mix(vec3(1.0), vec3(0.975, 0.995, 1.03), shadowMask * 0.45);
-          mapped *= mix(vec3(1.0), vec3(1.02, 1.005, 0.985), hiMask * 0.35);
+          // 3. AgX "Punchy" Filmic Look: rich blacks, crisp micro-contrast & vibrant true-hue saturation
+          //    Applied in linear space strictly BEFORE sRGB transfer (zero double gamma!).
+          mapped = pow(max(mapped, vec3(0.0)), vec3(uContrastPow));
+          // Gentle toe anchor for rich deep pine/rock shadows without crushing dark details
+          mapped = max(mapped - vec3(0.006), vec3(0.0)) * 1.028;
 
-          // 4. Linear -> sRGB OETF transfer
-          vec4 outCol = sRGBTransferOETF(vec4(max(mapped, vec3(0.0)), base.a));
+          // Vibrance-aware saturation: lifts muted midtones cleanly while protecting already-vivid neon hues
+          float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+          float maxCh = max(mapped.r, max(mapped.g, mapped.b));
+          float minCh = min(mapped.r, min(mapped.g, mapped.b));
+          float curSat = (maxCh - minCh) / max(maxCh, 0.001);
+          float dynSat = mix(uSaturation, 1.08, smoothstep(0.65, 0.98, curSat));
+          mapped = mix(vec3(luma), mapped, dynSat);
+
+          // Subtle alpine split tone (crisp cool shadows, clean warm sunlit highlights)
+          float shadowMask = smoothstep(0.38, 0.03, luma);
+          float hiMask = smoothstep(0.58, 0.96, luma);
+          mapped *= mix(vec3(1.0), vec3(0.955, 0.99, 1.045), shadowMask * 0.42);
+          mapped *= mix(vec3(1.0), vec3(1.025, 1.008, 0.98), hiMask * 0.36);
+
+          // 4. Single exact Linear -> sRGB OETF transfer
+          vec4 outCol = sRGBTransferOETF(vec4(clamp(mapped, 0.0, 1.0), base.a));
 
           // 5. Ultra-subtle edge optical vignette (keeps center completely clear) + 1-LSB anti-banding dither
           vec2 centered = vUv - 0.5;
@@ -1329,14 +1355,15 @@ function ensureGeometryUVs(geo) {
 }
 
 // Calibrated physical roughness, metalness & HDRI reflection response per surface class
+// Tuned so sunlit snow sparkles, ice/steel gleam, and foliage/rock/jackets stay rich rather than chalky matte!
 const PBR_PRESETS = {
-  snow: { normalScale: 0.72, roughness: 0.90, metalness: 0.04, envMapIntensity: 1.20 },
-  rock: { normalScale: 0.95, roughness: 0.96, metalness: 0.05, envMapIntensity: 1.00 },
-  wood: { normalScale: 0.90, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.80 },
-  metal: { normalScale: 0.55, roughness: 0.92, metalness: 0.86, envMapIntensity: 1.60 },
-  foliage: { normalScale: 0.85, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.90 },
-  fabric: { normalScale: 0.45, roughness: 0.92, metalness: 0.04, envMapIntensity: 1.08 },
-  ice: { normalScale: 0.48, roughness: 0.84, metalness: 0.20, envMapIntensity: 1.56 },
+  snow: { normalScale: 0.72, roughness: 0.68, metalness: 0.04, envMapIntensity: 1.04 },
+  rock: { normalScale: 0.96, roughness: 0.78, metalness: 0.05, envMapIntensity: 0.78 },
+  wood: { normalScale: 0.92, roughness: 0.80, metalness: 0.0, envMapIntensity: 0.65 },
+  metal: { normalScale: 0.52, roughness: 0.48, metalness: 0.88, envMapIntensity: 1.72 },
+  foliage: { normalScale: 0.84, roughness: 0.72, metalness: 0.0, envMapIntensity: 0.70 },
+  fabric: { normalScale: 0.44, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.98 },
+  ice: { normalScale: 0.46, roughness: 0.42, metalness: 0.16, envMapIntensity: 1.65 },
 };
 
 function classifyMaterial(mat, mesh) {
@@ -1479,8 +1506,8 @@ export class SuperPipeline {
     });
     this.composer.addPass(this.corePass);
 
-    // Pass 2: Subtle Physical Linear HDR Bloom (threshold > 1.0 so sunlit snow stays clean!)
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.42, 1.04);
+    // Pass 2: Subtle Physical Linear HDR Bloom (threshold > 1.18 so sunlit snow stays crisp & high-contrast!)
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.38, 1.18);
     this.composer.addPass(this.bloomPass);
 
     // Pass 3: Subtle Crepuscular Sun Shafts in Linear HDR space (before tone mapping)
@@ -1538,10 +1565,10 @@ export class SuperPipeline {
     // Always reset TAA & velocity history on mode switch so zero stale frames or flicker occur!
     this.resetTemporalHistory();
 
-    // Linear HDR + Cinematic AgX Tone Mapping (applied in SuperOutputPass strictly AFTER bloom!)
+    // Linear HDR + Cinematic AgX Punchy Tone Mapping (applied in SuperOutputPass strictly AFTER bloom!)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.38;
 
     if (this.sunLight && this.sunLight.shadow) {
       const targetSize = isMobile ? 1024 : 2048;
@@ -1619,7 +1646,7 @@ export class SuperPipeline {
     const key = String(moodKey || 'default');
     if (key === this._activeHdriKey && this._hdriCache.has(key)) {
       this.scene.environment = this._hdriCache.get(key).texture;
-      this.scene.environmentIntensity = 1.26;
+      this.scene.environmentIntensity = 0.88;
       return;
     }
 
@@ -1637,7 +1664,7 @@ export class SuperPipeline {
 
     this._activeHdriKey = key;
     this.scene.environment = envRT.texture;
-    this.scene.environmentIntensity = 1.26;
+    this.scene.environmentIntensity = 0.88;
   }
 
   /**
@@ -1864,7 +1891,7 @@ export class SuperPipeline {
         this.camera,
         sunDir,
         sunColor,
-        (godRayIntensity || 0.24) * 0.72,
+        (godRayIntensity || 0.24) * 0.40,
         nowSec
       );
     }
