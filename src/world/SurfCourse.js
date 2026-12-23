@@ -1752,7 +1752,62 @@ export class SurfCourse {
         if (rightClear) this._addSlalomGate(g.rx, g.gz, false, gateHalfR);
       }
 
-      // 3. Signature Central Granite Spine Monoliths (sculpted divider between Left Gap Line & Right Chute!)
+      // 3. Staggered On-Path Dodge Boulders along BOTH trails (forces rhythmic boulder weaving while always leaving a clean 5-8m lane!)
+      const dodgeKinds = ['granite_boulder', 'boulder_cluster', 'slate_slab', 'snow_drift_rock'];
+      const dodgeStep = Math.max(30, Math.round(42 - diff * 10));
+      const trailEntries = [
+        { trail: leftTrail, salt: 301, tight: false },
+        { trail: rightTrail, salt: 607, tight: true },
+      ];
+      for (const { trail, salt, tight } of trailEntries) {
+        let dodgeSide = rand(salt) > 0.5 ? 1 : -1;
+        for (let d = 82; d <= playLen - 64; d += dodgeStep + Math.floor(rand(d + salt) * 14)) {
+          const bz = zStart - d;
+          const cx = this._sampleTrailX(trail, bz);
+          // Alternate left/right encroachment inside the trail corridor so riders weave through boulders!
+          // Right Rockslide Chute gets slightly tighter weaves; Left Gap Line keeps wider high-speed gaps
+          const latMin = tight ? 1.8 : 2.5;
+          const latSpan = tight ? 2.4 : 2.6;
+          const bx = this._canyonClampX(cx + dodgeSide * (latMin + rand(d + salt + 3) * latSpan), bz);
+
+          // Strictly guard all kickers, boulder-gap landings, timber logs, banked berms & entry funnel
+          if (!isFree(bz + 10, bz - 10, bx, 4.5, 10)) continue;
+          if (this._isNearAnyRamp(bx, bz, 12.5)) continue;
+
+          // Keep a clean gap from slalom gate posts so flags don't clip inside rocks
+          let nearGate = false;
+          for (let gi = 0; gi < gateDefs.length; gi++) {
+            if (Math.abs(bz - gateDefs[gi].gz) < 7.5) {
+              nearGate = true;
+              break;
+            }
+          }
+          if (nearGate) continue;
+
+          const kind = dodgeKinds[Math.floor(rand(d + salt + 7) * dodgeKinds.length)];
+          const sc = (tight ? 1.05 : 1.15) + rand(d + salt + 11) * (0.55 + diff * 0.25);
+          const rock = this.props.createRock(kind, sc, rand(d + salt + 13), rand(d + salt + 17), isEnhanced);
+          const by = this.terrain.getHeight(bx, bz);
+          rock.mesh.position.set(bx, by, bz);
+          rock.mesh.rotation.y = rand(d + salt + 19) * Math.PI * 2;
+          rock.mesh.updateMatrix();
+          rock.mesh.matrixAutoUpdate = false;
+          this.scene.add(rock.mesh);
+          this.obstacles.push({
+            type: 'rock',
+            x: bx,
+            y: by,
+            z: bz,
+            radius: rock.radius,
+            height: rock.height,
+            mesh: rock.mesh,
+          });
+          reserve(bz + 4, bz - 4, bx, rock.radius + 1.5);
+          dodgeSide *= -1;
+        }
+      }
+
+      // 4. Signature Central Granite Spine Monoliths (sculpted divider between Left Gap Line & Right Chute!)
       const spineKinds = ['boulder_cluster', 'jagged_spire', 'granite_boulder', 'slate_slab'];
       for (let d = 78; d <= playLen - 72; d += 36 + Math.floor(rand(d + 71) * 14)) {
         const sz = zStart - d;
@@ -3420,13 +3475,13 @@ export class SurfCourse {
       const valleyX = this.terrain.getValleyCenterX(z);
       const isBoulderRun = mode === 'boulder_field' || themeIdx === 2;
       const basePad = isBoulderRun
-        ? 10.4
+        ? 8.4
         : mode === 'chute_slalom'
         ? 8.2
         : mode === 'dense_timber'
         ? 9.4
         : 9.6;
-      const minPad = isBoulderRun ? 8.0 : 6.6;
+      const minPad = isBoulderRun ? 6.8 : 6.6;
       const pad = Math.max(minPad, basePad - diff * 2.4);
 
       for (let i = 0; i < perRow; i++) {
