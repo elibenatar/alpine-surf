@@ -155,7 +155,7 @@ class AlpineSurfGame {
     this._godRayBaseIntensity = 0.28;
     this._volumetricIntensity = 0.85;
 
-    // Pre-allocated scratch objects for zero-GC dynamic stage lighting lerps
+    // Pre-allocated scratch objects for zero-GC dynamic stage lighting lerps & hot loops
     this._targetTop = new THREE.Color();
     this._targetMid = new THREE.Color();
     this._targetHorizon = new THREE.Color();
@@ -166,6 +166,35 @@ class AlpineSurfGame {
     this._targetSun = new THREE.Color();
     this._targetSunDir = new THREE.Vector3(0.46, 0.36, -0.81).normalize();
     this._curSunDir = new THREE.Vector3(0.46, 0.36, -0.81).normalize();
+    this._camDesiredPos = new THREE.Vector3();
+    this._camDesiredLook = new THREE.Vector3();
+    this._subInput = {
+      left: false,
+      right: false,
+      forward: false,
+      back: false,
+      turnLeft: false,
+      turnRight: false,
+      jump: false,
+      jumpPressed: false,
+      grab: false,
+      mouseDeltaX: 0,
+      mouseDrag: false,
+      pointerLocked: false,
+      touchActive: false,
+      touchX: 0,
+      touchY: 0,
+      isMobile: false,
+    };
+
+    // Automatic desktop Enhanced FPS Governor (steps down smoothly if GPU struggles)
+    this._fpsWindow = new Float32Array(45);
+    this._fpsWindowIdx = 0;
+    this._fpsWindowCount = 0;
+    this._fpsWindowSum = 0;
+    this._govStep = 0; // 0 = full, 1 = no GTAO, 2 = no GTAO/god-rays + tighter shadow/far
+    this._govLowTime = 0;
+    this._govToastShown = false;
 
     // Mobile / Touch controller (auto-detects phone/tablet + activates on first touch)
     this.touch = new TouchController(this.canvas, (isMobile) => {
@@ -263,11 +292,12 @@ class AlpineSurfGame {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    const maxDpr = this.touch.isMobile ? 1.5 : 2;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    const rendererMaxDpr = this.touch.isMobile ? 1.25 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, rendererMaxDpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
 
@@ -279,24 +309,26 @@ class AlpineSurfGame {
       66,
       window.innerWidth / window.innerHeight,
       0.2,
-      1100
+      760
     );
 
     const handleResize = () => {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const maxDpr = this.touch.isMobile ? 1.5 : 2;
-      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+      const rMaxDpr = this.touch.isMobile ? 1.25 : 1.5;
+      const cMaxDpr = this.touch.isMobile ? 1.25 : (this.graphicsMode === 'enhanced' ? 1.25 : 1.5);
+      const rDpr = Math.min(window.devicePixelRatio || 1, rMaxDpr);
+      const cDpr = Math.min(window.devicePixelRatio || 1, cMaxDpr);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setPixelRatio(dpr);
+      this.renderer.setPixelRatio(rDpr);
       this.renderer.setSize(w, h);
       if (this.composer) {
-        this.composer.setPixelRatio(dpr);
+        this.composer.setPixelRatio(cDpr);
         this.composer.setSize(w, h);
       }
       if (this.gtaoPass) {
-        this.gtaoPass.setSize(Math.max(1, Math.round(w * 0.75)), Math.max(1, Math.round(h * 0.75)));
+        this.gtaoPass.setSize(Math.max(1, Math.round(w * 0.45)), Math.max(1, Math.round(h * 0.45)));
       }
       if (this.bloomPass) {
         this.bloomPass.setSize(w, h);
@@ -309,7 +341,7 @@ class AlpineSurfGame {
   _initPostProcessing() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const maxDpr = this.touch.isMobile ? 1.5 : 2;
+    const maxDpr = this.touch.isMobile ? 1.25 : (this.graphicsMode === 'enhanced' ? 1.25 : 1.5);
     this.composer = new EffectComposer(this.renderer);
     this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.composer.setSize(w, h);
@@ -317,11 +349,11 @@ class AlpineSurfGame {
     const renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(renderPass);
 
-    // Subtle crisp screen-space GTAO (desktop Enhanced only; safely skipped if unsupported by WebGL driver)
+    // Subtle crisp low-cost screen-space GTAO (desktop Enhanced only; safely skipped if unsupported)
     this.gtaoPass = null;
     try {
-      const gtaoW = Math.max(1, Math.round(w * 0.75));
-      const gtaoH = Math.max(1, Math.round(h * 0.75));
+      const gtaoW = Math.max(1, Math.round(w * 0.45));
+      const gtaoH = Math.max(1, Math.round(h * 0.45));
       const gtaoPass = new GTAOPass(
         this.scene,
         this.camera,
@@ -330,14 +362,21 @@ class AlpineSurfGame {
         undefined,
         {
           radius: 4.5,
-          scale: 0.75,
+          scale: 0.45,
+          samples: 4,
+        },
+        {
+          radius: 4,
+          rings: 1,
           samples: 8,
         }
       );
       gtaoPass.output = GTAOPass.OUTPUT.Default;
-      gtaoPass.blendIntensity = 0.52;
+      gtaoPass.blendIntensity = 0.48;
       gtaoPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced';
       this.composer.addPass(gtaoPass);
+      // Force 0.45× after addPass because EffectComposer.addPass resets pass size to full buffer
+      gtaoPass.setSize(gtaoW, gtaoH);
       this.gtaoPass = gtaoPass;
     } catch (err) {
       console.warn('GTAOPass unavailable, continuing without screen-space AO:', err);
@@ -357,9 +396,98 @@ class AlpineSurfGame {
     this.composer.addPass(this.outputPass);
   }
 
+  _resetFpsGovernor() {
+    this._fpsWindow.fill(0);
+    this._fpsWindowIdx = 0;
+    this._fpsWindowCount = 0;
+    this._fpsWindowSum = 0;
+    this._govStep = 0;
+    this._govLowTime = 0;
+    this._govToastShown = false;
+
+    if (this.camera && this.camera.far !== 760) {
+      this.camera.far = 760;
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.sunLight && this.sunLight.shadow) {
+      const targetShadow = this.touch.isMobile ? 512 : 1024;
+      if (this.sunLight.shadow.mapSize.width !== targetShadow) {
+        this.sunLight.shadow.mapSize.set(targetShadow, targetShadow);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+    }
+  }
+
+  _tickFpsGovernor(frameDt) {
+    if (this.touch.isMobile || this.graphicsMode !== 'enhanced' || this.gameState !== 'playing') {
+      return;
+    }
+    if (this._govStep >= 2) return;
+    if (frameDt <= 0.0001 || frameDt > 0.25) return;
+
+    // Rolling average over 45 frames
+    const old = this._fpsWindow[this._fpsWindowIdx];
+    this._fpsWindow[this._fpsWindowIdx] = frameDt;
+    this._fpsWindowSum += frameDt - old;
+    this._fpsWindowIdx = (this._fpsWindowIdx + 1) % this._fpsWindow.length;
+    if (this._fpsWindowCount < this._fpsWindow.length) {
+      this._fpsWindowCount++;
+      return;
+    }
+
+    const avgDt = this._fpsWindowSum / this._fpsWindowCount;
+    const avgFps = 1 / avgDt;
+
+    if (this._govStep === 0) {
+      if (avgFps < 44) {
+        this._govLowTime += frameDt;
+        if (this._govLowTime >= 2.0) {
+          this._govStep = 1;
+          this._govLowTime = 0;
+          if (this.gtaoPass) this.gtaoPass.enabled = false;
+          if (!this._govToastShown && this.hud) {
+            this._govToastShown = true;
+            this.hud.pushToast('AUTO-TUNED GFX FOR SMOOTH FPS', 'cyan');
+          }
+        }
+      } else {
+        this._govLowTime = Math.max(0, this._govLowTime - frameDt * 0.5);
+      }
+    } else if (this._govStep === 1) {
+      if (avgFps < 38) {
+        this._govLowTime += frameDt;
+        if (this._govLowTime >= 2.5) {
+          this._govStep = 2;
+          this._govLowTime = 0;
+          if (this.godRaysPass) this.godRaysPass.enabled = false;
+          if (this.sunLight && this.sunLight.shadow && this.sunLight.shadow.mapSize.width > 512) {
+            this.sunLight.shadow.mapSize.set(512, 512);
+            if (this.sunLight.shadow.map) {
+              this.sunLight.shadow.map.dispose();
+              this.sunLight.shadow.map = null;
+            }
+          }
+          if (this.camera && this.camera.far > 620) {
+            this.camera.far = 620;
+            this.camera.updateProjectionMatrix();
+          }
+          if (!this._govToastShown && this.hud) {
+            this._govToastShown = true;
+            this.hud.pushToast('AUTO-TUNED GFX FOR SMOOTH FPS', 'cyan');
+          }
+        }
+      } else {
+        this._govLowTime = Math.max(0, this._govLowTime - frameDt * 0.5);
+      }
+    }
+  }
+
   _initLightingAndSky() {
     // Crisp alpine sky dome gradient with enhanced sun disc, corona halo & drifting wispy clouds
-    const skyGeo = new THREE.SphereGeometry(850, 32, 20);
+    const skyGeo = new THREE.SphereGeometry(560, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -474,12 +602,12 @@ class AlpineSurfGame {
     // Warm golden-hour directional sun following the player for crisp shadows
     this.sunLight = new THREE.DirectionalLight(0xfff1dc, 1.85);
     this.sunLight.castShadow = true;
-    const shadowSize = this.touch.isMobile ? 1024 : 2048;
+    const shadowSize = this.touch.isMobile ? 512 : 1024;
     this.sunLight.shadow.mapSize.width = shadowSize;
     this.sunLight.shadow.mapSize.height = shadowSize;
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 260;
-    const d = 85;
+    this.sunLight.shadow.camera.near = 15;
+    this.sunLight.shadow.camera.far = 185;
+    const d = 58;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -750,7 +878,20 @@ class AlpineSurfGame {
       this.volumetrics.setGraphicsMode(normalized);
     }
     const useDesktopComposer = !this.touch.isMobile && isEnhanced;
+    if (isEnhanced) {
+      this._resetFpsGovernor();
+    }
+    const cMaxDpr = this.touch.isMobile ? 1.25 : (isEnhanced ? 1.25 : 1.5);
+    const cDpr = Math.min(window.devicePixelRatio || 1, cMaxDpr);
+    if (this.composer) {
+      this.composer.setPixelRatio(cDpr);
+      this.composer.setSize(window.innerWidth, window.innerHeight);
+    }
     if (this.gtaoPass) {
+      this.gtaoPass.setSize(
+        Math.max(1, Math.round(window.innerWidth * 0.45)),
+        Math.max(1, Math.round(window.innerHeight * 0.45))
+      );
       this.gtaoPass.enabled = useDesktopComposer;
     }
     if (this.godRaysPass) {
@@ -1902,24 +2043,36 @@ class AlpineSurfGame {
   _applyMobilePerformanceTuning() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const maxDpr = this.touch.isMobile ? 1.5 : 2;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const rMaxDpr = this.touch.isMobile ? 1.25 : 1.5;
+    const cMaxDpr = this.touch.isMobile ? 1.25 : (this.graphicsMode === 'enhanced' ? 1.25 : 1.5);
+    const rDpr = Math.min(window.devicePixelRatio || 1, rMaxDpr);
+    const cDpr = Math.min(window.devicePixelRatio || 1, cMaxDpr);
     if (this.renderer) {
-      this.renderer.setPixelRatio(dpr);
+      this.renderer.setPixelRatio(rDpr);
     }
     if (this.composer) {
-      this.composer.setPixelRatio(dpr);
+      this.composer.setPixelRatio(cDpr);
       this.composer.setSize(w, h);
     }
     if (this.gtaoPass) {
-      this.gtaoPass.setSize(Math.max(1, Math.round(w * 0.75)), Math.max(1, Math.round(h * 0.75)));
-      this.gtaoPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced';
+      this.gtaoPass.setSize(Math.max(1, Math.round(w * 0.45)), Math.max(1, Math.round(h * 0.45)));
+      this.gtaoPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced' && this._govStep < 1;
     }
     if (this.godRaysPass) {
-      this.godRaysPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced';
+      this.godRaysPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced' && this._govStep < 2;
     }
     if (this.bloomPass) {
       this.bloomPass.setSize(w, h);
+    }
+    if (this.sunLight && this.sunLight.shadow) {
+      const targetShadow = this.touch.isMobile ? 512 : (this._govStep >= 2 ? 512 : 1024);
+      if (this.sunLight.shadow.mapSize.width !== targetShadow) {
+        this.sunLight.shadow.mapSize.set(targetShadow, targetShadow);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
     }
   }
 
@@ -2122,7 +2275,7 @@ class AlpineSurfGame {
         ? 3.35
         : 3.8 + (this.physics.state === 'SURFING' ? 0.5 : 0);
 
-    const desiredPos = new THREE.Vector3(
+    const desiredPos = this._camDesiredPos.set(
       p.x + Math.sin(camYaw) * followDist,
       p.y + followHeight,
       p.z + Math.cos(camYaw) * followDist
@@ -2136,7 +2289,7 @@ class AlpineSurfGame {
     this.camPos.lerp(desiredPos, posLerp);
 
     // Look ahead down the slope along view heading
-    const desiredLook = new THREE.Vector3(
+    const desiredLook = this._camDesiredLook.set(
       p.x - Math.sin(camYaw) * 22,
       p.y - 1.6,
       p.z - Math.cos(camYaw) * 22
@@ -2181,8 +2334,11 @@ class AlpineSurfGame {
     // Speed-driven dynamic FOV warp (widen vertical FOV on narrow portrait phones so the valley stays wide!)
     const baseFov = this.camera.aspect < 0.85 ? 82 : 64;
     const targetFov = baseFov + Math.min(20, Math.max(0, (speed - 18) * 0.42));
+    const prevFov = this.camera.fov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 6);
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(this.camera.fov - prevFov) > 0.001) {
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   _updateEnvironment(nowMs) {
@@ -2235,13 +2391,26 @@ class AlpineSurfGame {
         const steps = Math.max(1, Math.floor(this.accumulator / this.fixedDt));
         const perStepMouse = input.mouseDeltaX / steps;
 
+        const subInput = this._subInput;
+        subInput.left = input.left;
+        subInput.right = input.right;
+        subInput.forward = input.forward;
+        subInput.back = input.back;
+        subInput.turnLeft = input.turnLeft;
+        subInput.turnRight = input.turnRight;
+        subInput.jump = input.jump;
+        subInput.grab = input.grab;
+        subInput.mouseDeltaX = perStepMouse;
+        subInput.mouseDrag = input.mouseDrag;
+        subInput.pointerLocked = input.pointerLocked;
+        subInput.touchActive = input.touchActive;
+        subInput.touchX = input.touchX;
+        subInput.touchY = input.touchY;
+        subInput.isMobile = input.isMobile;
+
         let stepIdx = 0;
         while (this.accumulator >= this.fixedDt) {
-          const subInput = {
-            ...input,
-            mouseDeltaX: perStepMouse,
-            jumpPressed: stepIdx === 0 && input.jumpPressed,
-          };
+          subInput.jumpPressed = stepIdx === 0 && input.jumpPressed;
           this.physics.step(this.fixedDt, subInput);
           this.accumulator -= this.fixedDt;
           stepIdx++;
@@ -2357,11 +2526,12 @@ class AlpineSurfGame {
 
     this._updateCamera(frameDt);
     this._updateEnvironment(now);
+    this._tickFpsGovernor(frameDt);
     if (this.graphicsMode === 'enhanced' && this.volumetrics) {
       this.volumetrics.update(this.physics.pos, frameDt);
     }
     if (!this.touch.isMobile && this.graphicsMode === 'enhanced' && this.composer) {
-      if (this.godRaysPass) {
+      if (this.godRaysPass && this.godRaysPass.enabled) {
         updateGodRaysUniforms(
           this.godRaysPass,
           this.camera,

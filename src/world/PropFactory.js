@@ -105,7 +105,7 @@ function createOrganicRockGeo(radius, detail, sx, sy, sz, seed, flatness = 0.0, 
 }
 
 function createSnowCapGeo(radius, sx, sy, sz, seed, droop = 0.22) {
-  const geo = new THREE.SphereGeometry(radius, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const geo = new THREE.SphereGeometry(radius, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.62);
 
   return displaceVertices(geo, (x, y, z) => {
     const ang = Math.atan2(z, x);
@@ -464,7 +464,7 @@ export class PropFactory {
       new THREE.Vector3(-0.14, 2.9, 0.12),
       new THREE.Vector3(0.22, 4.9, -0.05),
       new THREE.Vector3(0.36, 6.3, -0.1),
-    ], 0.30, 0.10, 10, 7, 1.9));
+    ], 0.30, 0.10, 7, 5, 1.9));
 
     this.birchTwinGeo = this._regGeo(createCurvedTrunkGeo([
       new THREE.Vector3(-0.12, -1.55, 0.05),
@@ -472,7 +472,7 @@ export class PropFactory {
       new THREE.Vector3(-0.78, 2.4, 0.32),
       new THREE.Vector3(-1.05, 4.2, 0.22),
       new THREE.Vector3(-1.12, 5.15, 0.1),
-    ], 0.22, 0.08, 9, 6, 4.1));
+    ], 0.22, 0.08, 6, 5, 4.1));
 
     this.birchBranchGeo = this._regGeo(createBranchSegmentGeo(0.09, 0.035, 1.85, 5, 0.16, 3.2));
 
@@ -484,15 +484,15 @@ export class PropFactory {
       new THREE.Vector3(0.16, 5.1, 0.08),
       new THREE.Vector3(-0.12, 7.1, -0.18),
       new THREE.Vector3(-0.28, 8.2, -0.22),
-    ], 0.44, 0.11, 11, 7, 5.8));
+    ], 0.44, 0.11, 8, 5, 5.8));
 
     this.snagBranchLongGeo = this._regGeo(createBranchSegmentGeo(0.13, 0.03, 2.45, 5, 0.24, 6.1));
-    this.snagBranchShortGeo = this._regGeo(createBranchSegmentGeo(0.10, 0.025, 1.45, 5, 0.28, 8.4));
+    this.snagBranchShortGeo = this._regGeo(createBranchSegmentGeo(0.10, 0.025, 1.45, 4, 0.28, 8.4));
     this.snagTwigGeo = this._regGeo(createBranchSegmentGeo(0.05, 0.015, 0.82, 4, 0.3, 10.2));
 
     // Pine stump (flared, anchored down to y = -1.45)
     this.stumpBodyGeo = this._regGeo(displaceVertices(
-      new THREE.CylinderGeometry(0.76, 1.08, 2.75, 9, 4, false),
+      new THREE.CylinderGeometry(0.76, 1.08, 2.75, 7, 3, false),
       (x, y, z) => {
         const t = (y + 1.375) / 2.75; // 0 bottom, 1 top
         const ang = Math.atan2(z, x);
@@ -503,46 +503,46 @@ export class PropFactory {
     ));
     this.stumpBodyGeo.translate(0, -0.075, 0); // bottom -1.45, top +1.3
 
-    this.stumpTopGeo = this._regGeo(new THREE.CylinderGeometry(0.74, 0.74, 0.09, 9));
+    this.stumpTopGeo = this._regGeo(new THREE.CylinderGeometry(0.74, 0.74, 0.09, 7));
     this.stumpSplinterGeo = this._regGeo(createBranchSegmentGeo(0.24, 0.04, 0.85, 5, 0.14, 11.7));
 
     // --- Tall Spruce (5 steep scalloped tiers + snow cap puffs) ---
     this.spruceTiers = [
-      this._regGeo(createScallopedConeGeo(2.38, 3.6, 10, 3, { lobes: 7, scallop: 0.24, droop: 0.36, seed: 1.1 })),
-      this._regGeo(createScallopedConeGeo(2.04, 3.35, 10, 3, { lobes: 7, scallop: 0.23, droop: 0.34, seed: 2.3 })),
-      this._regGeo(createScallopedConeGeo(1.66, 3.05, 9, 3, { lobes: 6, scallop: 0.22, droop: 0.30, seed: 3.7 })),
-      this._regGeo(createScallopedConeGeo(1.26, 2.75, 9, 2, { lobes: 6, scallop: 0.20, droop: 0.24, seed: 5.1 })),
-      this._regGeo(createScallopedConeGeo(0.86, 2.45, 8, 2, { lobes: 5, scallop: 0.16, droop: 0.18, seed: 6.4 })),
+      this._regGeo(createScallopedConeGeo(2.38, 3.6, 8, 2, { lobes: 7, scallop: 0.24, droop: 0.36, seed: 1.1 })),
+      this._regGeo(createScallopedConeGeo(2.04, 3.35, 8, 2, { lobes: 7, scallop: 0.23, droop: 0.34, seed: 2.3 })),
+      this._regGeo(createScallopedConeGeo(1.66, 3.05, 7, 2, { lobes: 6, scallop: 0.22, droop: 0.30, seed: 3.7 })),
+      this._regGeo(createScallopedConeGeo(1.26, 2.75, 7, 2, { lobes: 6, scallop: 0.20, droop: 0.24, seed: 5.1 })),
+      this._regGeo(createScallopedConeGeo(0.86, 2.45, 6, 2, { lobes: 5, scallop: 0.16, droop: 0.18, seed: 6.4 })),
     ];
     this.spruceCaps = [
-      this._regGeo(createScallopedConeGeo(1.92, 1.55, 9, 2, { lobes: 7, scallop: 0.24, droop: 0.3, topFlatten: 0.08, seed: 1.9 })),
-      this._regGeo(createScallopedConeGeo(1.52, 1.45, 9, 2, { lobes: 6, scallop: 0.22, droop: 0.28, topFlatten: 0.06, seed: 3.3 })),
-      this._regGeo(createScallopedConeGeo(1.12, 1.38, 8, 2, { lobes: 6, scallop: 0.2, droop: 0.24, seed: 4.9 })),
-      this._regGeo(createScallopedConeGeo(0.76, 1.75, 8, 2, { lobes: 5, scallop: 0.16, droop: 0.16, seed: 6.7 })),
+      this._regGeo(createScallopedConeGeo(1.92, 1.55, 7, 2, { lobes: 7, scallop: 0.24, droop: 0.3, topFlatten: 0.08, seed: 1.9 })),
+      this._regGeo(createScallopedConeGeo(1.52, 1.45, 7, 2, { lobes: 6, scallop: 0.22, droop: 0.28, topFlatten: 0.06, seed: 3.3 })),
+      this._regGeo(createScallopedConeGeo(1.12, 1.38, 6, 2, { lobes: 6, scallop: 0.2, droop: 0.24, seed: 4.9 })),
+      this._regGeo(createScallopedConeGeo(0.76, 1.75, 6, 2, { lobes: 5, scallop: 0.16, droop: 0.16, seed: 6.7 })),
     ];
 
     // --- Broad Fir (4 wide drooping skirts + heavy snow cap) ---
     this.firTiers = [
-      this._regGeo(createScallopedConeGeo(3.25, 2.75, 11, 3, { lobes: 8, scallop: 0.26, droop: 0.48, seed: 2.1 })),
-      this._regGeo(createScallopedConeGeo(2.68, 2.65, 10, 3, { lobes: 7, scallop: 0.25, droop: 0.44, seed: 3.9 })),
-      this._regGeo(createScallopedConeGeo(2.04, 2.45, 9, 3, { lobes: 6, scallop: 0.22, droop: 0.38, seed: 5.5 })),
-      this._regGeo(createScallopedConeGeo(1.36, 2.25, 8, 2, { lobes: 5, scallop: 0.18, droop: 0.28, seed: 7.2 })),
+      this._regGeo(createScallopedConeGeo(3.25, 2.75, 9, 2, { lobes: 8, scallop: 0.26, droop: 0.48, seed: 2.1 })),
+      this._regGeo(createScallopedConeGeo(2.68, 2.65, 8, 2, { lobes: 7, scallop: 0.25, droop: 0.44, seed: 3.9 })),
+      this._regGeo(createScallopedConeGeo(2.04, 2.45, 7, 2, { lobes: 6, scallop: 0.22, droop: 0.38, seed: 5.5 })),
+      this._regGeo(createScallopedConeGeo(1.36, 2.25, 6, 2, { lobes: 5, scallop: 0.18, droop: 0.28, seed: 7.2 })),
     ];
-    this.firTopSnowGeo = this._regGeo(createScallopedConeGeo(1.32, 1.9, 9, 2, { lobes: 6, scallop: 0.22, droop: 0.36, topFlatten: 0.14, seed: 8.1 }));
+    this.firTopSnowGeo = this._regGeo(createScallopedConeGeo(1.32, 1.9, 7, 2, { lobes: 6, scallop: 0.22, droop: 0.36, topFlatten: 0.14, seed: 8.1 }));
     this.firPillowGeo = this._regGeo(createSnowCapGeo(1.15, 1.25, 0.52, 1.05, 3.4, 0.28));
 
     // --- Snow Hemlock (alternating dark boughs & dominant white snow pillows) ---
     this.hemlockTiers = [
-      this._regGeo(createScallopedConeGeo(2.72, 2.4, 10, 3, { lobes: 7, scallop: 0.24, droop: 0.42, seed: 4.1 })),
-      this._regGeo(createScallopedConeGeo(2.18, 2.2, 10, 3, { lobes: 7, scallop: 0.23, droop: 0.38, seed: 5.6 })),
-      this._regGeo(createScallopedConeGeo(1.62, 2.0, 9, 2, { lobes: 6, scallop: 0.21, droop: 0.32, seed: 6.9 })),
-      this._regGeo(createScallopedConeGeo(1.06, 1.85, 8, 2, { lobes: 5, scallop: 0.18, droop: 0.24, seed: 8.2 })),
+      this._regGeo(createScallopedConeGeo(2.72, 2.4, 8, 2, { lobes: 7, scallop: 0.24, droop: 0.42, seed: 4.1 })),
+      this._regGeo(createScallopedConeGeo(2.18, 2.2, 8, 2, { lobes: 7, scallop: 0.23, droop: 0.38, seed: 5.6 })),
+      this._regGeo(createScallopedConeGeo(1.62, 2.0, 7, 2, { lobes: 6, scallop: 0.21, droop: 0.32, seed: 6.9 })),
+      this._regGeo(createScallopedConeGeo(1.06, 1.85, 6, 2, { lobes: 5, scallop: 0.18, droop: 0.24, seed: 8.2 })),
     ];
     this.hemlockSnowTiers = [
-      this._regGeo(createScallopedConeGeo(2.62, 1.55, 10, 2, { lobes: 7, scallop: 0.26, droop: 0.42, topFlatten: 0.12, seed: 4.4 })),
-      this._regGeo(createScallopedConeGeo(2.14, 1.48, 10, 2, { lobes: 7, scallop: 0.25, droop: 0.40, topFlatten: 0.1, seed: 5.9 })),
-      this._regGeo(createScallopedConeGeo(1.62, 1.42, 9, 2, { lobes: 6, scallop: 0.23, droop: 0.34, topFlatten: 0.08, seed: 7.2 })),
-      this._regGeo(createScallopedConeGeo(1.16, 1.65, 8, 2, { lobes: 5, scallop: 0.20, droop: 0.28, seed: 8.6 })),
+      this._regGeo(createScallopedConeGeo(2.62, 1.55, 8, 2, { lobes: 7, scallop: 0.26, droop: 0.42, topFlatten: 0.12, seed: 4.4 })),
+      this._regGeo(createScallopedConeGeo(2.14, 1.48, 8, 2, { lobes: 7, scallop: 0.25, droop: 0.40, topFlatten: 0.1, seed: 5.9 })),
+      this._regGeo(createScallopedConeGeo(1.62, 1.42, 7, 2, { lobes: 6, scallop: 0.23, droop: 0.34, topFlatten: 0.08, seed: 7.2 })),
+      this._regGeo(createScallopedConeGeo(1.16, 1.65, 6, 2, { lobes: 5, scallop: 0.20, droop: 0.28, seed: 8.6 })),
     ];
 
     // --- Birch foliage puffs & Juniper scrub puffs ---
@@ -588,7 +588,7 @@ export class PropFactory {
 
     // Snow drift rock (soft billowing mound + dark granite peek)
     this.driftMoundGeo = this._regGeo(displaceVertices(
-      new THREE.SphereGeometry(2.4, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.62),
+      new THREE.SphereGeometry(2.4, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.62),
       (x, y, z) => {
         const ang = Math.atan2(z, x);
         const swell = 1.0 + Math.sin(ang * 2.0 + 0.8) * 0.16 + Math.cos(x * 0.9 + z * 0.7) * 0.08;
@@ -599,7 +599,7 @@ export class PropFactory {
 
     // --- Shared Ambient Props ---
     this.powderDriftGeo = this._regGeo(displaceVertices(
-      new THREE.SphereGeometry(1.65, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      new THREE.SphereGeometry(1.65, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.56),
       (x, y, z) => {
         const ridge = Math.cos(z * 1.5) * 0.12 + Math.sin(x * 0.85 + 1.1) * 0.09;
         const taper = 1.0 - Math.min(0.45, Math.abs(x) * 0.18);
@@ -648,7 +648,7 @@ export class PropFactory {
     return disc;
   }
 
-  _makeMesh(geo, mat, { cast = true, receive = true, enhancedOnly = false, isEnhanced = true } = {}) {
+  _makeMesh(geo, mat, { cast = false, receive = false, enhancedOnly = false, isEnhanced = true } = {}) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = cast;
     mesh.receiveShadow = receive;
@@ -657,6 +657,14 @@ export class PropFactory {
       mesh.visible = !!isEnhanced;
     }
     return mesh;
+  }
+
+  _freezeChildMatrices(group) {
+    for (let i = 0; i < group.children.length; i++) {
+      const child = group.children[i];
+      child.updateMatrix();
+      child.matrixAutoUpdate = false;
+    }
   }
 
   createTree(kind = 'tall_spruce', scale = 1, r1 = 0.5, r2 = 0.5, isEnhanced = true) {
@@ -673,7 +681,7 @@ export class PropFactory {
         shadowRadius = 2.7;
         baseHeight = 13.0;
 
-        const trunk = this._makeMesh(this.spruceTrunkGeo, this.trunkMat);
+        const trunk = this._makeMesh(this.spruceTrunkGeo, this.trunkMat, { cast: true });
         group.add(trunk);
 
         const yOffsets = [2.6, 4.9, 7.1, 9.2, 11.2];
@@ -684,6 +692,7 @@ export class PropFactory {
           const mat = i % 2 === 0 ? this.spruceMat : this.spruceMatDark;
           const isBottom = i === 0;
           const tier = this._makeMesh(this.spruceTiers[i], mat, {
+            cast: i === 1,
             enhancedOnly: isBottom,
             isEnhanced: enh,
           });
@@ -715,13 +724,14 @@ export class PropFactory {
         shadowRadius = 3.4;
         baseHeight = 9.0;
 
-        const trunk = this._makeMesh(this.firTrunkGeo, this.trunkMat);
+        const trunk = this._makeMesh(this.firTrunkGeo, this.trunkMat, { cast: true });
         group.add(trunk);
 
         const yOffsets = [2.25, 4.1, 5.85, 7.55];
         for (let i = 0; i < this.firTiers.length; i++) {
           const mat = i % 2 === 0 ? this.firMat : this.firMatDark;
           const tier = this._makeMesh(this.firTiers[i], mat, {
+            cast: i === 1,
             enhancedOnly: i === 0,
             isEnhanced: enh,
           });
@@ -761,7 +771,7 @@ export class PropFactory {
         shadowRadius = 2.95;
         baseHeight = 8.9;
 
-        const trunk = this._makeMesh(this.firTrunkGeo, this.trunkMat);
+        const trunk = this._makeMesh(this.firTrunkGeo, this.trunkMat, { cast: true });
         trunk.scale.set(0.84, 1.06, 0.84);
         group.add(trunk);
 
@@ -770,6 +780,7 @@ export class PropFactory {
 
         for (let i = 0; i < this.hemlockTiers.length; i++) {
           const bough = this._makeMesh(this.hemlockTiers[i], this.hemlockMat, {
+            cast: i === 1,
             enhancedOnly: i === 0,
             isEnhanced: enh,
           });
@@ -801,7 +812,7 @@ export class PropFactory {
         const leafMat = this.birchLeafMats[leafIdx];
         const accentMat = this.birchLeafMats[(leafIdx + 1) % 3];
 
-        const mainStem = this._makeMesh(this.birchTrunkGeo, this.birchBarkMat);
+        const mainStem = this._makeMesh(this.birchTrunkGeo, this.birchBarkMat, { cast: true });
         group.add(mainStem);
 
         const b1 = this._makeMesh(this.birchBranchGeo, this.birchBarkMat);
@@ -855,7 +866,7 @@ export class PropFactory {
         shadowRadius = 1.7;
         baseHeight = 8.25;
 
-        const trunk = this._makeMesh(this.snagTrunkGeo, this.snagBarkMat);
+        const trunk = this._makeMesh(this.snagTrunkGeo, this.snagBarkMat, { cast: true });
         group.add(trunk);
 
         const branches = [
@@ -974,6 +985,7 @@ export class PropFactory {
         return this.createTree('tall_spruce', scale, r1, r2, isEnhanced);
     }
 
+    this._freezeChildMatrices(group);
     group.scale.setScalar(s);
     return {
       mesh: group,
@@ -1002,7 +1014,7 @@ export class PropFactory {
         baseHeight = 2.5;
 
         const mainMat = r1 > 0.5 ? this.rockMat : this.graniteAltMat;
-        const boulder = this._makeMesh(this.graniteHeroGeo, mainMat);
+        const boulder = this._makeMesh(this.graniteHeroGeo, mainMat, { cast: true, receive: true });
         boulder.position.y = 0.16; // bottom extends deep underground to ~ -1.44
         boulder.rotation.set((r1 - 0.5) * 0.16, r2 * Math.PI * 2, (r2 - 0.5) * 0.14);
         group.add(boulder);
@@ -1031,7 +1043,7 @@ export class PropFactory {
         shadowRadius = 3.4 * visualScale;
         baseHeight = 2.9;
 
-        const slab = this._makeMesh(this.slateSlabGeo, this.slateMat);
+        const slab = this._makeMesh(this.slateSlabGeo, this.slateMat, { cast: true, receive: true });
         slab.position.y = 0.32;
         slab.rotation.set(0.32 + (r1 - 0.5) * 0.12, r2 * Math.PI * 2, -0.18);
         group.add(slab);
@@ -1062,7 +1074,7 @@ export class PropFactory {
         base.rotation.y = r1 * Math.PI * 2;
         group.add(base);
 
-        const shaft = this._makeMesh(this.spireShaftGeo, this.rockMat);
+        const shaft = this._makeMesh(this.spireShaftGeo, this.rockMat, { cast: true, receive: true });
         shaft.position.y = 2.05; // bottom reaches ~ -1.15 inside base
         shaft.rotation.set((r1 - 0.5) * 0.12, r2 * Math.PI * 2, (r2 - 0.5) * 0.16);
         group.add(shaft);
@@ -1082,7 +1094,7 @@ export class PropFactory {
         shadowRadius = 3.2 * visualScale;
         baseHeight = 2.25;
 
-        const hero = this._makeMesh(this.graniteHeroGeo, this.rockMat);
+        const hero = this._makeMesh(this.graniteHeroGeo, this.rockMat, { cast: true, receive: true });
         hero.position.set(-0.22, 0.35, -0.12);
         hero.scale.setScalar(0.92);
         hero.rotation.y = r1 * Math.PI * 2;
@@ -1123,7 +1135,7 @@ export class PropFactory {
         shadowRadius = 2.6 * visualScale;
         baseHeight = 3.25;
 
-        const erratic = this._makeMesh(this.erraticGeo, this.erraticMat);
+        const erratic = this._makeMesh(this.erraticGeo, this.erraticMat, { cast: true, receive: true });
         erratic.position.y = 0.55;
         erratic.rotation.set(0.14 + (r1 - 0.5) * 0.18, r2 * Math.PI * 2, -0.16);
         group.add(erratic);
@@ -1155,7 +1167,7 @@ export class PropFactory {
         group.add(anchor);
 
         // Bold dark granite face peeking dramatically out one side
-        const face = this._makeMesh(this.driftFaceRockGeo, this.slateMat);
+        const face = this._makeMesh(this.driftFaceRockGeo, this.slateMat, { cast: true, receive: true });
         face.position.set(0.95, 0.18, 0.32);
         face.rotation.set(0.12, 0.6 + r1 * Math.PI * 0.4, -0.26);
         group.add(face);
@@ -1169,6 +1181,7 @@ export class PropFactory {
     }
 
     const effScale = s * visualScale;
+    this._freezeChildMatrices(group);
     group.scale.setScalar(effScale);
     return {
       mesh: group,
@@ -1188,7 +1201,7 @@ export class PropFactory {
       case 'powder_drift': {
         const drift = this._makeMesh(this.powderDriftGeo, this.snowCrustMat, {
           cast: false,
-          receive: true,
+          receive: false,
         });
         drift.position.y = -0.16;
         drift.rotation.y = r1 * Math.PI * 2;
@@ -1199,25 +1212,25 @@ export class PropFactory {
       case 'ice_shard_cluster': {
         const mat = r2 > 0.4 ? this.iceShardMat : this.iceCrystalMat;
 
-        const main = this._makeMesh(this.iceShardGeo, mat, { cast: false, receive: true });
+        const main = this._makeMesh(this.iceShardGeo, mat, { cast: false, receive: false });
         main.position.set(0, -0.32, 0);
         main.scale.set(1.05, 1.15, 1.05);
         main.rotation.set(0.14, r1 * Math.PI * 2, -0.16);
         group.add(main);
 
-        const s2 = this._makeMesh(this.iceShardGeo, this.iceShardMat, { cast: false, receive: true });
+        const s2 = this._makeMesh(this.iceShardGeo, this.iceShardMat, { cast: false, receive: false });
         s2.position.set(0.42, -0.36, 0.24);
         s2.scale.set(0.76, 0.8, 0.78);
         s2.rotation.set(0.32, r1 * Math.PI * 2 + 1.8, -0.38);
         group.add(s2);
 
-        const s3 = this._makeMesh(this.iceShardGeo, mat, { cast: false, receive: true });
+        const s3 = this._makeMesh(this.iceShardGeo, mat, { cast: false, receive: false });
         s3.position.set(-0.36, -0.4, -0.18);
         s3.scale.set(0.66, 0.62, 0.7);
         s3.rotation.set(-0.28, r2 * Math.PI * 2 + 0.9, 0.34);
         group.add(s3);
 
-        const collar = this._makeMesh(this.cairnTuftGeo, this.snowCrustMat, { cast: false, receive: true });
+        const collar = this._makeMesh(this.cairnTuftGeo, this.snowCrustMat, { cast: false, receive: false });
         collar.position.set(0, -0.04, 0);
         collar.scale.set(2.0, 0.55, 1.8);
         group.add(collar);
@@ -1234,7 +1247,7 @@ export class PropFactory {
         ];
         for (let i = 0; i < tiers.length; i++) {
           const t = tiers[i];
-          const stone = this._makeMesh(this.cairnStoneGeo, t.mat, { cast: false, receive: true });
+          const stone = this._makeMesh(this.cairnStoneGeo, t.mat, { cast: false, receive: false });
           stone.position.set(
             Math.sin(r1 * 6.28 + i * 2.1) * 0.05,
             t.y,
@@ -1250,7 +1263,7 @@ export class PropFactory {
         }
 
         // Tiny snow tuft perched on top
-        const tuft = this._makeMesh(this.cairnTuftGeo, this.snowCrustMat, { cast: false, receive: true });
+        const tuft = this._makeMesh(this.cairnTuftGeo, this.snowCrustMat, { cast: false, receive: false });
         tuft.position.set(0.02, 1.38, -0.02);
         tuft.scale.set(0.76, 0.72, 0.72);
         group.add(tuft);
@@ -1261,6 +1274,7 @@ export class PropFactory {
         return this.createAmbientProp('powder_drift', scale, r1, r2);
     }
 
+    this._freezeChildMatrices(group);
     group.scale.setScalar(s);
     return group;
   }

@@ -1096,7 +1096,9 @@ export class SurfCourse {
       }
     }
 
-    const cleanupZ = playerZ + 120;
+    const cleanupZ = playerZ + 55;
+    const cullNearZ = playerZ + 24;
+    const cullFarZ = playerZ - 380;
     this.ramps = this.ramps.filter((r) => {
       if (r.endZ > cleanupZ) {
         this.scene.remove(r.mesh);
@@ -1132,6 +1134,7 @@ export class SurfCourse {
         this.scene.remove(o.mesh);
         return false;
       }
+      o.mesh.visible = o.z <= cullNearZ && o.z >= cullFarZ;
       return true;
     });
 
@@ -1142,6 +1145,9 @@ export class SurfCourse {
           if (c.geometry && !this._isSharedGeo(c.geometry)) c.geometry.dispose();
         });
         return false;
+      }
+      if (d.isAmbientProp) {
+        d.mesh.visible = d.z <= cullNearZ && d.z >= cullFarZ;
       }
       return true;
     });
@@ -3231,20 +3237,20 @@ export class SurfCourse {
     const profile = this._getBiomeScatterProfile(mode, themeIdx);
     const isEnhanced = this.graphicsMode === 'enhanced';
 
-    // ~60-75% denser staging while Poisson grid keeps trunks separated and trails clean!
+    // Lush, balanced staging while Poisson grid keeps trunks separated and trails clean
     const stepZ =
       mode === 'dense_timber' || mode === 'chute_slalom' || themeIdx === 9 || themeIdx === 10
-        ? Math.max(4.8, 8.6 - diff * 3.4)
-        : Math.max(6.0, 9.8 - diff * 3.2);
+        ? Math.max(7.2, 10.2 - diff * 3.0)
+        : Math.max(7.8, 10.5 - diff * 2.7);
     const perRow =
       mode === 'dense_timber' || themeIdx === 9
-        ? Math.min(22, Math.round(10 + diff * 11.0))
+        ? Math.min(14, Math.round(9 + diff * 5.0))
         : mode === 'chute_slalom' || themeIdx === 10
-        ? Math.min(20, Math.round(10 + diff * 9.5))
+        ? Math.min(13, Math.round(9 + diff * 4.0))
         : mode === 'boulder_field' || themeIdx === 2 || themeIdx === 7
-        ? Math.min(17, Math.round(8 + diff * 8.0))
-        : Math.min(15, Math.round(9 + diff * 5.5));
-    const ambientPerRow = mode === 'boulder_field' || themeIdx === 7 || themeIdx === 9 ? 4 : 3;
+        ? Math.min(12, Math.round(9 + diff * 3.0))
+        : Math.min(11, Math.round(9 + diff * 2.0));
+    const ambientPerRow = mode === 'boulder_field' || themeIdx === 7 || themeIdx === 9 ? 2 : 1;
     const spacing = this._makeSpacingGrid();
     const hash = (a, b, c) => {
       const s = Math.sin(this.runSeed + a * 17.31 + b * 83.7 + c * 41.9) * 43758.5453;
@@ -3314,6 +3320,8 @@ export class SurfCourse {
           if (!spacing.canPlace(x, zOff, 'rock', rock.radius)) continue;
           rock.mesh.position.set(x, y, zOff);
           rock.mesh.rotation.y = yaw;
+          rock.mesh.updateMatrix();
+          rock.mesh.matrixAutoUpdate = false;
           this.scene.add(rock.mesh);
           spacing.add(x, zOff, 'rock', rock.radius);
 
@@ -3338,6 +3346,8 @@ export class SurfCourse {
           const tiltScale = propKind === 'pine_stump' || propKind === 'mountain_juniper' ? 0.35 : 1.0;
           tree.mesh.rotation.x = (hash(z, i, 7) - 0.5) * 0.11 * tiltScale;
           tree.mesh.rotation.z = (hash(z, i, 8) - 0.5) * 0.11 * tiltScale;
+          tree.mesh.updateMatrix();
+          tree.mesh.matrixAutoUpdate = false;
           this.scene.add(tree.mesh);
           spacing.add(x, zOff, 'tree', tree.radius);
 
@@ -3383,8 +3393,10 @@ export class SurfCourse {
         }
         mesh.position.set(x, y, zOff);
         mesh.rotation.y = ra4 * Math.PI * 2;
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
         this.scene.add(mesh);
-        this.decorations.push({ z: zOff, mesh });
+        this.decorations.push({ z: zOff, mesh, isAmbientProp: true });
       }
     }
   }
@@ -4436,6 +4448,8 @@ export class SurfCourse {
           spire.scale.set(scale, scale * 1.15, scale);
           spire.rotation.y = r2 * Math.PI;
           spire.castShadow = true;
+          spire.updateMatrix();
+          spire.matrixAutoUpdate = false;
           this.scene.add(spire);
           spacing.add(x, zOff, 'tree', spireRadius);
 
@@ -4460,6 +4474,8 @@ export class SurfCourse {
           spire.scale.set(scale, scale, scale);
           spire.rotation.y = r2 * Math.PI;
           spire.castShadow = true;
+          spire.updateMatrix();
+          spire.matrixAutoUpdate = false;
           this.scene.add(spire);
           spacing.add(x, zOff, 'tree', spireRadius);
 
@@ -4482,6 +4498,8 @@ export class SurfCourse {
           if (!spacing.canPlace(x, zOff, 'rock', rock.radius)) continue;
           rock.mesh.position.set(x, y, zOff);
           rock.mesh.rotation.y = r3 * Math.PI * 2;
+          rock.mesh.updateMatrix();
+          rock.mesh.matrixAutoUpdate = false;
           this.scene.add(rock.mesh);
           spacing.add(x, zOff, 'rock', rock.radius);
 
@@ -4508,6 +4526,8 @@ export class SurfCourse {
           const tiltScale = treeKind === 'pine_stump' || treeKind === 'mountain_juniper' ? 0.35 : 1.0;
           tree.mesh.rotation.x = (r1 - 0.5) * 0.11 * tiltScale;
           tree.mesh.rotation.z = (r4 - 0.5) * 0.11 * tiltScale;
+          tree.mesh.updateMatrix();
+          tree.mesh.matrixAutoUpdate = false;
           this.scene.add(tree.mesh);
           spacing.add(x, zOff, 'tree', tree.radius);
 
@@ -4624,7 +4644,8 @@ export class SurfCourse {
     const c0 = new THREE.Mesh(this.cone0Geo, this.pineMatAlt);
     c0.position.set(0.06, 2.65, -0.05);
     c0.rotation.y = 0.42;
-    c0.castShadow = true;
+    c0.castShadow = false;
+    c0.receiveShadow = false;
     c0.userData.enhancedOnly = true;
     c0.visible = isEnhanced;
     group.add(c0);
@@ -4632,18 +4653,21 @@ export class SurfCourse {
     const c1 = new THREE.Mesh(this.cone1Geo, this.pineMat);
     c1.position.y = 4.0;
     c1.castShadow = true;
+    c1.receiveShadow = false;
     group.add(c1);
 
     const c2 = new THREE.Mesh(this.cone2Geo, this.pineMatAlt);
     c2.position.y = 6.2;
     c2.rotation.y = 0.78;
-    c2.castShadow = true;
+    c2.castShadow = false;
+    c2.receiveShadow = false;
     group.add(c2);
 
     const c3 = new THREE.Mesh(this.cone3Geo, this.pineSnowMat);
     c3.position.y = 8.1;
     c3.rotation.y = 0.25;
-    c3.castShadow = true;
+    c3.castShadow = false;
+    c3.receiveShadow = false;
     group.add(c3);
 
     // Grounded cool-blue radial AO contact shadow resting cleanly at snow level (terrainY + 0.07)
@@ -4657,6 +4681,11 @@ export class SurfCourse {
     shadow.visible = isEnhanced;
     group.add(shadow);
 
+    for (let i = 0; i < group.children.length; i++) {
+      const child = group.children[i];
+      child.updateMatrix();
+      child.matrixAutoUpdate = false;
+    }
     group.scale.setScalar(scale);
     return group;
   }

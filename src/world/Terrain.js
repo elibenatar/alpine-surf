@@ -18,8 +18,8 @@ export class AlpineTerrain {
     this.peakGroups = new Map();
     this.chunkLength = WORLD.CHUNK_LENGTH;
     this.width = WORLD.CANYON_HALF_WIDTH * 2 + 120;
-    this.segX = 48;
-    this.segZ = 34;
+    this.segX = 40;
+    this.segZ = 28;
 
     this.graphicsMode = 'enhanced';
     this.runSeed = 0;
@@ -389,12 +389,15 @@ vec3 _spkHash33( vec3 p3 ) {
     ];
     const colorTmp = new THREE.Color();
 
+    const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
+    const isStaged = this.map.mode === 'staged';
+
+    // Pass 1: compute heights ONCE per grid vertex and populate positions & UVs
     let ptr = 0;
     for (let r = 0; r < rows; r++) {
       const tz = r / this.segZ;
       const z = zStart - tz * this.chunkLength;
       const valleyX = this.getValleyCenterX(z);
-      const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
 
       for (let c = 0; c < cols; c++) {
         const tx = c / this.segX;
@@ -407,17 +410,36 @@ vec3 _spkHash33( vec3 p3 ) {
         positions[ptr * 3 + 2] = z;
         uvs[ptr * 2] = localX / 22;
         uvs[ptr * 2 + 1] = z / 22;
+        ptr++;
+      }
+    }
 
+    // Pass 2: shade vertices & bake height-curvature AO directly from adjacent grid heights (0 extra getHeight calls)
+    ptr = 0;
+    const maxCol = this.segX;
+    const maxRow = this.segZ;
+    for (let r = 0; r < rows; r++) {
+      const rU = r > 0 ? r - 1 : 0;
+      const rD = r < maxRow ? r + 1 : maxRow;
+      const tz = r / this.segZ;
+      const z = zStart - tz * this.chunkLength;
+      const nominalY = z * grade;
+      const rowChunk = isStaged && this.chunkProvider ? this.chunkProvider(z) : null;
+      const rowThemeIdx = rowChunk && rowChunk.surfThemeIdx !== undefined ? rowChunk.surfThemeIdx : 0;
+      const abyssCol = abyssPalette[Math.max(0, Math.min(8, rowThemeIdx | 0))];
+
+      for (let c = 0; c < cols; c++) {
+        const p3 = ptr * 3;
+        const x = positions[p3];
+        const y = positions[p3 + 1];
+        const tx = c / this.segX;
+        const localX = (tx - 0.5) * this.width;
         const absLocal = Math.abs(localX);
         const sparkle = Math.sin(x * 0.17 + z * 0.19) * 0.5 + 0.5;
-        const nominalY = z * grade;
         const dropBelowSlope = nominalY - y;
 
-        if (this.map.mode === 'staged' && dropBelowSlope > 10) {
+        if (isStaged && dropBelowSlope > 10) {
           // Deep abyssal chasm shading — reads exact themeIdx from the active variable-length surf chunk!
-          const ch = this.chunkProvider ? this.chunkProvider(z) : null;
-          const themeIdx = ch && ch.surfThemeIdx !== undefined ? ch.surfThemeIdx : 0;
-          const abyssCol = abyssPalette[Math.max(0, Math.min(8, themeIdx | 0))];
           const depthMix = Math.min(1, (dropBelowSlope - 10) / 36);
           colorTmp.copy(colorRock).lerp(abyssCol, depthMix);
         } else if (absLocal > WORLD.CANYON_HALF_WIDTH + 6) {
@@ -429,49 +451,57 @@ vec3 _spkHash33( vec3 p3 ) {
           colorTmp.copy(colorSnowBright).lerp(colorSnowShadow, sparkle * 0.38);
         }
 
-        // Zero-cost baked height-curvature Ambient Occlusion (concave troughs, wall toes, moguls, chasm lips)
-        const aoStep = 6.0;
+        // Zero-cost baked height-curvature Ambient Occlusion from clamped interior neighbor heights
+        const cL = c > 0 ? c - 1 : 0;
+        const cR = c < maxCol ? c + 1 : maxCol;
         const avgNeighborY =
-          (this.getHeight(x - aoStep, z) +
-            this.getHeight(x + aoStep, z) +
-            this.getHeight(x, z - aoStep) +
-            this.getHeight(x, z + aoStep)) *
+          (positions[(r * cols + cL) * 3 + 1] +
+            positions[(r * cols + cR) * 3 + 1] +
+            positions[(rU * cols + c) * 3 + 1] +
+            positions[(rD * cols + c) * 3 + 1]) *
           0.25;
         const concavity = Math.max(0, avgNeighborY - y);
-        const aoK = this.map.mode === 'staged' && dropBelowSlope > 4 ? 0.13 : 0.11;
+        const aoK = isStaged && dropBelowSlope > 4 ? 0.13 : 0.11;
         const ao = Math.max(0.72, Math.min(1.0, 1.0 - concavity * aoK));
         const aoShade = 1.0 - ao;
         colorTmp.r *= ao * (1.0 - aoShade * 0.22);
         colorTmp.g *= ao * (1.0 - aoShade * 0.08);
         colorTmp.b *= ao * (1.0 + aoShade * 0.1);
 
-        colors[ptr * 3] = colorTmp.r;
-        colors[ptr * 3 + 1] = colorTmp.g;
-        colors[ptr * 3 + 2] = colorTmp.b;
+        colors[p3] = colorTmp.r;
+        colors[p3 + 1] = colorTmp.g;
+        colors[p3 + 2] = colorTmp.b;
         ptr++;
       }
     }
 
-    const indices = [];
+    const indices = new Uint16Array(this.segZ * this.segX * 6);
+    let iPtr = 0;
     for (let r = 0; r < this.segZ; r++) {
       for (let c = 0; c < this.segX; c++) {
         const a = r * cols + c;
         const b = a + 1;
         const d = (r + 1) * cols + c;
         const e = d + 1;
-        indices.push(a, b, d);
-        indices.push(b, e, d);
+        indices[iPtr++] = a;
+        indices[iPtr++] = b;
+        indices[iPtr++] = d;
+        indices[iPtr++] = b;
+        indices[iPtr++] = e;
+        indices[iPtr++] = d;
       }
     }
 
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geom.setIndex(indices);
+    geom.setIndex(new THREE.BufferAttribute(indices, 1));
     geom.computeVertexNormals();
 
     const mesh = new THREE.Mesh(geom, this.terrainMat);
     mesh.receiveShadow = true;
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
     this.scene.add(mesh);
     this.chunks.set(chunkIdx, mesh);
 
@@ -536,10 +566,14 @@ vec3 _spkHash33( vec3 p3 ) {
         const mesh = new THREE.Mesh(cone, this.peakMat);
         mesh.position.set(x, baseY + height * 0.42, z);
         mesh.rotation.y = rand(side * 50 + i) * Math.PI;
+        mesh.updateMatrix();
+        mesh.matrixAutoUpdate = false;
         group.add(mesh);
       }
     }
 
+    group.updateMatrix();
+    group.matrixAutoUpdate = false;
     return group;
   }
 

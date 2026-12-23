@@ -61,7 +61,7 @@ const GodRaysShader = {
 
     varying vec2 vUv;
 
-    #define NUM_SAMPLES 16
+    #define NUM_SAMPLES 9
 
     // Interleaved gradient noise (static spatially -> zero banding, zero flicker)
     float interleavedGradientNoise(vec2 px) {
@@ -71,7 +71,14 @@ const GodRaysShader = {
     void main() {
       vec4 base = texture2D(tDiffuse, vUv);
 
-      if (uIntensity <= 0.0005) {
+      if (uIntensity <= 0.0005 || uSunScreen.y < -0.32) {
+        gl_FragColor = base;
+        return;
+      }
+
+      // Early-exit on very dark ground / void pixels
+      float baseLuma = dot(base.rgb, vec3(0.2126, 0.7152, 0.0722));
+      if (baseLuma < 0.025) {
         gl_FragColor = base;
         return;
       }
@@ -92,10 +99,10 @@ const GodRaysShader = {
         : vec2(0.0);
 
       float dither = interleavedGradientNoise(gl_FragCoord.xy) - 0.5;
-      vec2 sampleUv = vUv + stepVec * (dither * 1.15);
+      vec2 sampleUv = vUv + stepVec * (dither * 1.25);
 
       float illuminationDecay = 1.0;
-      float decay = 0.92;
+      float decay = 0.86;
       float weightSum = 0.0;
       vec3 acc = vec3(0.0);
 
@@ -129,7 +136,6 @@ const GodRaysShader = {
 
       // Soft highlight clamp so whites & snow stay crisp and high-contrast
       rays = min(rays, vec3(0.36));
-      float baseLuma = dot(base.rgb, vec3(0.2126, 0.7152, 0.0722));
       float headroom = 1.0 - smoothstep(0.72, 1.38, baseLuma) * 0.55;
 
       gl_FragColor = vec4(base.rgb + rays * headroom, base.a);
@@ -168,9 +174,13 @@ export function updateGodRaysUniforms(pass, camera, sunDir, sunColor, baseIntens
   }
   _scratchSunDir.normalize();
 
-  // Compute forward dot product so rays fade cleanly when looking away from sun
+  // Compute forward dot product so rays fade cleanly & skip projection when sun is behind camera
   camera.getWorldDirection(_scratchCamFwd);
   const forwardDot = _scratchCamFwd.dot(_scratchSunDir);
+  if (forwardDot <= 0.02) {
+    uniforms.uIntensity.value = 0;
+    return;
+  }
   const facingFade = smoothstep(0.02, 0.38, forwardDot);
 
   // Project distant point along sun direction into NDC
@@ -327,8 +337,8 @@ const MIST_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-const SHAFT_COUNT = 10;
-const MIST_COUNT = 8;
+const SHAFT_COUNT = 7;
+const MIST_COUNT = 5;
 const VALLEY_SLOPE_EST = 0.17; // Approx downhill grade for seamless floating height anchor
 
 export class VolumetricAtmosphere {

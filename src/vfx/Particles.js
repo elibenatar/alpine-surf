@@ -21,6 +21,7 @@ export class ParticleSystem {
     this.maxParticles = 420;
     this.particles = [];
     this.cursor = 0;
+    this.activeParticles = 0;
 
     const positions = new Float32Array(this.maxParticles * 3);
     const colors = new Float32Array(this.maxParticles * 3);
@@ -64,6 +65,7 @@ export class ParticleSystem {
     this.maxSparks = 220;
     this.sparks = [];
     this.sparkCursor = 0;
+    this.activeSparks = 0;
 
     const sparkPositions = new Float32Array(this.maxSparks * 3);
     const sparkColors = new Float32Array(this.maxSparks * 3);
@@ -116,12 +118,15 @@ export class ParticleSystem {
       this.mat.size = 1.35;
       this.mat.needsUpdate = true;
       this.sparkPoints.visible = true;
+      this.activeSnowCap = this.snowCount;
     } else {
       this.mat.map = this.classicSpriteTex;
       this.mat.size = 1.05;
       this.mat.needsUpdate = true;
       this.sparkPoints.visible = false;
+      this.activeSnowCap = this.classicSnowCount;
     }
+    this._lastSnowFlakes = -1;
   }
 
   setWeather(mode) {
@@ -140,6 +145,9 @@ export class ParticleSystem {
 
   _initSnowfall() {
     this.snowCount = 650;
+    this.classicSnowCount = 420;
+    this.activeSnowCap = this.snowCount;
+    this._lastSnowFlakes = -1;
     const pos = new Float32Array(this.snowCount * 3);
     for (let i = 0; i < this.snowCount; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 115;
@@ -216,6 +224,9 @@ export class ParticleSystem {
 
     this.cursor = 0;
     this.sparkCursor = 0;
+    this.activeParticles = 0;
+    this.activeSparks = 0;
+    this._lastSnowFlakes = -1;
     this.trailHead = 0;
     this.trailCount = 0;
     this._trailTimer = 0;
@@ -226,7 +237,10 @@ export class ParticleSystem {
     const p = this.particles[this.cursor];
     this.cursor = (this.cursor + 1) % this.maxParticles;
 
-    p.active = true;
+    if (!p.active) {
+      p.active = true;
+      this.activeParticles++;
+    }
     p.x = x; p.y = y; p.z = z;
     p.vx = vx; p.vy = vy; p.vz = vz;
     p.life = life;
@@ -240,7 +254,10 @@ export class ParticleSystem {
     const s = this.sparks[this.sparkCursor];
     this.sparkCursor = (this.sparkCursor + 1) % this.maxSparks;
 
-    s.active = true;
+    if (!s.active) {
+      s.active = true;
+      this.activeSparks++;
+    }
     s.x = x; s.y = y; s.z = z;
     s.vx = vx; s.vy = vy; s.vz = vz;
     s.life = life;
@@ -380,54 +397,63 @@ export class ParticleSystem {
       }
     }
 
-    // 2. Step dynamic spray/snow particles
-    const posArr = this.geo.attributes.position.array;
-    const colArr = this.geo.attributes.color.array;
+    // 2. Step dynamic spray/snow particles (early-exit & skip GPU upload when idle)
+    if (this.activeParticles > 0) {
+      const posArr = this.geo.attributes.position.array;
+      const colArr = this.geo.attributes.color.array;
+      let remaining = this.activeParticles;
 
-    for (let i = 0; i < this.maxParticles; i++) {
-      const p = this.particles[i];
-      if (!p.active) continue;
+      for (let i = 0; i < this.maxParticles; i++) {
+        const p = this.particles[i];
+        if (!p.active) continue;
+        remaining--;
 
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.active = false;
-        posArr[i * 3 + 1] = -9999;
-        continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          p.active = false;
+          this.activeParticles--;
+          posArr[i * 3 + 1] = -9999;
+          if (remaining === 0) break;
+          continue;
+        }
+
+        p.vy -= 14.0 * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+
+        const fade = p.life / p.maxLife;
+        posArr[i * 3] = p.x;
+        posArr[i * 3 + 1] = p.y;
+        posArr[i * 3 + 2] = p.z;
+        colArr[i * 3] = p.r * fade;
+        colArr[i * 3 + 1] = p.g * fade;
+        colArr[i * 3 + 2] = p.b * fade;
+        if (remaining === 0) break;
       }
 
-      p.vy -= 14.0 * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-
-      const fade = p.life / p.maxLife;
-      posArr[i * 3] = p.x;
-      posArr[i * 3 + 1] = p.y;
-      posArr[i * 3 + 2] = p.z;
-      colArr[i * 3] = p.r * fade;
-      colArr[i * 3 + 1] = p.g * fade;
-      colArr[i * 3 + 2] = p.b * fade;
+      this.geo.attributes.position.needsUpdate = true;
+      this.geo.attributes.color.needsUpdate = true;
     }
 
-    this.geo.attributes.position.needsUpdate = true;
-    this.geo.attributes.color.needsUpdate = true;
-
-    // 2b. Step additive spark particles (lightweight pool, zero allocations)
-    if (enhanced) {
+    // 2b. Step additive spark particles (early-exit & skip GPU upload when activeSparks === 0)
+    if (enhanced && this.activeSparks > 0) {
       const sPosArr = this.sparkGeo.attributes.position.array;
       const sColArr = this.sparkGeo.attributes.color.array;
       const drag = Math.max(0, 1 - 1.8 * dt);
-      let anySparkDirty = false;
+      let remaining = this.activeSparks;
 
       for (let i = 0; i < this.maxSparks; i++) {
         const s = this.sparks[i];
         if (!s.active) continue;
-        anySparkDirty = true;
+        remaining--;
 
         s.life -= dt;
         if (s.life <= 0) {
           s.active = false;
+          this.activeSparks--;
           sPosArr[i * 3 + 1] = -9999;
+          if (remaining === 0) break;
           continue;
         }
 
@@ -446,20 +472,29 @@ export class ParticleSystem {
         sColArr[i * 3] = s.r * glow;
         sColArr[i * 3 + 1] = s.g * glow;
         sColArr[i * 3 + 2] = s.b * glow;
+        if (remaining === 0) break;
       }
 
-      if (anySparkDirty) {
-        this.sparkGeo.attributes.position.needsUpdate = true;
-        this.sparkGeo.attributes.color.needsUpdate = true;
-      }
+      this.sparkGeo.attributes.position.needsUpdate = true;
+      this.sparkGeo.attributes.color.needsUpdate = true;
     }
 
     // 3. Smoothly transition ambient snowfall between Clear (0), Light (0.42), and Medium (1.0)!
-    this.weatherIntensity += (this.targetWeatherIntensity - this.weatherIntensity) * Math.min(1, dt * 0.85);
-    const activeFlakes = Math.round(this.weatherIntensity * this.snowCount);
-    this.snowGeo.setDrawRange(0, activeFlakes);
-    this.snowMat.opacity = Math.min(0.85, this.weatherIntensity * 0.9);
-    this.snowMat.size = 0.48 + this.weatherIntensity * 0.24;
+    if (this.weatherIntensity !== this.targetWeatherIntensity) {
+      this.weatherIntensity += (this.targetWeatherIntensity - this.weatherIntensity) * Math.min(1, dt * 0.85);
+      if (Math.abs(this.targetWeatherIntensity - this.weatherIntensity) < 0.002) {
+        this.weatherIntensity = this.targetWeatherIntensity;
+      }
+    }
+    const activeFlakes = Math.round(this.weatherIntensity * this.activeSnowCap);
+    if (activeFlakes !== this._lastSnowFlakes) {
+      this._lastSnowFlakes = activeFlakes;
+      this.snowGeo.setDrawRange(0, activeFlakes);
+    }
+    if (activeFlakes > 0 || this.snowMat.opacity > 0) {
+      this.snowMat.opacity = Math.min(0.85, this.weatherIntensity * 0.9);
+      this.snowMat.size = 0.48 + this.weatherIntensity * 0.24;
+    }
 
     if (activeFlakes > 0) {
       const sArr = this.snowGeo.attributes.position.array;
