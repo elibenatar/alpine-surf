@@ -284,6 +284,17 @@ export class HUD {
     const slot = this.el.raceItemSlot;
     if (!slot) return;
     const hasItem = Boolean(item && item.id);
+    const nextKey = hasItem ? `${item.id}:${item.charges || 1}` : null;
+    if (hasItem && nextKey !== this._lastRaceItemKey) {
+      slot.classList.remove('item-pop');
+      // Force reflow so rapid pickups replay the bounce cleanly
+      void slot.offsetWidth;
+      slot.classList.add('item-pop');
+    } else if (!hasItem) {
+      slot.classList.remove('item-pop');
+    }
+    this._lastRaceItemKey = nextKey;
+
     slot.classList.toggle('has-item', hasItem);
     slot.classList.toggle('is-empty', !hasItem);
     if (this.el.raceItemIcon) {
@@ -301,7 +312,13 @@ export class HUD {
       }
     }
     if (this.el.raceItemKey) {
-      this.el.raceItemKey.textContent = isMobile ? 'TAP' : 'C';
+      this.el.raceItemKey.textContent = hasItem
+        ? isMobile
+          ? 'TAP TO USE'
+          : 'PRESS C'
+        : isMobile
+        ? 'ITEM'
+        : 'C';
     }
   }
 

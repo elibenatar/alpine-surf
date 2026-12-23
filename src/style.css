@@ -2587,20 +2587,76 @@ body.is-mobile .race-item-name {
 }
 
 #hud .race-item-slot {
-  left: 18px;
-  bottom: 18px;
-  min-width: 146px;
-  min-height: 54px;
-  padding: 7px 13px 7px 9px;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  min-width: 136px;
+  min-height: 46px;
+  padding: 6px 13px 6px 9px;
   border-radius: 14px;
   border-width: 1.5px;
-  background: rgba(8, 19, 34, 0.64);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: rgba(8, 19, 34, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), min-width 0.18s ease, min-height 0.18s ease, opacity 0.18s ease, box-shadow 0.18s ease;
 }
 
 #hud .race-item-slot.is-empty {
-  opacity: 0.5;
+  opacity: 0.34;
+}
+
+#hud .race-item-slot.has-item {
+  opacity: 1;
+  min-width: 228px;
+  min-height: 70px;
+  padding: 10px 20px 10px 12px;
+  border-radius: 18px;
+  border: 2px solid var(--gold);
+  background: linear-gradient(135deg, rgba(255, 190, 59, 0.32), rgba(10, 28, 48, 0.92));
+  box-shadow: 0 0 28px rgba(255, 190, 59, 0.48), 0 8px 26px rgba(0, 0, 0, 0.45);
+}
+
+#hud .race-item-slot.has-item:hover {
+  transform: translateX(-50%) translateY(-2px) scale(1.03);
+}
+
+#hud .race-item-slot.has-item:active {
+  transform: translateX(-50%) scale(0.95);
+}
+
+#hud .race-item-slot.has-item .race-item-icon {
+  width: 50px;
+  height: 50px;
+  font-size: 30px;
+  border-radius: 13px;
+  background: rgba(255, 190, 59, 0.24);
+  border-color: rgba(255, 226, 138, 0.78);
+  box-shadow: 0 0 14px rgba(255, 190, 59, 0.35);
+}
+
+#hud .race-item-slot.has-item .race-item-name {
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  text-shadow: 0 0 10px rgba(255, 190, 59, 0.45);
+}
+
+#hud .race-item-slot.has-item .race-item-key {
+  font-size: 11px;
+  padding: 2px 8px;
+  background: var(--gold);
+  color: #131c2b;
+  border-color: #fff3c4;
+  font-weight: 900;
+}
+
+#hud .race-item-slot.item-pop {
+  animation: raceItemPop 0.38s cubic-bezier(0.22, 1.35, 0.36, 1), itemSlotGlow 1.15s ease-in-out 0.38s infinite;
+}
+
+@keyframes raceItemPop {
+  0% { transform: translateX(-50%) scale(0.68) translateY(14px); }
+  55% { transform: translateX(-50%) scale(1.13) translateY(-5px); }
+  100% { transform: translateX(-50%) scale(1.0) translateY(0); }
 }
 
 @media (max-width: 900px) {
@@ -2773,10 +2829,18 @@ body.is-mobile .race-item-name {
     max-width: 200px;
   }
   body.is-mobile #hud .race-item-slot {
-    left: max(12px, env(safe-area-inset-left));
-    bottom: 96px;
-    min-width: 76px;
-    min-height: 76px;
+    left: 50%;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    min-width: 120px;
+    min-height: 46px;
+    flex-direction: row;
+    padding: 6px 12px 6px 8px;
+  }
+  body.is-mobile #hud .race-item-slot.has-item {
+    min-width: 196px;
+    min-height: 62px;
+    padding: 8px 14px 8px 10px;
   }
 }
 
