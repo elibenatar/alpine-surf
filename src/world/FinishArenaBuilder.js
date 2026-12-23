@@ -923,7 +923,7 @@ function buildAlpineStadium({ group, tracker, terrain, zFinish, seed, isEnhanced
         // Populate spectators (~180 total across side tiers + rear gallery)
         const perRow = 3;
         for (let pi = 0; pi < perRow; pi++) {
-          if (crowdSpots.length >= 150) break;
+          if (crowdSpots.length >= 360) break;
           const lz = ((pi + 0.5) / perRow - 0.5) * (bayLen - 4.0) + (rng() - 0.5) * 2.5;
           const wx = cx + dxCenter + (rng() - 0.5) * 0.9;
           const wz = bz + lz;
@@ -1147,7 +1147,7 @@ function buildGrandstandsArena({ group, tracker, terrain, zFinish, seed, isEnhan
         // Pack ~160 cheering spectators under the striped awnings
         const countRow = 5;
         for (let k = 0; k < countRow; k++) {
-          if (crowdSpots.length >= 164) break;
+          if (crowdSpots.length >= 400) break;
           const lz = ((k + 0.5) / countRow - 0.5) * (bayLen - 3.6) + (rng() - 0.5) * 1.6;
           const sinY = Math.sin(slopeYaw);
           const cosY = Math.cos(slopeYaw);
@@ -1423,7 +1423,7 @@ function buildSkiResortVillage({ group, tracker, terrain, zFinish, seed, isEnhan
     chalet.add(porch);
 
     for (let k = 0; k < 10; k++) {
-      if (crowdSpots.length >= 96) break;
+      if (crowdSpots.length >= 240) break;
       const lx = (rng() - 0.5) * (cs.w * 0.8);
       const lz = cs.d * 0.5 + 1.1 + rng() * 1.1;
       const sinY = Math.sin(chalet.rotation.y);
@@ -1645,7 +1645,7 @@ function buildWorldCupArena({ group, tracker, terrain, zFinish, seed, isEnhanced
         bay.add(edgeStrip);
 
         for (let k = 0; k < 5; k++) {
-          if (crowdSpots.length >= 182) break;
+          if (crowdSpots.length >= 420) break;
           const lz = ((k + 0.5) / 5 - 0.5) * (bayLen - 3.0) + (rng() - 0.5) * 1.6;
           const sinY = Math.sin(slopeYaw);
           const cosY = Math.cos(slopeYaw);
