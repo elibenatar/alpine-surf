@@ -94,6 +94,7 @@ export class SurfPhysics {
     this.starTimer = 0;
     this.spinoutTimer = 0;
     this.shielded = false;
+    this.disableAirFlips = false;
 
     this.onEvent = null;
 
@@ -161,6 +162,7 @@ export class SurfPhysics {
     this.starTimer = 0;
     this.spinoutTimer = 0;
     this.shielded = false;
+    this.disableAirFlips = false;
   }
 
   respawnAt(spawnVec) {
@@ -918,8 +920,8 @@ export class SurfPhysics {
     if (this.airTime > 0.08) {
       this.trickSpinAccum += Math.abs(actualYawRate) * dt;
 
-      // W = Frontflip, S = Backflip (fast, snappy response right off the lip!)
-      const flipInput = (input.forward ? 1 : 0) - (input.back ? 1 : 0);
+      // W = Frontflip, S = Backflip (disabled in competitive multiplayer race mode)
+      const flipInput = this.disableAirFlips ? 0 : (input.forward ? 1 : 0) - (input.back ? 1 : 0);
       if (flipInput !== 0) {
         this.trickFlipDir = flipInput;
         this.trickFlipAngle += flipInput * this.profile.flipRate * dt;

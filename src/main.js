@@ -2079,6 +2079,7 @@ class AlpineSurfGame {
     if (this.botController) this.botController.reset();
     if (this.itemSystem) this.itemSystem.reset();
     if (this.physics?.setShielded) this.physics.setShielded(false);
+    if (this.physics) this.physics.disableAirFlips = false;
     this.course.setRaceConfig(null);
     this.hud.setRaceHudVisible(false);
   }
@@ -2120,6 +2121,7 @@ class AlpineSurfGame {
 
     this.physics.reset(this.selectedRider);
     this.physics.setShielded(false);
+    this.physics.disableAirFlips = true;
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
