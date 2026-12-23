@@ -2118,11 +2118,6 @@ class AlpineSurfGame {
     this.raceRespawning = false;
     this._remoteStates.clear();
     this._seenRaceHitIds.clear();
-    if (this.itemSystem) {
-      this.itemSystem.setLocalId(this.mp.selfId);
-      this.itemSystem.spawnBoxesForRace(seed, this.raceFinishZ);
-    }
-
     if (Array.isArray(players)) {
       this._mpPlayers = players;
     }
@@ -2132,6 +2127,10 @@ class AlpineSurfGame {
       const botPlayers = this.botController.spawnBots(botDesired, seed, this.raceFinishZ, humanColors);
       this.mp.setBots(botPlayers);
       this._mpPlayers = Array.from(this.mp.players.values());
+    }
+    if (this.itemSystem) {
+      this.itemSystem.setLocalId(this.mp.selfId);
+      this.itemSystem.spawnBoxesForRace(seed, this.raceFinishZ, this._mpPlayers.length);
     }
     this.remoteRiders.clear();
     this.remoteRiders.syncPlayers(this._mpPlayers, this.mp.selfId);
