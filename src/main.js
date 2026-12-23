@@ -1469,7 +1469,7 @@ class AlpineSurfGame {
     } catch {
       // ignore storage errors
     }
-    return MP_COLORS[0];
+    return MP_COLORS[Math.floor(Math.random() * MP_COLORS.length)];
   }
 
   _raceNowMs() {
@@ -2398,6 +2398,7 @@ class AlpineSurfGame {
     this.touch.setPlaying(true);
     this.hud.showScreen('playing');
     this.hud.setRaceHudVisible(true);
+    this.hud.setRaceProgressSegments(this.course.getRaceProgressSegments());
     this.hud.setRaceItem(null, this.touch.isMobile);
     this.hud.setRaceDrafting(false, 0);
     this.hud.updateRaceProgress(this._computeRaceRankings(), this.mp.selfId);

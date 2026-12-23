@@ -26,6 +26,7 @@ export class HUD {
       racePlaceTotal: document.getElementById('race-place-total'),
       raceProgressWrap: document.getElementById('race-progress-wrap'),
       raceProgressBar: document.getElementById('race-progress-bar'),
+      raceProgressTrack: document.querySelector('#race-progress-bar .race-progress-track'),
       raceCountdown: document.getElementById('race-countdown'),
       raceRespawnPill: document.getElementById('race-respawn-pill'),
       raceDraftPill: document.getElementById('race-draft-pill'),
@@ -343,8 +344,24 @@ export class HUD {
       this.setRaceRespawning(false);
       this.setRaceDrafting(false, 0);
       this.setRaceItem(null, false);
+      this.setRaceProgressSegments([]);
       this._progressDots.forEach((dot) => dot.remove());
       this._progressDots.clear();
+    }
+  }
+
+  setRaceProgressSegments(segments = []) {
+    const track = this.el.raceProgressTrack;
+    if (!track) return;
+    track.innerHTML = '';
+    if (!Array.isArray(segments) || segments.length === 0) return;
+    for (const seg of segments) {
+      const el = document.createElement('div');
+      el.className = `race-progress-seg is-${seg.kind || 'downhill'}`;
+      const heightPct = Math.max(0.5, seg.endPct - seg.startPct);
+      el.style.bottom = `${seg.startPct.toFixed(2)}%`;
+      el.style.height = `${heightPct.toFixed(2)}%`;
+      track.appendChild(el);
     }
   }
 
@@ -445,6 +462,7 @@ export class HUD {
     }
 
     const aliveIds = new Set();
+    const placedPcts = [];
     for (const p of rankings) {
       aliveIds.add(p.id);
       let dot = this._progressDots.get(p.id);
@@ -456,9 +474,22 @@ export class HUD {
         this._progressDots.set(p.id, dot);
       }
       const pct = Math.max(0, Math.min(100, (p.finished ? 1 : p.progress || 0) * 100));
+      const color = p.color || '#38e8ff';
+      const isSelf = p.id === selfId;
+      // Fan overlapping racers slightly left/right so rival colors are never hidden behind each other
+      let nearbyCount = 0;
+      for (let i = 0; i < placedPcts.length; i++) {
+        if (Math.abs(placedPcts[i] - pct) < 3.2) nearbyCount++;
+      }
+      placedPcts.push(pct);
+      const fanDir = nearbyCount % 2 === 1 ? 1 : -1;
+      const fanOffsetPx = isSelf ? 0 : (nearbyCount > 0 ? fanDir * Math.min(9, 4 + Math.floor((nearbyCount - 1) / 2) * 3) : 0);
+
       dot.style.bottom = `${pct.toFixed(1)}%`;
-      dot.style.setProperty('--dot-color', p.color || '#38e8ff');
-      dot.classList.toggle('is-self', p.id === selfId);
+      dot.style.left = `calc(50% + ${fanOffsetPx}px)`;
+      dot.style.background = color;
+      dot.style.setProperty('--dot-color', color);
+      dot.classList.toggle('is-self', isSelf);
       dot.classList.toggle('is-finished', Boolean(p.finished));
     }
 

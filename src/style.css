@@ -2560,14 +2560,14 @@ body.is-mobile .race-item-name {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  min-width: 108px;
-  padding: 6px 16px 8px;
-  border-radius: 16px;
-  background: rgba(8, 19, 34, 0.62);
-  border: 1.5px solid rgba(155, 225, 255, 0.34);
+  min-width: 152px;
+  padding: 10px 22px 12px;
+  border-radius: 20px;
+  background: rgba(8, 19, 34, 0.66);
+  border: 2px solid rgba(155, 225, 255, 0.36);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
   pointer-events: none;
 }
 
@@ -2594,16 +2594,16 @@ body.is-mobile .race-item-name {
 }
 
 .race-place-num {
-  font-size: 56px;
+  font-size: 84px;
   font-weight: 900;
   color: #f4faff;
-  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  text-shadow: 0 5px 20px rgba(0, 0, 0, 0.48);
 }
 
 #hud .race-place-corner.place-1 .race-place-num,
 #hud .race-place-corner.place-1 .race-place-suffix {
   color: #ffcf5c;
-  text-shadow: 0 0 18px rgba(255, 190, 59, 0.45);
+  text-shadow: 0 0 22px rgba(255, 190, 59, 0.5);
 }
 
 #hud .race-place-corner.place-2 .race-place-num,
@@ -2617,41 +2617,41 @@ body.is-mobile .race-item-name {
 }
 
 .race-place-suffix {
-  font-size: 18px;
+  font-size: 27px;
   font-weight: 900;
   letter-spacing: 0.04em;
-  margin-top: 6px;
-  color: rgba(220, 238, 255, 0.85);
+  margin-top: 9px;
+  color: rgba(220, 238, 255, 0.88);
 }
 
 .race-place-total {
-  margin-top: 2px;
-  font-size: 11px;
-  font-weight: 700;
+  margin-top: 3px;
+  font-size: 15px;
+  font-weight: 800;
   letter-spacing: 0.12em;
-  color: rgba(210, 230, 250, 0.65);
+  color: rgba(210, 230, 250, 0.72);
 }
 
-/* Vertical Race Progress Bar along Left Edge */
+/* Vertical Race Progress Bar along Left Edge (100% longer + Downhill/Surf/Finish segments) */
 #hud .race-progress-wrap {
   position: fixed;
-  left: 18px;
-  top: 52%;
+  left: 20px;
+  top: 56%;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   width: auto;
-  min-width: 34px;
+  min-width: 44px;
   max-width: none;
-  padding: 10px 8px 9px;
+  padding: 11px 10px 10px;
   border-radius: 999px;
-  background: rgba(8, 19, 34, 0.56);
-  border: 1px solid rgba(155, 225, 255, 0.24);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  background: rgba(8, 19, 34, 0.62);
+  border: 1.5px solid rgba(155, 225, 255, 0.28);
+  backdrop-filter: blur(7px);
+  -webkit-backdrop-filter: blur(7px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
   pointer-events: none;
   z-index: 12;
 }
@@ -2659,18 +2659,18 @@ body.is-mobile .race-item-name {
 #hud .race-progress-finish {
   position: static;
   transform: none;
-  width: 18px;
-  height: 9px;
+  width: 22px;
+  height: 11px;
   border-radius: 3px;
   background: repeating-conic-gradient(#ffffff 0% 25%, #111827 0% 50%) 50% / 6px 6px;
-  border: 1px solid rgba(255, 190, 59, 0.88);
+  border: 1px solid rgba(255, 190, 59, 0.92);
   flex-shrink: 0;
 }
 
 #hud .race-progress-bar {
   position: relative;
-  width: 18px;
-  height: 270px;
+  width: 26px;
+  height: min(540px, 62vh);
   flex: none;
   margin-right: 0;
   display: flex;
@@ -2678,18 +2678,47 @@ body.is-mobile .race-item-name {
 }
 
 #hud .race-progress-track {
-  width: 6px;
+  position: relative;
+  width: 10px;
   height: 100%;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+#hud .race-progress-seg {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border-top: 1px solid rgba(255, 255, 255, 0.42);
+}
+
+#hud .race-progress-seg.is-downhill {
+  background: linear-gradient(180deg, rgba(236, 246, 255, 0.38), rgba(185, 214, 242, 0.26));
+}
+
+#hud .race-progress-seg.is-surf {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(56, 232, 255, 0.92) 0px,
+    rgba(56, 232, 255, 0.92) 4px,
+    rgba(14, 38, 72, 0.95) 4px,
+    rgba(14, 38, 72, 0.95) 8px
+  );
+  box-shadow: inset 0 0 6px rgba(56, 232, 255, 0.5);
+}
+
+#hud .race-progress-seg.is-finish {
+  background: linear-gradient(180deg, rgba(255, 210, 82, 0.95), rgba(255, 168, 42, 0.72));
 }
 
 #hud .race-progress-start {
-  font-size: 7.5px;
+  font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: rgba(210, 232, 252, 0.58);
+  color: rgba(210, 232, 252, 0.65);
 }
 
 #hud .race-progress-dot {
@@ -2697,23 +2726,23 @@ body.is-mobile .race-item-name {
   top: auto;
   bottom: 0%;
   left: 50%;
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--dot-color, var(--cyan));
   transform: translate(-50%, 50%);
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 0 8px var(--dot-color, var(--cyan));
-  transition: bottom 0.12s linear;
-  z-index: 2;
+  border: 2px solid rgba(8, 19, 34, 0.92);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.75), 0 0 10px var(--dot-color, var(--cyan));
+  transition: bottom 0.12s linear, left 0.14s ease;
+  z-index: 3;
 }
 
 #hud .race-progress-dot.is-self {
-  width: 15px;
-  height: 15px;
-  border: 2px solid #fff;
-  box-shadow: 0 0 12px var(--dot-color, var(--cyan)), 0 0 5px #fff;
-  z-index: 4;
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 0 2px rgba(8, 19, 34, 0.85), 0 0 14px var(--dot-color, var(--cyan)), 0 0 6px #fff;
+  z-index: 5;
 }
 
 #hud .race-draft-pill {
@@ -3142,24 +3171,31 @@ body.is-mobile #hud .race-item-slot {
     min-width: 0;
   }
   #hud .race-place-corner {
-    min-width: 78px;
-    padding: 4px 11px 6px;
+    min-width: 104px;
+    padding: 6px 14px 8px;
   }
   #hud .race-place-num {
-    font-size: 38px;
+    font-size: 56px;
   }
   #hud .race-place-suffix {
-    font-size: 13px;
-    margin-top: 4px;
+    font-size: 18px;
+    margin-top: 6px;
+  }
+  #hud .race-place-total {
+    font-size: 12px;
   }
   #hud .race-progress-wrap {
     left: 10px;
-    padding: 7px 6px;
-    min-width: 28px;
+    top: 56%;
+    padding: 8px 7px;
+    min-width: 34px;
   }
   #hud .race-progress-bar {
-    height: 180px;
-    width: 14px;
+    height: min(320px, 50vh);
+    width: 20px;
+  }
+  #hud .race-progress-track {
+    width: 8px;
   }
   #hud .score-card .value {
     font-size: 21px;

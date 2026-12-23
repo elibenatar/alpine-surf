@@ -103,6 +103,40 @@ export class SurfCourse {
     return this.finishZ;
   }
 
+  /**
+   * Returns normalized [0..100] progress segments along the race course
+   * for downhill chunks, surf chasms, and the final 300m finish arena.
+   */
+  getRaceProgressSegments() {
+    if (!this.raceConfig || !Number.isFinite(this.finishZ) || this.finishZ >= 0) return [];
+    const totalLen = Math.abs(this.finishZ);
+    const raceChunkCount = this.raceConfig.skiOnly
+      ? this.raceConfig.totalStages
+      : this.raceConfig.totalStages * 2;
+    const segments = [];
+    for (let i = 0; i < raceChunkCount && i < this.chunkTimeline.length; i++) {
+      const ch = this.chunkTimeline[i];
+      const startPct = Math.max(0, Math.min(100, (Math.abs(ch.zStart) / totalLen) * 100));
+      const endPct = Math.max(0, Math.min(100, (Math.abs(ch.zEnd) / totalLen) * 100));
+      if (endPct > startPct) {
+        segments.push({
+          startPct,
+          endPct,
+          kind: ch.kind === 'surf' ? 'surf' : 'downhill',
+        });
+      }
+    }
+    const finishStartPct = Math.max(0, Math.min(100, ((totalLen - 300) / totalLen) * 100));
+    if (finishStartPct < 100) {
+      segments.push({
+        startPct: finishStartPct,
+        endPct: 100,
+        kind: 'finish',
+      });
+    }
+    return segments;
+  }
+
   getRaceRespawnPoint(z) {
     const ch = this.getChunkAtZ(z);
     if (ch && ch.kind === 'surf') {
