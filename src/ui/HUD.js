@@ -547,10 +547,14 @@ export class HUD {
   renderMpConfigure({ totalStages = 3, stageChunks = [], finishThemeIdx = null, skiOnly = false, isHost = false } = {}) {
     const count = Math.max(2, Math.min(4, Number(totalStages) || 3));
     const isSkiOnly = Boolean(skiOnly);
+    const hasCustomPick = stageChunks.slice(0, count).some((c) =>
+      c && (Number.isInteger(c.downhill) || (!isSkiOnly && Number.isInteger(c.surf)))
+    );
+    const modeTag = hasCustomPick ? 'CUSTOM' : 'RANDOM EACH RACE';
     if (this.el.mpCfgSubtitle) {
       this.el.mpCfgSubtitle.textContent = isSkiOnly
-        ? `${count} STAGES · ${count} SKI CHUNKS${isHost ? '' : ' (HOST ONLY)'}`
-        : `${count} STAGES · ${count * 2} CHUNKS${isHost ? '' : ' (HOST ONLY)'}`;
+        ? `${count} STAGES · ${count} SKI · ${modeTag}${isHost ? '' : ' (HOST ONLY)'}`
+        : `${count} STAGES · ${count * 2} CHUNKS · ${modeTag}${isHost ? '' : ' (HOST ONLY)'}`;
     }
     if (this.el.mpCfgSkiOnly) {
       this.el.mpCfgSkiOnly.checked = isSkiOnly;
@@ -584,6 +588,10 @@ export class HUD {
         hillSel.dataset.stage = String(i);
         hillSel.dataset.kind = 'downhill';
         hillSel.setAttribute('aria-label', `Stage ${i + 1} Hill Chunk`);
+        const randHillOpt = document.createElement('option');
+        randHillOpt.value = '';
+        randHillOpt.textContent = '🎲 RANDOM SKI';
+        hillSel.appendChild(randHillOpt);
         hills.forEach((c) => {
           const opt = document.createElement('option');
           opt.value = String(c.idx);
@@ -596,6 +604,10 @@ export class HUD {
         surfSel.dataset.stage = String(i);
         surfSel.dataset.kind = 'surf';
         surfSel.setAttribute('aria-label', `Stage ${i + 1} Surf Chunk`);
+        const randSurfOpt = document.createElement('option');
+        randSurfOpt.value = '';
+        randSurfOpt.textContent = '🎲 RANDOM SURF';
+        surfSel.appendChild(randSurfOpt);
         surfs.forEach((c) => {
           const opt = document.createElement('option');
           opt.value = String(c.idx);
@@ -615,15 +627,19 @@ export class HUD {
       const row = container.children[i];
       if (!row) continue;
       row.classList.toggle('is-ski-only', isSkiOnly);
-      const cfg = stageChunks[i] || { downhill: i % hills.length, surf: i % surfs.length };
+      const cfg = stageChunks[i] || { downhill: null, surf: null };
       const hillSel = row.querySelector('select[data-kind="downhill"]');
       const surfSel = row.querySelector('select[data-kind="surf"]');
       if (hillSel) {
-        hillSel.value = String(((cfg.downhill ?? i) % hills.length + hills.length) % hills.length);
+        hillSel.value = Number.isInteger(cfg.downhill)
+          ? String(((cfg.downhill % hills.length) + hills.length) % hills.length)
+          : '';
         hillSel.disabled = !isHost;
       }
       if (surfSel) {
-        surfSel.value = String(((cfg.surf ?? i) % surfs.length + surfs.length) % surfs.length);
+        surfSel.value = Number.isInteger(cfg.surf)
+          ? String(((cfg.surf % surfs.length) + surfs.length) % surfs.length)
+          : '';
         surfSel.disabled = !isHost;
         surfSel.classList.toggle('hidden', isSkiOnly);
       }

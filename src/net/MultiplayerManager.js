@@ -1,4 +1,5 @@
 import { Peer } from 'peerjs';
+import { GAUNTLET_CHUNKS } from '../config.js';
 
 const ROOM_PREFIX = 'alpine-surf-room-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -45,9 +46,15 @@ function defaultStageChunks(totalStages) {
   const count = sanitizeStageCount(totalStages, 3);
   const arr = [];
   for (let i = 0; i < count; i++) {
-    arr.push({ downhill: i, surf: i });
+    arr.push({ downhill: null, surf: null });
   }
   return arr;
+}
+
+function sanitizeChunkSlot(val) {
+  if (val === null || val === undefined || val === '' || val === 'random') return null;
+  const n = Number(val);
+  return Number.isInteger(n) ? Math.max(0, Math.min(64, n)) : null;
 }
 
 function sanitizeStageChunks(raw, totalStages) {
@@ -56,11 +63,46 @@ function sanitizeStageChunks(raw, totalStages) {
   const out = [];
   for (let i = 0; i < count; i++) {
     const entry = src[i];
-    const d = Number.isInteger(entry?.downhill) ? Math.max(0, Math.min(64, entry.downhill)) : i;
-    const s = Number.isInteger(entry?.surf) ? Math.max(0, Math.min(64, entry.surf)) : i;
-    out.push({ downhill: d, surf: s });
+    out.push({
+      downhill: sanitizeChunkSlot(entry?.downhill),
+      surf: sanitizeChunkSlot(entry?.surf),
+    });
   }
   return out;
+}
+
+function shuffleIndices(len) {
+  const arr = [];
+  for (let i = 0; i < len; i++) arr.push(i);
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function resolveRaceStageChunks(raw, totalStages) {
+  const cfg = sanitizeStageChunks(raw, totalStages);
+  const hillCount = Math.max(1, GAUNTLET_CHUNKS.downhill.length);
+  const surfCount = Math.max(1, GAUNTLET_CHUNKS.surf.length);
+
+  const usedHills = new Set(cfg.map((c) => (c.downhill !== null ? c.downhill % hillCount : -1)).filter((v) => v >= 0));
+  const usedSurfs = new Set(cfg.map((c) => (c.surf !== null ? c.surf % surfCount : -1)).filter((v) => v >= 0));
+  const hillPool = [
+    ...shuffleIndices(hillCount).filter((i) => !usedHills.has(i)),
+    ...shuffleIndices(hillCount),
+  ];
+  const surfPool = [
+    ...shuffleIndices(surfCount).filter((i) => !usedSurfs.has(i)),
+    ...shuffleIndices(surfCount),
+  ];
+  let hi = 0;
+  let si = 0;
+
+  return cfg.map((c) => ({
+    downhill: c.downhill !== null ? c.downhill % hillCount : hillPool[hi++ % hillPool.length],
+    surf: c.surf !== null ? c.surf % surfCount : surfPool[si++ % surfPool.length],
+  }));
 }
 
 function sanitizeBotCount(n, fallback = 0) {
@@ -817,11 +859,9 @@ export class MultiplayerManager {
         if (msg.botCount != null) {
           this.botCount = sanitizeBotCount(msg.botCount, this.botCount);
         }
-        if (Array.isArray(msg.stageChunks)) {
-          this.stageChunks = sanitizeStageChunks(msg.stageChunks, this.totalStages);
-        } else {
-          this.stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
-        }
+        const raceStageChunks = Array.isArray(msg.stageChunks)
+          ? resolveRaceStageChunks(msg.stageChunks, this.totalStages)
+          : resolveRaceStageChunks(this.stageChunks, this.totalStages);
         if ('finishThemeIdx' in msg) {
           this.finishThemeIdx = sanitizeFinishThemeIdx(msg.finishThemeIdx);
         }
@@ -842,7 +882,7 @@ export class MultiplayerManager {
           seed: msg.seed,
           totalStages: this.totalStages,
           botCount: this.botCount,
-          stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
+          stageChunks: raceStageChunks,
           finishThemeIdx: this.finishThemeIdx,
           skiOnly: Boolean(this.skiOnly),
           startAtMs: msg.startAtMs,
@@ -1134,14 +1174,16 @@ export class MultiplayerManager {
     }
 
     const players = this._getPlayersArray();
-    const stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
-    this.stageChunks = stageChunks;
+    this.stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
+    // Resolve any null ("RANDOM") slots into fresh non-repeating chunks for THIS race,
+    // while keeping null slots intact in this.stageChunks so rematches roll fresh again!
+    const raceStageChunks = resolveRaceStageChunks(this.stageChunks, this.totalStages);
     this._broadcast({
       type: 'race_start',
       seed,
       totalStages: this.totalStages,
       botCount: this.botCount,
-      stageChunks,
+      stageChunks: raceStageChunks,
       finishThemeIdx: this.finishThemeIdx,
       skiOnly: Boolean(this.skiOnly),
       startAtMs,
@@ -1154,7 +1196,7 @@ export class MultiplayerManager {
       seed,
       totalStages: this.totalStages,
       botCount: this.botCount,
-      stageChunks,
+      stageChunks: raceStageChunks,
       finishThemeIdx: this.finishThemeIdx,
       skiOnly: Boolean(this.skiOnly),
       startAtMs,

@@ -1961,13 +1961,13 @@ class AlpineSurfGame {
         if (!sel || !this.mp?.isHost) return;
         const stageIdx = Number(sel.dataset.stage);
         const kind = sel.dataset.kind;
-        const val = Number(sel.value);
-        if (!Number.isInteger(stageIdx) || !Number.isInteger(val)) return;
+        const val = sel.value === '' ? null : Number(sel.value);
+        if (!Number.isInteger(stageIdx) || (val !== null && !Number.isInteger(val))) return;
         const count = this.mp.totalStages || 3;
         const next = [];
         for (let i = 0; i < count; i++) {
-          const cur = this.mp.stageChunks?.[i] || { downhill: i, surf: i };
-          next.push({ downhill: cur.downhill, surf: cur.surf });
+          const cur = this.mp.stageChunks?.[i] || { downhill: null, surf: null };
+          next.push({ downhill: cur.downhill ?? null, surf: cur.surf ?? null });
         }
         if (next[stageIdx]) {
           if (kind === 'downhill') next[stageIdx].downhill = val;
@@ -1997,13 +1997,21 @@ class AlpineSurfGame {
       btnCfgRandom.addEventListener('click', () => {
         if (!this.mp?.isHost) return;
         const count = this.mp.totalStages || 3;
-        const hills = GAUNTLET_CHUNKS.downhill.length;
-        const surfs = GAUNTLET_CHUNKS.surf.length;
+        const shuffle = (len) => {
+          const a = Array.from({ length: len }, (_, k) => k);
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [a[i], a[j]] = [a[j], a[i]];
+          }
+          return a;
+        };
+        const hills = shuffle(GAUNTLET_CHUNKS.downhill.length);
+        const surfs = shuffle(GAUNTLET_CHUNKS.surf.length);
         const next = [];
         for (let i = 0; i < count; i++) {
           next.push({
-            downhill: Math.floor(Math.random() * hills),
-            surf: Math.floor(Math.random() * surfs),
+            downhill: hills[i % hills.length],
+            surf: surfs[i % surfs.length],
           });
         }
         this.mp.setStageChunks(next);
@@ -2016,9 +2024,10 @@ class AlpineSurfGame {
         const count = this.mp.totalStages || 3;
         const next = [];
         for (let i = 0; i < count; i++) {
-          next.push({ downhill: i, surf: i });
+          next.push({ downhill: null, surf: null });
         }
         this.mp.setStageChunks(next);
+        this.mp.setFinishTheme(null);
       });
     }
 
