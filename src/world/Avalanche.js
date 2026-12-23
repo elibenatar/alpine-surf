@@ -1,21 +1,45 @@
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
 
-const GROUND_SAMPLE_COUNT = 13;
-const GROUND_HALF_SPAN = 54.0;
-const GROUND_STEP = (GROUND_HALF_SPAN * 2.0) / (GROUND_SAMPLE_COUNT - 1); // 9.0m
+const GROUND_SAMPLE_COUNT = 15;
+const GROUND_HALF_SPAN = 52.0;
+const GROUND_STEP = (GROUND_HALF_SPAN * 2.0) / (GROUND_SAMPLE_COUNT - 1);
 
-const BILLOW_POOL_ENHANCED = 42;
-const BILLOW_POOL_CLASSIC = 22;
-const CLOD_COUNT = 24;
-const SPINDRIFT_COUNT = 150;
+const MOUND_SEGS_X = 28;
+const MOUND_SEGS_Z = 10;
+const MOUND_WIDTH = 96.0;
+const MOUND_HALF_WIDTH = MOUND_WIDTH * 0.5;
+const MOUND_APEX_HEIGHT = 20.5;
+
+const SLAB_COUNT_ENHANCED = 120;
+const SLAB_COUNT_CLASSIC = 78;
+
+const CLOD_COUNT_ENHANCED = 100;
+const CLOD_COUNT_CLASSIC = 65;
+
+const DEBRIS_COUNT_ENHANCED = 34;
+const DEBRIS_COUNT_CLASSIC = 22;
+
+const LOG_COUNT_ENHANCED = 12;
+const LOG_COUNT_CLASSIC = 8;
+
+const SPRAY_COUNT_ENHANCED = 65;
+const SPRAY_COUNT_CLASSIC = 42;
+
+// 11 cross-section rows (iz = 0..10) sculpting a solid terraced 3D snow-pile wedge:
+// front ground-buried toe -> protruding stepped debris snout -> fractured shelves ->
+// jagged 20m crown apex -> sloping back ramp pouring down from uphill (+Z).
+const MOUND_ROW_Z = [-8.6, -6.7, -3.7, -1.5, 1.9, 4.5, 8.8, 13.8, 19.2, 24.8, 30.6];
+const MOUND_ROW_H = [-0.08, 0.25, 0.35, 0.64, 0.74, 0.97, 1.0, 0.82, 0.56, 0.26, -0.07];
+const MOUND_ROW_LOBE = [0.65, 1.0, 0.92, 0.85, 0.72, 0.6, 0.44, 0.28, 0.16, 0.08, 0.0];
+const MOUND_ROW_SURGE = [0.18, 1.0, 0.9, 0.78, 0.58, 0.42, 0.28, 0.14, 0.06, 0.02, 0.0];
 
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
 
 /**
- * Deterministic lightweight hash for repeatable procedural bills, clods & spray.
+ * Deterministic lightweight hash in [0, 1).
  */
 function hash3(x, y, z) {
   const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123;
@@ -23,44 +47,165 @@ function hash3(x, y, z) {
 }
 
 /**
- * Smooth 2D value noise for generating a rich turbulent fractal cloud puff texture.
+ * Shared snow-pile lateral profile helpers so the solid base mound and all
+ * cascading block layers align cohesively across the valley width.
  */
-function valueNoise2D(x, y) {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const ux = fx * fx * (3.0 - 2.0 * fx);
-  const uy = fy * fy * (3.0 - 2.0 * fy);
-
-  const a = hash3(ix, iy, 1.37);
-  const b = hash3(ix + 1, iy, 1.37);
-  const c = hash3(ix, iy + 1, 1.37);
-  const d = hash3(ix + 1, iy + 1, 1.37);
-
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+function evalArchFactor(xn) {
+  const ax = Math.min(1.0, Math.abs(xn));
+  return Math.max(0.0, 1.0 - Math.pow(ax, 2.25) * 0.84);
 }
 
-function fbm2D(x, y) {
-  let sum = 0.0;
-  let amp = 0.5;
-  let freq = 1.0;
-  for (let o = 0; o < 4; o++) {
-    sum += valueNoise2D(x * freq, y * freq) * amp;
-    freq *= 2.03;
-    amp *= 0.5;
-    x += 13.7;
-    y += 7.9;
-  }
-  return sum;
+function evalEdgeTaper(xn) {
+  const ax = Math.min(1.0, Math.abs(xn));
+  const t = clamp((1.0 - ax) / 0.14, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+function evalLobeFactor(xn) {
+  const waveA = 0.5 + 0.5 * Math.cos(xn * 11.2 + Math.sin(xn * 3.8) * 0.55);
+  const waveB = 0.5 + 0.5 * Math.cos(xn * 20.5 - 0.85);
+  const centerBias = 1.0 - xn * xn * 0.45;
+  return (waveA * 0.72 + waveB * 0.28) * centerBias;
+}
+
+function evalHorseshoeZ(xn) {
+  return xn * xn * 14.5;
 }
 
 /**
- * Generates a rich 256x256 multi-lobe turbulent fractal snow-cloud puff CanvasTexture.
- * Crisp internal billow shading + deeply eroded organic wispy perimeter (no smooth circle).
+ * Builds a watertight, chiseled blocky cube/slab BufferGeometry starting from
+ * BoxGeometry(1, 1, 1, 2, 2, 2). Vertices are displaced strictly by quantized
+ * position so shared box edges stay welded with zero cracks.
  */
-function createTurbulentCloudTexture() {
-  const size = 256;
+function createChiseledBlockGeometry(seed, bevel = 0.09, jitter = 0.24) {
+  const geo = new THREE.BoxGeometry(1, 1, 1, 2, 2, 2);
+  const pos = geo.attributes.position;
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+
+    // Quantize position to weld face-duplicated corner/edge vertices identically
+    const qx = Math.round(x * 10);
+    const qy = Math.round(y * 10);
+    const qz = Math.round(z * 10);
+
+    const ox = (hash3(qx + seed * 7.13, qy + 3.17, qz + 5.71) - 0.5) * jitter;
+    const oy = (hash3(qx + 11.31, qy + seed * 9.73, qz + 2.39) - 0.5) * jitter;
+    const oz = (hash3(qx + 4.91, qy + 8.37, qz + seed * 13.19) - 0.5) * jitter;
+
+    const isCorner = Math.abs(x) > 0.45 && Math.abs(y) > 0.45 && Math.abs(z) > 0.45;
+    const scale = isCorner ? 1.0 - bevel : 1.0;
+
+    pos.setXYZ(i, x * scale + ox, y * scale + oy, z * scale + oz);
+  }
+
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Merges an array of simple BufferGeometries into a single non-indexed BufferGeometry
+ * and disposes the temporary source geometries.
+ */
+function mergePartGeometries(parts) {
+  const nonIndexed = [];
+  let totalVerts = 0;
+
+  for (let i = 0; i < parts.length; i++) {
+    const src = parts[i];
+    const g = src.index ? src.toNonIndexed() : src;
+    nonIndexed.push(g);
+    totalVerts += g.attributes.position.count;
+    if (g !== src) src.dispose();
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  let offset = 0;
+  for (let i = 0; i < nonIndexed.length; i++) {
+    const arr = nonIndexed[i].attributes.position.array;
+    positions.set(arr, offset);
+    offset += arr.length;
+    nonIndexed[i].dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.computeVertexNormals();
+  return merged;
+}
+
+/**
+ * Builds a single low-poly snapped alpine pine log with jagged broken ends,
+ * root flare, and short angled branch stubs (base length ~6.0m along Y).
+ */
+function createSnappedLogGeometry() {
+  const parts = [];
+
+  // Main slightly bent tapered pine trunk (6.0m tall)
+  const trunk = new THREE.CylinderGeometry(0.22, 0.34, 6.0, 7, 5);
+  const tPos = trunk.attributes.position;
+  for (let i = 0; i < tPos.count; i++) {
+    const x = tPos.getX(i);
+    const y = tPos.getY(i);
+    const z = tPos.getZ(i);
+    const yn = y / 3.0; // -1..1
+    const bendX = Math.sin(yn * 1.45) * 0.16;
+    const bendZ = Math.cos(yn * 1.2) * 0.11;
+    // Jagged snapped bark tips at top & bottom
+    let snapY = y;
+    if (Math.abs(yn) > 0.94) {
+      const ang = Math.atan2(z, x);
+      snapY += Math.sign(yn) * (0.14 + 0.18 * Math.sin(ang * 3.0 + yn * 2.0));
+    }
+    const qx = Math.round(x * 20);
+    const qy = Math.round(y * 10);
+    const qz = Math.round(z * 20);
+    const bark = 0.92 + hash3(qx + 1.7, qy + 4.3, qz + 9.1) * 0.18;
+    tPos.setXYZ(i, x * bark + bendX, snapY, z * bark + bendZ);
+  }
+  parts.push(trunk);
+
+  // Three snapped stub branches jutting from the trunk
+  const stubs = [
+    { len: 1.35, rTop: 0.05, rBot: 0.12, y: 1.15, rz: 0.92, ry: 0.4 },
+    { len: 1.15, rTop: 0.04, rBot: 0.11, y: -0.35, rz: -0.98, ry: 2.3 },
+    { len: 1.05, rTop: 0.04, rBot: 0.10, y: 2.05, rz: 0.78, ry: -1.6 },
+  ];
+  for (let i = 0; i < stubs.length; i++) {
+    const s = stubs[i];
+    const br = new THREE.CylinderGeometry(s.rTop, s.rBot, s.len, 5, 1);
+    br.translate(0, s.len * 0.5, 0);
+    br.rotateZ(s.rz);
+    br.rotateY(s.ry);
+    br.translate(0, s.y, 0);
+    parts.push(br);
+  }
+
+  // Torn root nubs at the lower snapped base
+  const rootA = new THREE.ConeGeometry(0.24, 0.95, 5);
+  rootA.rotateZ(2.45);
+  rootA.rotateY(0.7);
+  rootA.translate(0.28, -2.85, 0.14);
+  parts.push(rootA);
+
+  const rootB = new THREE.ConeGeometry(0.20, 0.85, 5);
+  rootB.rotateZ(-2.55);
+  rootB.rotateY(2.1);
+  rootB.translate(-0.24, -2.82, -0.18);
+  parts.push(rootB);
+
+  return mergePartGeometries(parts);
+}
+
+/**
+ * Generates a tight, crisp 64x64 bright white snow-puff sprite texture for
+ * localized bottom-toe impact kicks (NOT a giant blurry fog cloud).
+ */
+function createCrispSnowPuffTexture() {
+  const size = 64;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -68,71 +213,23 @@ function createTurbulentCloudTexture() {
   const imgData = ctx.createImageData(size, size);
   const data = imgData.data;
 
-  // Multi-lobe puff centers for an authentic Kelvin-Helmholtz cloud silhouette
-  const lobes = [
-    [0.0, 0.04, 0.44, 0.95],
-    [-0.28, -0.05, 0.36, 0.85],
-    [0.27, -0.03, 0.35, 0.82],
-    [-0.12, -0.26, 0.33, 0.90],
-    [0.14, -0.24, 0.31, 0.86],
-    [-0.24, 0.20, 0.30, 0.68],
-    [0.25, 0.21, 0.29, 0.66],
-    [0.0, 0.22, 0.34, 0.72],
-  ];
-
   for (let py = 0; py < size; py++) {
-    const ny = (py / (size - 1)) * 2.0 - 1.0; // -1..1 (top is -1)
+    const ny = (py / (size - 1)) * 2.0 - 1.0;
     for (let px = 0; px < size; px++) {
       const nx = (px / (size - 1)) * 2.0 - 1.0;
-      const radialDist = Math.sqrt(nx * nx + ny * ny);
+      const dist = Math.sqrt(nx * nx + ny * ny);
+      const ang = Math.atan2(ny, nx);
 
-      let idx = (py * size + px) * 4;
-      if (radialDist > 0.99) {
-        data[idx] = 255;
-        data[idx + 1] = 255;
-        data[idx + 2] = 255;
-        data[idx + 3] = 0;
-        continue;
-      }
+      // Subtle faceted snow-burst perimeter so kicks look crisp & punchy
+      const edgeJitter = 0.84 + 0.10 * Math.cos(ang * 5.0 + 0.6) + 0.06 * Math.sin(ang * 7.0 - 1.1);
+      const t = clamp((edgeJitter - dist) / 0.34, 0.0, 1.0);
+      const alpha = t * t * (3.0 - 2.0 * t);
 
-      // Accumulate soft organic sub-lobes
-      let lobeMask = 0.0;
-      for (let i = 0; i < lobes.length; i++) {
-        const l = lobes[i];
-        const dx = nx - l[0];
-        const dy = ny - l[1];
-        const d = Math.sqrt(dx * dx + dy * dy) / l[2];
-        if (d < 1.0) {
-          const w = 1.0 - d * d;
-          const contrib = w * w * l[3];
-          lobeMask = Math.max(lobeMask, contrib) + contrib * 0.16;
-        }
-      }
-
-      // Domain-warped fractal turbulence erodes the edges and sculpts internal puffs
-      const warpX = fbm2D(nx * 2.3 + 4.1, ny * 2.3 + 1.9) - 0.5;
-      const warpY = fbm2D(nx * 2.3 + 9.2, ny * 2.3 + 6.3) - 0.5;
-      const turb = fbm2D((nx + warpX * 0.45) * 3.8 + 2.0, (ny + warpY * 0.45) * 3.8 + 5.0);
-      const fine = valueNoise2D(nx * 10.5 + 1.7, ny * 10.5 + 3.4);
-
-      const rawDensity = lobeMask * (0.58 + turb * 0.62) + (fine - 0.46) * 0.14;
-      const edgeFade = clamp((0.96 - radialDist) / 0.28, 0.0, 1.0);
-      const smoothEdge = edgeFade * edgeFade * (3.0 - 2.0 * edgeFade);
-      const alpha = clamp((rawDensity - 0.14) * 1.45, 0.0, 1.0) * smoothEdge;
-
-      // Internal self-shadowing: bright crests at top/upper-lobes, soft cool shadow underneath
-      const topShade = clamp(0.58 - ny * 0.48 + (turb - 0.5) * 0.52, 0.0, 1.0);
-      const coreBright = clamp(rawDensity * 0.65, 0.0, 1.0);
-      const lit = clamp(topShade * 0.72 + coreBright * 0.34, 0.0, 1.0);
-
-      // Tint subtly blue in crevices so overlapping puffs carry crisp volume
-      const r = Math.round(172 + lit * 83);
-      const g = Math.round(202 + lit * 53);
-      const b = Math.round(230 + lit * 25);
-
-      data[idx] = r;
-      data[idx + 1] = g;
-      data[idx + 2] = b;
+      const shade = clamp(0.90 + (1.0 - dist) * 0.14 - ny * 0.06, 0.78, 1.0);
+      const idx = (py * size + px) * 4;
+      data[idx] = Math.round(236 + shade * 19);
+      data[idx + 1] = Math.round(244 + shade * 11);
+      data[idx + 2] = 255;
       data[idx + 3] = Math.round(alpha * 255);
     }
   }
@@ -147,386 +244,17 @@ function createTurbulentCloudTexture() {
 }
 
 /**
- * Shared GLSL-ES-1.00-safe terrain offset interpolator + fast procedural fBm noise.
- * Uses unrolled constant array indices for rock-solid WebGL1/WebGL2 portability.
- */
-const GLSL_GROUND_AND_NOISE = /* glsl */ `
-uniform float uGroundOffsets[13];
-
-float sampleGroundOffset(float x) {
-  float t = clamp((x + 54.0) / 108.0, 0.0, 1.0) * 12.0;
-  float res = uGroundOffsets[0];
-  res = (t >= 0.0  && t < 1.0)  ? mix(uGroundOffsets[0],  uGroundOffsets[1],  smoothstep(0.0, 1.0, t))        : res;
-  res = (t >= 1.0  && t < 2.0)  ? mix(uGroundOffsets[1],  uGroundOffsets[2],  smoothstep(0.0, 1.0, t - 1.0))  : res;
-  res = (t >= 2.0  && t < 3.0)  ? mix(uGroundOffsets[2],  uGroundOffsets[3],  smoothstep(0.0, 1.0, t - 2.0))  : res;
-  res = (t >= 3.0  && t < 4.0)  ? mix(uGroundOffsets[3],  uGroundOffsets[4],  smoothstep(0.0, 1.0, t - 3.0))  : res;
-  res = (t >= 4.0  && t < 5.0)  ? mix(uGroundOffsets[4],  uGroundOffsets[5],  smoothstep(0.0, 1.0, t - 4.0))  : res;
-  res = (t >= 5.0  && t < 6.0)  ? mix(uGroundOffsets[5],  uGroundOffsets[6],  smoothstep(0.0, 1.0, t - 5.0))  : res;
-  res = (t >= 6.0  && t < 7.0)  ? mix(uGroundOffsets[6],  uGroundOffsets[7],  smoothstep(0.0, 1.0, t - 6.0))  : res;
-  res = (t >= 7.0  && t < 8.0)  ? mix(uGroundOffsets[7],  uGroundOffsets[8],  smoothstep(0.0, 1.0, t - 7.0))  : res;
-  res = (t >= 8.0  && t < 9.0)  ? mix(uGroundOffsets[8],  uGroundOffsets[9],  smoothstep(0.0, 1.0, t - 8.0))  : res;
-  res = (t >= 9.0  && t < 10.0) ? mix(uGroundOffsets[9],  uGroundOffsets[10], smoothstep(0.0, 1.0, t - 9.0))  : res;
-  res = (t >= 10.0 && t < 11.0) ? mix(uGroundOffsets[10], uGroundOffsets[11], smoothstep(0.0, 1.0, t - 10.0)) : res;
-  res = (t >= 11.0)             ? mix(uGroundOffsets[11], uGroundOffsets[12], smoothstep(0.0, 1.0, t - 11.0)) : res;
-  return res;
-}
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-}
-
-float fbm2(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  v += a * vnoise(p);
-  p = p * 2.04 + vec2(7.1, 3.7);
-  a *= 0.5;
-  v += a * vnoise(p);
-  return v;
-}
-
-float fbm4(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  v += a * vnoise(p);
-  p = p * 2.02 + vec2(11.3, 5.7);
-  a *= 0.5;
-  v += a * vnoise(p);
-  p = p * 2.05 + vec2(3.9, 13.1);
-  a *= 0.5;
-  v += a * vnoise(p);
-  p = p * 2.03 + vec2(17.2, 2.3);
-  a *= 0.5;
-  v += a * vnoise(p);
-  return v;
-}
-`;
-
-/**
- * Layer 1 vertex shader: sculpts a wide PlaneGeometry into a terrain-hugging,
- * forward-curling powder snow avalanche (PSA) density-current head with
- * Rayleigh-Taylor Lobes & Clefts and Kelvin-Helmholtz boiling billows.
- */
-const CLOUD_VERTEX_SHADER = /* glsl */ `
-uniform float uTime;
-uniform float uFlowPhase;
-uniform float uIntensity;
-uniform float uSlopeGrade;
-uniform float uShellLayer; // 0.0 = dense inner core, 1.0 = outer aerosol veil
-
-varying vec2 vUv;
-varying float vLobeMask;
-varying float vCleftAO;
-varying float vCrestHeight;
-varying float vShellDepth;
-varying float vFogDepth;
-varying vec3 vWorldNormal;
-varying vec3 vWorldPos;
-
-${GLSL_GROUND_AND_NOISE}
-
-void main() {
-  vUv = uv;
-
-  // Plane was rotated PI around Y so front face aims toward -Z (the player).
-  float widthScale = mix(1.0, 1.07, uShellLayer);
-  float x = position.x * widthScale;
-  float xn = clamp(x / 58.0, -1.0, 1.0); // -1..1
-  float yn = uv.y;                        // 0 (ground) .. 1 (top crown)
-
-  // Wrap cleanly up valley walls and settle into chutes via sampled terrain profile
-  float groundY = sampleGroundOffset(x);
-
-  // Arch profile: tallest boiling head across center, tapering naturally into flanks
-  float archProfile = 1.0 - pow(abs(xn), 2.15) * 0.48;
-  float heightScale = mix(1.0, 1.17, uShellLayer);
-  float baseHeight = 33.5 * heightScale * archProfile;
-
-  // Rayleigh-Taylor Lobes & Clefts: bold bulbous central & flanking fingers + deep V-clefts
-  float phaseShift = uFlowPhase * 0.16 + uShellLayer * 0.9;
-  float lobeWaveA = abs(cos(xn * 9.4 + sin(xn * 3.1 + phaseShift) * 0.42 + uTime * 0.24));
-  float lobeWaveB = abs(cos(xn * 17.2 - uFlowPhase * 0.12 + 0.8));
-  float lobeShape = pow(lobeWaveA, 0.56) * 0.72 + pow(lobeWaveB, 0.65) * 0.28;
-  // Center lobes surge slightly bolder than outer wing flanks
-  float centerBias = 1.0 - xn * xn * 0.52;
-  float lobeFactor = lobeShape * centerBias;
-
-  // Deep cleft indentation mask (1.0 in deep V-clefts, 0.0 on protruding lobes)
-  float cleftMask = clamp((1.0 - lobeShape) * (1.0 - xn * xn * 0.35), 0.0, 1.0);
-
-  // Animated boiling displacement scrolling downward/forward over the cloud front
-  vec2 boilUv = vec2(x * 0.048 + uShellLayer * 1.9, yn * 2.1 - uFlowPhase * 0.58);
-  float boilN = fbm2(boilUv);
-  float rollWave = sin(yn * 8.4 - uFlowPhase * 1.95 + x * 0.11 + uShellLayer * 1.4);
-  float boilAmp = (0.75 + uIntensity * 0.45) * mix(1.0, 1.32, uShellLayer);
-
-  // Sculpted height with boiling lobes at top crown
-  float yLocal = yn * baseHeight - 2.6;
-  yLocal += lobeFactor * (3.2 + yn * 5.8) * (0.85 + boilN * 0.35);
-  yLocal += (boilN - 0.5) * 5.8 * boilAmp * (0.28 + yn * 0.85);
-  yLocal += rollWave * 1.25 * boilAmp * yn;
-
-  // Enveloping horseshoe bend: center surges forward (-Z), flanks sweep back (+Z)
-  // giving rich 3D volume from both look-back intro AND 180-degree side whip swing!
-  float horseshoeZ = xn * xn * 20.5;
-  // Gravity-current overhanging nose: lower toe pushes forward, mid-belly bulges,
-  // top crest curls strongly forward toward -Z like a breaking snow tsunami
-  float overhangZ = -sin(yn * 2.15) * 7.8 - smoothstep(0.42, 0.96, yn) * 5.8;
-  float crestCurlDrop = smoothstep(0.84, 1.0, yn) * 2.8;
-  yLocal -= crestCurlDrop * (0.65 + lobeFactor * 0.55);
-
-  float lobeSurgeZ = -lobeFactor * (8.5 + (1.0 - yn * 0.35) * 4.2) * (0.78 + uIntensity * 0.38);
-  float shellZOff = mix(1.4, -3.9, uShellLayer);
-  float billowZ = -(boilN - 0.4) * 5.6 * boilAmp - rollWave * 1.95 * boilAmp;
-
-  float zLocal = horseshoeZ + overhangZ + lobeSurgeZ + shellZOff + billowZ;
-  // Subtle forward lateral spread of bursting billows near top & outer flanks
-  float xSpread = xn * (boilN - 0.45) * 4.2 * yn + sin(yn * 4.5 + uFlowPhase * 1.2 + xn * 6.0) * 0.9 * boilAmp;
-  float xLocal = x + xSpread;
-
-  // Match the downhill slope grade under the overhanging front nose
-  float slopeY = zLocal * uSlopeGrade;
-  vec3 displaced = vec3(xLocal, groundY + yLocal + slopeY, zLocal);
-
-  // Smooth analytic surface normal bias (facing -Z & slightly upward for sky bounce,
-  // curving outward along horseshoe flanks and across each lobe/cleft wall)
-  float lobeSlopeX = -sin(xn * 9.4 + uTime * 0.24) * 0.55;
-  vec3 approxN = normalize(vec3(
-    -xn * 0.42 + lobeSlopeX,
-    0.36 + yn * 0.52 + rollWave * 0.14,
-    -0.86 + smoothstep(0.75, 1.0, yn) * 0.28
-  ));
-  vWorldNormal = normalize(mat3(modelMatrix) * approxN);
-
-  vLobeMask = lobeFactor;
-  vCleftAO = cleftMask;
-  vCrestHeight = clamp(yn + lobeFactor * 0.24 - cleftMask * 0.18, 0.0, 1.0);
-  vShellDepth = uShellLayer;
-
-  vec4 worldPosition = modelMatrix * vec4(displaced, 1.0);
-  vWorldPos = worldPosition.xyz;
-  vec4 mvPosition = viewMatrix * worldPosition;
-  vFogDepth = -mvPosition.z;
-  gl_Position = projectionMatrix * mvPosition;
-}
-`;
-
-/**
- * Layer 1 fragment shader: physical powder-snow aerosol lighting with domain-warped
- * 4-octave fBm billowing turbulence, deep glacial-blue cleft shadows, backlit
- * silver-lining scattering, soft feathered borders (zero hard edges!), and fog blend.
- */
-const CLOUD_FRAGMENT_SHADER = /* glsl */ `
-uniform float uTime;
-uniform float uFlowPhase;
-uniform float uIntensity;
-uniform float uShellLayer;
-uniform float uOpacityScale;
-uniform vec3 uSunDir;
-uniform vec3 uFogColor;
-uniform float uFogDensity;
-
-varying vec2 vUv;
-varying float vLobeMask;
-varying float vCleftAO;
-varying float vCrestHeight;
-varying float vShellDepth;
-varying float vFogDepth;
-varying vec3 vWorldNormal;
-varying vec3 vWorldPos;
-
-${GLSL_GROUND_AND_NOISE}
-
-void main() {
-  float xn = (vUv.x - 0.5) * 2.0; // -1..1
-  float yn = vUv.y;               // 0..1
-
-  // Continuous rolling vortex UV advection driven by real integrated flowPhase
-  float scrollY = uFlowPhase * mix(0.68, 0.86, uShellLayer);
-  vec2 baseUv = vec2(vUv.x * 5.2 + uShellLayer * 1.73, yn * 2.75 - scrollY);
-
-  // Domain-warped 4-octave fBm for turbulent powder-cloud density & fine wisps
-  vec2 warp = vec2(
-    fbm2(baseUv * 0.85 + vec2(uTime * 0.08, -scrollY * 0.35)),
-    fbm2(baseUv * 0.85 + vec2(4.7, 2.3 - scrollY * 0.25))
-  ) - 0.5;
-  vec2 warpedUv = baseUv + warp * mix(0.62, 0.92, uShellLayer);
-  float nMain = fbm4(warpedUv);
-  float nFine = fbm2(warpedUv * 2.7 + vec2(-uTime * 0.14, -scrollY * 0.85));
-
-  // Finite-difference normal perturbation for rich 3D billowing self-relief
-  float eps = 0.06;
-  float nxSample = fbm2(warpedUv + vec2(eps, 0.0)) - nMain;
-  float nySample = fbm2(warpedUv + vec2(0.0, eps)) - nMain;
-  vec3 N = normalize(vWorldNormal + vec3(-nxSample * 3.1, -nySample * 3.4, 0.0));
-  vec3 sunD = normalize(uSunDir);
-  vec3 viewDir = normalize(cameraPosition - vWorldPos);
-
-  // Soft aerosol density profile — thick opaque core, airy billowing wisps at crest
-  float density = nMain * 0.72 + nFine * 0.28 + vLobeMask * 0.26 - vCleftAO * 0.16;
-  density = clamp(density + (1.0 - yn) * 0.28 - uShellLayer * 0.18, 0.0, 1.0);
-
-  // Border feathering: NO rectangular plane edges ever visible!
-  float sideFeather = 1.0 - smoothstep(0.62, 0.985, abs(xn) + (0.5 - nMain) * 0.20);
-  // Top edge dissolves organically into turbulent cloud tendrils
-  float topThreshold = 0.56 + vLobeMask * 0.14 - (0.5 - nMain) * 0.26;
-  float topFeather = 1.0 - smoothstep(topThreshold, 0.995, yn);
-  // Gentle bottom edge fade so the cloud blends cleanly into the basal surge skirt
-  float botFeather = smoothstep(0.0, 0.08, yn);
-
-  float coreAlpha = mix(
-    smoothstep(0.14, 0.54, density) * 0.96,
-    smoothstep(0.24, 0.74, density) * 0.66,
-    uShellLayer
-  );
-  float alpha = coreAlpha * sideFeather * topFeather * botFeather * uOpacityScale;
-  if (alpha < 0.008) discard;
-
-  // Physical powder-snow aerosol lighting palette:
-  // Deep cold glacial-blue cleft shadows -> crisp alpine steel-blue -> bright sunlit snow crest
-  vec3 deepCleftCol = vec3(0.149, 0.302, 0.471);  // #264d78
-  vec3 midCloudCol  = vec3(0.361, 0.573, 0.769);  // #5c92c4
-  vec3 litSnowCol   = vec3(0.933, 0.965, 1.000);  // #eef6ff
-
-  // Balanced wrap diffuse + strong zenith sky bounce so avalanche never turns flat/muddy
-  // regardless of time-of-day sun azimuth
-  float ndl = dot(N, sunD);
-  float wrapDiff = clamp((ndl + 0.65) / 1.65, 0.0, 1.0);
-  float skyBounce = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-  float sunFrontBoost = clamp(0.42 + max(sunD.y, 0.0) * 0.35, 0.0, 0.85);
-
-  float billowLight = clamp(
-    vCrestHeight * 0.54 +
-    nMain * 0.34 +
-    wrapDiff * 0.30 * sunFrontBoost +
-    skyBounce * 0.18 -
-    vCleftAO * 0.46 -
-    (1.0 - yn) * 0.18 +
-    uShellLayer * 0.14,
-    0.0,
-    1.0
-  );
-
-  // Smooth 3-stop snow cloud color ramp
-  vec3 col = mix(deepCleftCol, midCloudCol, smoothstep(0.06, 0.48, billowLight));
-  col = mix(col, litSnowCol, smoothstep(0.42, 0.90, billowLight));
-
-  // Subtle backlit silver-lining rim scattering on thin aerosol edges
-  float rimEdge = pow(clamp(1.0 - density, 0.0, 1.0), 2.0);
-  float backLight = pow(clamp(dot(-viewDir, sunD) * 0.5 + 0.5, 0.0, 1.0), 2.0);
-  float crestGlow = smoothstep(0.45, 0.95, yn) * (0.45 + 0.55 * backLight);
-  col += vec3(0.90, 0.96, 1.0) * rimEdge * (0.20 + crestGlow * 0.34 + uIntensity * 0.08);
-
-  // Slight warm-cool contrast tint inside deepest inner rolling pockets when looming close
-  col *= mix(0.92, 1.06, clamp(nFine * 0.8 + yn * 0.4, 0.0, 1.0));
-
-  // Exponential scene fog matching main.js FogExp2
-  float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
-  col = mix(col, uFogColor, clamp(fogFactor * 0.88, 0.0, 0.92));
-
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.98));
-}
-`;
-
-/**
- * Layer 3a: Ground-hugging basal dense granular surge skirt rushing along the slope
- * ahead of the main cloud face, sculpted by the exact same terrain offset profile.
- */
-const SKIRT_VERTEX_SHADER = /* glsl */ `
-uniform float uSlopeGrade;
-varying vec2 vUv;
-varying float vFogDepth;
-
-${GLSL_GROUND_AND_NOISE}
-
-void main() {
-  vUv = uv;
-  // uv.y = 0 at leading edge (-Z far ahead), uv.y = 1 at base tucked inside cloud toe
-  float x = position.x;
-  float z = mix(-20.0, 1.5, uv.y);
-  float groundY = sampleGroundOffset(x);
-  float lift = mix(0.32, 2.8, uv.y * uv.y);
-  vec3 pos = vec3(x, groundY + z * uSlopeGrade + lift, z);
-
-  vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-  vFogDepth = -mvPos.z;
-  gl_Position = projectionMatrix * mvPos;
-}
-`;
-
-const SKIRT_FRAGMENT_SHADER = /* glsl */ `
-uniform float uFlowPhase;
-uniform float uIntensity;
-uniform float uOpacityScale;
-uniform vec3 uFogColor;
-uniform float uFogDensity;
-
-varying vec2 vUv;
-varying float vFogDepth;
-
-${GLSL_GROUND_AND_NOISE}
-
-void main() {
-  float xn = (vUv.x - 0.5) * 2.0;
-  // Rush rapidly toward the leading edge (-Z)
-  vec2 st = vec2(vUv.x * 7.5, vUv.y * 2.6 + uFlowPhase * 1.15);
-  float n1 = fbm2(st);
-  float n2 = vnoise(st * 3.1 + vec2(0.0, uFlowPhase * 1.7));
-  float streak = n1 * 0.68 + n2 * 0.32;
-
-  float sideFade = 1.0 - smoothstep(0.58, 0.98, abs(xn) + (0.5 - n1) * 0.16);
-  float leadFade = smoothstep(0.0, 0.52, vUv.y + (n1 - 0.45) * 0.32);
-  float backFade = 1.0 - smoothstep(0.84, 1.0, vUv.y);
-  float alpha = streak * sideFade * leadFade * backFade * (0.48 + uIntensity * 0.24) * uOpacityScale;
-  if (alpha < 0.01) discard;
-
-  // Cooler glacier-blue tucked near the cloud toe, bright white-out spray at the leading lip
-  vec3 col = mix(vec3(0.86, 0.94, 1.0), vec3(0.36, 0.57, 0.78), smoothstep(0.25, 0.95, vUv.y));
-  float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
-  col = mix(col, uFogColor, clamp(fogFactor * 0.85, 0.0, 0.9));
-
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.78));
-}
-`;
-
-/**
- * Creates a small irregular gritty snow/ice clod geometry (NO smooth giant spheres/dodecahedrons).
- */
-function createIrregularClodGeometry() {
-  const geo = new THREE.IcosahedronGeometry(1.0, 1);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const j = 0.72 + hash3(x * 4.3, y * 3.7, z * 5.1) * 0.52;
-    const flatten = 0.78 + hash3(x * 1.9, z * 2.3, y * 1.5) * 0.32;
-    pos.setXYZ(i, x * j, y * j * flatten, z * j * 0.95);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Physically-grounded powder snow avalanche (PSA) two-phase flow system.
- * Combines:
- *  - Layer 1: Dual stacked custom-GLSL volumetric Lobes & Clefts surge clouds
- *  - Layer 2: 42 pooled Kelvin-Helmholtz rolling fractal cloud billow sprites
- *  - Layer 3: Basal ground-hugging surge skirt + 24 small tumbling snow/ice clods
- *  - Layer 4: 150 hurricane windblast spindrift spray streaks
+ * Solid, opaque, chunky blocky-ish fractured snow-pile avalanche rushing down
+ * the mountain (matching ALPINE SURF's crisp faceted 3D art style).
+ *
+ * Architecture (zero foggy mist curtains; 100% solid tactile 3D snow geometry +
+ * crisp localized ground-impact snow kicks):
+ *  - Solid Opaque Terraced Snow-Pile Base Mound (28x10 faceted vertex-colored wedge)
+ *  - InstancedMesh Layer A: 120 Large Fractured Snow Slab Blocks cascading down face
+ *  - InstancedMesh Layer B: 100 Fast Leading Bouncing Snow Clods hugging real terrain
+ *  - InstancedMesh Layer C: 34 Contrast Debris Blocks (alpine slate rocks & glacier ice)
+ *  - InstancedMesh Layer D: 12 Snapped Pine Logs pitching & rolling in the rubble
+ *  - Localized Crisp Impact Powder Kicks (65 tight bottom-toe snow-puff particles)
  */
 export class Avalanche {
   constructor(scene, terrain, course) {
@@ -536,13 +264,13 @@ export class Avalanche {
 
     this.graphicsMode = 'enhanced';
     this.visible = true;
-    this.z = 48;
-    this.gap = 48;
-    this.prevGap = 48;
-    this.intensity = 0.49;
+    this.z = 36;
+    this.gap = 36;
+    this.prevGap = 36;
+    this.intensity = 0.7;
     this.time = 0;
     this.introTime = 0;
-    this.flowSpeed = 1.65;
+    this.flowSpeed = 1.8;
     this.flowPhase = 0;
 
     this._currentX = 0;
@@ -553,290 +281,467 @@ export class Avalanche {
 
     this._sunDir = new THREE.Vector3(-0.35, 0.72, 0.6).normalize();
     this._fogColor = new THREE.Color(0x9ed0f0);
-    this._fogDensity = 0.0022;
 
-    // Terrain-hugging lateral offsets sampled across -54m..+54m (13 columns)
+    // Terrain-hugging lateral offsets sampled across -52m..+52m (15 columns)
     this._groundOffsets = new Float32Array(GROUND_SAMPLE_COUNT);
     this._groundTargets = new Float32Array(GROUND_SAMPLE_COUNT);
+    this._colGroundY = new Float32Array(MOUND_SEGS_X + 1);
 
     // Pre-allocated scratch objects (zero per-frame heap allocations)
-    this._tmpMat4 = new THREE.Matrix4();
-    this._tmpPos = new THREE.Vector3();
-    this._tmpQuat = new THREE.Quaternion();
-    this._tmpEuler = new THREE.Euler();
-    this._tmpScale = new THREE.Vector3();
+    this._dummyPos = new THREE.Vector3();
+    this._dummyQuat = new THREE.Quaternion();
+    this._dummyEuler = new THREE.Euler();
+    this._dummyScale = new THREE.Vector3();
+    this._dummyMat = new THREE.Matrix4();
 
     this.group = new THREE.Group();
-    this.group.name = 'avalanche_wall';
+    this.group.name = 'avalanche_pile';
     this.group.frustumCulled = false;
 
     this._geometries = [];
     this._materials = [];
     this._textures = [];
 
-    this._cloudTex = createTurbulentCloudTexture();
-    this._textures.push(this._cloudTex);
-
-    this._buildVolumetricCloudShells();
-    this._buildKelvinHelmholtzBillows();
-    this._buildBasalSkirtAndClods();
-    this._buildSpindriftStreaks();
+    this._buildSolidSnowMound();
+    this._buildInstancedDebrisLayers();
+    this._buildImpactPowderKicks();
 
     this.setGraphicsMode('enhanced');
     this.scene.add(this.group);
   }
 
   /**
-   * Fast CPU interpolation matching the shader's uGroundOffsets[13] profile.
+   * Fast CPU smooth interpolation across the 15 terrain-hugging lateral columns.
    */
   _sampleGroundOffsetLocal(localX) {
-    const t = clamp((localX + GROUND_HALF_SPAN) / (GROUND_HALF_SPAN * 2.0), 0.0, 1.0) * (GROUND_SAMPLE_COUNT - 1);
+    const t =
+      clamp((localX + GROUND_HALF_SPAN) / (GROUND_HALF_SPAN * 2.0), 0.0, 1.0) *
+      (GROUND_SAMPLE_COUNT - 1);
     const i0 = Math.min(GROUND_SAMPLE_COUNT - 2, Math.floor(t));
     const f = t - i0;
     const s = f * f * (3.0 - 2.0 * f);
     return this._groundOffsets[i0] + (this._groundOffsets[i0 + 1] - this._groundOffsets[i0]) * s;
   }
 
-  _buildVolumetricCloudShells() {
-    const cloudGeo = new THREE.PlaneGeometry(116, 36, 72, 28);
-    // Rotate PI around Y so front normals point toward -Z (facing the player)
-    cloudGeo.rotateY(Math.PI);
-    this._geometries.push(cloudGeo);
+  /**
+   * 1. Solid Opaque Cascading Snow-Pile Base Mound:
+   * 28x10 grid (319 vertices) sculpted into a 96m-wide x 20.5m-tall x ~39m-deep
+   * jagged terraced fractured snow-pile wedge with bright sunlit ridges and
+   * cool alpine shadow-blue crevices.
+   */
+  _buildSolidSnowMound() {
+    const cols = MOUND_SEGS_X + 1; // 29
+    const rows = MOUND_SEGS_Z + 1; // 11
+    const vertCount = cols * rows; // 319
 
-    this._shellMats = [];
-    for (let layer = 0; layer < 2; layer++) {
-      const mat = new THREE.ShaderMaterial({
-        vertexShader: CLOUD_VERTEX_SHADER,
-        fragmentShader: CLOUD_FRAGMENT_SHADER,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        uniforms: {
-          uTime: { value: 0 },
-          uFlowPhase: { value: 0 },
-          uIntensity: { value: this.intensity },
-          uSlopeGrade: { value: this._slopeGrade },
-          uShellLayer: { value: layer },
-          uOpacityScale: { value: 1.0 },
-          uSunDir: { value: this._sunDir.clone() },
-          uFogColor: { value: this._fogColor.clone() },
-          uFogDensity: { value: this._fogDensity },
-          uGroundOffsets: { value: this._groundOffsets },
-        },
-      });
-      this._materials.push(mat);
-      this._shellMats.push(mat);
+    const positions = new Float32Array(vertCount * 3);
+    const colors = new Float32Array(vertCount * 3);
 
-      const mesh = new THREE.Mesh(cloudGeo, mat);
-      mesh.name = layer === 0 ? 'avalanche_cloud_core' : 'avalanche_cloud_veil';
-      mesh.frustumCulled = false;
-      mesh.renderOrder = layer === 0 ? 1 : 2;
-      this.group.add(mesh);
+    // Base rest coordinates & per-vertex surge weights for zero-GC live heaving
+    this._moundBaseX = new Float32Array(vertCount);
+    this._moundBaseY = new Float32Array(vertCount);
+    this._moundBaseZ = new Float32Array(vertCount);
+    this._moundSurgeAmp = new Float32Array(vertCount);
+    this._moundSurgePhase = new Float32Array(vertCount);
+
+    const colBrightWhite = new THREE.Color(0xffffff);
+    const colSunSnow = new THREE.Color(0xedf6ff);
+    const colShadowMid = new THREE.Color(0x7aa8d6);
+    const colShadowDeep = new THREE.Color(0x4f7eb0);
+    const tmpCol = new THREE.Color();
+
+    for (let iz = 0; iz < rows; iz++) {
+      const zRowBase = MOUND_ROW_Z[iz];
+      const hRowFrac = MOUND_ROW_H[iz];
+      const lobeRowW = MOUND_ROW_LOBE[iz];
+      const surgeRowW = MOUND_ROW_SURGE[iz];
+      const isEdgeRow = iz === 0 || iz === rows - 1;
+      const isRiser = iz === 1 || iz === 3 || iz === 5;
+      const isShelf = iz === 2 || iz === 4 || iz === 6 || iz === 7;
+
+      for (let ix = 0; ix < cols; ix++) {
+        const idx = iz * cols + ix;
+        const u = ix / MOUND_SEGS_X; // 0..1
+        const xn = u * 2.0 - 1.0; // -1..1
+        const isEdgeCol = ix === 0 || ix === cols - 1;
+
+        const arch = evalArchFactor(xn);
+        const edgeTaper = evalEdgeTaper(xn);
+        const lobe = evalLobeFactor(xn);
+        const cleft = clamp(1.0 - lobe, 0.0, 1.0);
+        const horseshoe = evalHorseshoeZ(xn);
+
+        // Chunky faceted block offsets (zeroed on buried perimeter edges)
+        const interiorMask = isEdgeRow || isEdgeCol ? 0.0 : 1.0;
+        const jx = (hash3(ix * 1.73, iz * 2.91, 4.1) - 0.5) * 2.4 * interiorMask;
+        const jy = (hash3(ix * 3.19, iz * 1.47, 8.7) - 0.5) * 3.1 * interiorMask;
+        const jz = (hash3(ix * 2.41, iz * 4.13, 2.5) - 0.5) * 2.2 * interiorMask;
+
+        const bx = xn * MOUND_HALF_WIDTH + jx;
+
+        // Protruding jagged front tongues + stepped fractured profile
+        const lobeForwardZ = -lobe * 5.6 * lobeRowW;
+        const bz = zRowBase + horseshoe + lobeForwardZ + jz;
+
+        let by;
+        if (isEdgeRow) {
+          // Bury front toe and uphill tail cleanly beneath terrain surface
+          by = -1.6;
+        } else {
+          const lobeLift = lobe * 3.2 * (0.35 + hRowFrac * 0.65);
+          by = (hRowFrac * MOUND_APEX_HEIGHT + lobeLift + jy) * arch * edgeTaper - (1.0 - edgeTaper) * 1.4;
+        }
+
+        this._moundBaseX[idx] = bx;
+        this._moundBaseY[idx] = by;
+        this._moundBaseZ[idx] = bz;
+        this._moundSurgeAmp[idx] = surgeRowW * edgeTaper * (0.55 + lobe * 0.75);
+        this._moundSurgePhase[idx] = xn * 6.4 + iz * 0.52 + hash3(ix, iz, 9.3) * 1.4;
+
+        positions[idx * 3] = bx;
+        positions[idx * 3 + 1] = by;
+        positions[idx * 3 + 2] = bz;
+
+        // Crisp high-contrast snow-slab vertex coloring:
+        // Bright sunlit snow on upper ridges & terrace shelves; cool alpine shadow blue
+        // in lower undercuts, risers, and lobe clefts.
+        const facetNoise = (hash3(ix * 5.1, iz * 6.7, 1.9) - 0.5) * 0.16;
+        const lightMetric = clamp(
+          hRowFrac * 0.72 +
+            (isShelf ? 0.22 : 0.0) -
+            (isRiser ? 0.16 : 0.0) +
+            lobe * 0.22 -
+            cleft * 0.28 +
+            facetNoise,
+          0.0,
+          1.0
+        );
+
+        if (lightMetric < 0.36) {
+          tmpCol.lerpColors(colShadowDeep, colShadowMid, lightMetric / 0.36);
+        } else if (lightMetric < 0.74) {
+          tmpCol.lerpColors(colShadowMid, colSunSnow, (lightMetric - 0.36) / 0.38);
+        } else {
+          tmpCol.lerpColors(colSunSnow, colBrightWhite, (lightMetric - 0.74) / 0.26);
+        }
+
+        colors[idx * 3] = tmpCol.r;
+        colors[idx * 3 + 1] = tmpCol.g;
+        colors[idx * 3 + 2] = tmpCol.b;
+      }
     }
-  }
 
-  _buildKelvinHelmholtzBillows() {
-    this._billows = new Array(BILLOW_POOL_ENHANCED);
-    this._activeBillowCount = BILLOW_POOL_ENHANCED;
-    this._billowOpacityScale = 1.0;
-
-    // 6 lobe emitter zones across the horseshoe width for cohesive eruption clusters
-    const lobeAnchors = [-41, -24, -8.5, 8.5, 24, 41];
-
-    for (let i = 0; i < BILLOW_POOL_ENHANCED; i++) {
-      const isUpper = i % 3 !== 0; // 2/3 bright upper billows, 1/3 cool lower/inner shadows
-      const baseColor = isUpper
-        ? new THREE.Color().setRGB(
-            0.90 + hash3(i, 1.1, 2.3) * 0.10,
-            0.94 + hash3(i, 2.2, 3.4) * 0.06,
-            1.0
-          )
-        : new THREE.Color().setRGB(
-            0.34 + hash3(i, 4.1, 1.9) * 0.24,
-            0.54 + hash3(i, 5.2, 2.8) * 0.22,
-            0.74 + hash3(i, 6.3, 3.7) * 0.18
-          );
-
-      const mat = new THREE.SpriteMaterial({
-        map: this._cloudTex,
-        color: baseColor,
-        transparent: true,
-        opacity: 0.0,
-        depthWrite: false,
-        rotation: hash3(i, 7.7, 1.2) * Math.PI * 2,
-      });
-      this._materials.push(mat);
-
-      const sprite = new THREE.Sprite(mat);
-      sprite.frustumCulled = false;
-      sprite.renderOrder = isUpper ? 4 : 3;
-      this.group.add(sprite);
-
-      const anchorX = lobeAnchors[i % lobeAnchors.length];
-      const baseX = anchorX + (hash3(i, 3.4, 8.1) - 0.5) * 14.0;
-      const xn = clamp(baseX / 54.0, -1, 1);
-      const arch = 1.0 - xn * xn * 0.44;
-
-      this._billows[i] = {
-        sprite,
-        mat,
-        isUpper,
-        baseX,
-        xn,
-        baseY: (isUpper ? 13.0 + hash3(i, 2.7, 5.5) * 11.5 : 4.5 + hash3(i, 6.1, 4.2) * 8.5) * arch,
-        baseZ: xn * xn * 18.0 - (isUpper ? 5.2 : 7.8) + (hash3(i, 8.3, 1.6) - 0.5) * 4.5,
-        baseSize: (isUpper ? 11.5 : 13.0) + hash3(i, 5.9, 9.1) * 7.5,
-        arcLift: (isUpper ? 9.5 : 6.0) + hash3(i, 1.4, 7.3) * 6.5,
-        surgeForward: (isUpper ? 11.0 : 15.0) + hash3(i, 4.8, 3.1) * 9.0,
-        driftX: (hash3(i, 9.2, 2.4) - 0.5) * 7.0,
-        life: i / BILLOW_POOL_ENHANCED,
-        speed: 0.24 + hash3(i, 3.9, 6.7) * 0.20,
-        spinDir: baseX < 0 ? 1 : -1,
-        spinSpeed: 0.38 + hash3(i, 7.2, 8.8) * 0.55,
-        baseOpacity: isUpper ? 0.42 + hash3(i, 2.1, 4.4) * 0.20 : 0.36 + hash3(i, 6.5, 1.3) * 0.18,
-      };
-    }
-  }
-
-  _buildBasalSkirtAndClods() {
-    // Ground-hugging white-out surge skirt
-    const skirtGeo = new THREE.PlaneGeometry(110, 12, 48, 2);
-    // Rotate flat along X-Z plane (front side up)
-    skirtGeo.rotateX(-Math.PI / 2);
-    this._geometries.push(skirtGeo);
-
-    this._skirtMat = new THREE.ShaderMaterial({
-      vertexShader: SKIRT_VERTEX_SHADER,
-      fragmentShader: SKIRT_FRAGMENT_SHADER,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uFlowPhase: { value: 0 },
-        uIntensity: { value: this.intensity },
-        uSlopeGrade: { value: this._slopeGrade },
-        uOpacityScale: { value: 1.0 },
-        uFogColor: { value: this._fogColor.clone() },
-        uFogDensity: { value: this._fogDensity },
-        uGroundOffsets: { value: this._groundOffsets },
-      },
-    });
-    this._materials.push(this._skirtMat);
-
-    const skirtMesh = new THREE.Mesh(skirtGeo, this._skirtMat);
-    skirtMesh.name = 'avalanche_basal_skirt';
-    skirtMesh.frustumCulled = false;
-    skirtMesh.renderOrder = 2;
-    this.group.add(skirtMesh);
-
-    // 24 small gritty irregular snow & ice clods (InstancedMesh, only 2 draw calls!)
-    const clodGeo = createIrregularClodGeometry();
-    this._geometries.push(clodGeo);
-
-    const snowClodMat = new THREE.MeshStandardMaterial({
-      color: 0xe6f3ff,
-      emissive: new THREE.Color(0x284b73),
-      emissiveIntensity: 0.22,
-      roughness: 0.86,
-      metalness: 0.02,
-      flatShading: true,
-    });
-    const iceClodMat = new THREE.MeshStandardMaterial({
-      color: 0x6298cc,
-      emissive: new THREE.Color(0x1f4978),
-      emissiveIntensity: 0.30,
-      roughness: 0.42,
-      metalness: 0.12,
-      flatShading: true,
-    });
-    this._materials.push(snowClodMat, iceClodMat);
-
-    this._snowClodCount = 16;
-    this._iceClodCount = CLOD_COUNT - this._snowClodCount;
-    this._snowClods = new THREE.InstancedMesh(clodGeo, snowClodMat, this._snowClodCount);
-    this._iceClods = new THREE.InstancedMesh(clodGeo, iceClodMat, this._iceClodCount);
-    this._snowClods.frustumCulled = false;
-    this._iceClods.frustumCulled = false;
-    this.group.add(this._snowClods, this._iceClods);
-
-    this._clods = new Array(CLOD_COUNT);
-    for (let i = 0; i < CLOD_COUNT; i++) {
-      const isIce = i >= this._snowClodCount;
-      const laneX = ((i + 0.5) / CLOD_COUNT - 0.5) * 84.0 + (hash3(i, 4.1, 7.2) - 0.5) * 5.0;
-      const s = 0.35 + hash3(i, 2.3, 9.4) * 0.70; // realistic 0.35..1.05m debris
-      this._clods[i] = {
-        isIce,
-        instIdx: isIce ? i - this._snowClodCount : i,
-        laneX,
-        driftX: (hash3(i, 8.1, 1.5) - 0.5) * 3.8,
-        phase: hash3(i, 6.2, 3.7),
-        speed: 0.48 + hash3(i, 1.8, 5.4) * 0.38,
-        reachZ: 10.5 + hash3(i, 7.6, 2.9) * 8.5,
-        bounceAmp: 0.55 + hash3(i, 3.2, 6.1) * 1.45,
-        bounceFreq: 1.8 + hash3(i, 9.0, 4.6) * 1.6,
-        scaleX: s * (0.85 + hash3(i, 1.2, 8.3) * 0.40),
-        scaleY: s * (0.68 + hash3(i, 5.5, 2.1) * 0.42),
-        scaleZ: s * (0.82 + hash3(i, 3.8, 7.7) * 0.42),
-        rotX: 0,
-        rotY: 0,
-        rotZ: 0,
-        spinX: 3.8 + hash3(i, 2.9, 4.3) * 5.2,
-        spinY: (hash3(i, 6.4, 8.1) - 0.5) * 5.0,
-        spinZ: (hash3(i, 7.1, 3.5) - 0.5) * 4.8,
-      };
-    }
-  }
-
-  _buildSpindriftStreaks() {
-    const positions = new Float32Array(SPINDRIFT_COUNT * 2 * 3);
-    const colors = new Float32Array(SPINDRIFT_COUNT * 2 * 3);
-
-    this._driftX = new Float32Array(SPINDRIFT_COUNT);
-    this._driftYOff = new Float32Array(SPINDRIFT_COUNT);
-    this._driftZ = new Float32Array(SPINDRIFT_COUNT);
-    this._driftSpeed = new Float32Array(SPINDRIFT_COUNT);
-    this._driftLen = new Float32Array(SPINDRIFT_COUNT);
-    this._driftPhase = new Float32Array(SPINDRIFT_COUNT);
-
-    for (let i = 0; i < SPINDRIFT_COUNT; i++) {
-      this._driftX[i] = (hash3(i, 1.7, 8.3) - 0.5) * 86.0;
-      this._driftYOff[i] = 0.25 + hash3(i, 3.1, 5.9) * 3.8;
-      this._driftZ[i] = 8.0 + hash3(i, 6.4, 2.2) * 26.0; // leading 8..34m ahead (-Z)
-      this._driftSpeed[i] = 28.0 + hash3(i, 4.5, 9.7) * 34.0;
-      this._driftLen[i] = 1.6 + hash3(i, 8.8, 1.4) * 3.4;
-      this._driftPhase[i] = hash3(i, 2.6, 7.1) * Math.PI * 2;
-
-      const cIdx = i * 6;
-      // Head (forward -Z): bright icy white spray
-      colors[cIdx] = 0.94;
-      colors[cIdx + 1] = 0.98;
-      colors[cIdx + 2] = 1.0;
-      // Tail (back +Z): soft glacial fade
-      colors[cIdx + 3] = 0.42;
-      colors[cIdx + 4] = 0.68;
-      colors[cIdx + 5] = 0.92;
+    // Build triangle indices with outward normals facing +Y (up) and -Z (toward player)
+    const indices = [];
+    for (let iz = 0; iz < MOUND_SEGS_Z; iz++) {
+      for (let ix = 0; ix < MOUND_SEGS_X; ix++) {
+        const i00 = iz * cols + ix;
+        const i10 = i00 + 1;
+        const i01 = i00 + cols;
+        const i11 = i01 + 1;
+        // Alternate quad diagonal subtly for more natural fractured snow facets
+        if ((ix + iz) % 2 === 0) {
+          indices.push(i00, i01, i10, i10, i01, i11);
+        } else {
+          indices.push(i00, i01, i11, i00, i11, i10);
+        }
+      }
     }
 
     const geo = new THREE.BufferGeometry();
-    this._spindriftPosAttr = new THREE.BufferAttribute(positions, 3);
-    this._spindriftPosAttr.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', this._spindriftPosAttr);
+    this._moundPosAttr = new THREE.BufferAttribute(positions, 3);
+    this._moundPosAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this._moundPosAttr);
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
     this._geometries.push(geo);
+    this._moundGeo = geo;
 
-    this._spindriftMat = new THREE.LineBasicMaterial({
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
       vertexColors: true,
-      transparent: true,
-      opacity: 0.46,
-      depthWrite: false,
+      roughness: 0.78,
+      metalness: 0.04,
+      flatShading: true,
+      transparent: false,
+      depthWrite: true,
+      emissive: new THREE.Color(0x163252),
+      emissiveIntensity: 0.11,
     });
-    this._materials.push(this._spindriftMat);
+    this._materials.push(mat);
 
-    this._spindriftLines = new THREE.LineSegments(geo, this._spindriftMat);
-    this._spindriftLines.name = 'avalanche_spindrift';
-    this._spindriftLines.frustumCulled = false;
-    this._spindriftLines.renderOrder = 5;
-    this.group.add(this._spindriftLines);
+    this._moundMesh = new THREE.Mesh(geo, mat);
+    this._moundMesh.name = 'avalanche_solid_mound';
+    this._moundMesh.frustumCulled = false;
+    this.group.add(this._moundMesh);
+  }
+
+  /**
+   * 2. Dense Granular-Flow Cascade of Blocky Tumbling Snow & Debris
+   * Exactly 4 InstancedMesh draw calls, zero GC per frame:
+   *  - Layer A: 120 Large Fractured Snow Slab Blocks (scale 2.0-5.2m)
+   *  - Layer B: 100 Fast Leading Snow Clods & Bouncing Blocks (scale 0.8-2.1m)
+   *  - Layer C: 34 Contrast Debris Blocks (alpine slate rocks & glacier ice, 0.9-2.6m)
+   *  - Layer D: 12 Snapped Pine Logs / Uprooted Timber (4.5-8.0m)
+   */
+  _buildInstancedDebrisLayers() {
+    const slabBlockGeo = createChiseledBlockGeometry(1.7, 0.09, 0.24);
+    const clodBlockGeo = createChiseledBlockGeometry(5.3, 0.12, 0.30);
+    const rockIceGeo = createChiseledBlockGeometry(11.9, 0.15, 0.36);
+    const logGeo = createSnappedLogGeometry();
+    this._geometries.push(slabBlockGeo, clodBlockGeo, rockIceGeo, logGeo);
+
+    // Layer A Material: crisp white/ice-blue snow slabs
+    const slabMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.75,
+      metalness: 0.04,
+      flatShading: true,
+      emissive: new THREE.Color(0x1b3a5e),
+      emissiveIntensity: 0.10,
+    });
+
+    // Layer B Material: bright energetic leading snow clods
+    const clodMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.70,
+      metalness: 0.05,
+      flatShading: true,
+      emissive: new THREE.Color(0x1f436b),
+      emissiveIntensity: 0.12,
+    });
+
+    // Layer C Material: contrast slate rocks & glacial ice slabs
+    const debrisMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.50,
+      metalness: 0.14,
+      flatShading: true,
+      emissive: new THREE.Color(0x102438),
+      emissiveIntensity: 0.13,
+    });
+
+    // Layer D Material: warm dark alpine pine bark
+    const logMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.90,
+      metalness: 0.02,
+      flatShading: true,
+      emissive: new THREE.Color(0x1c1108),
+      emissiveIntensity: 0.08,
+    });
+
+    this._materials.push(slabMat, clodMat, debrisMat, logMat);
+
+    this._slabMesh = new THREE.InstancedMesh(slabBlockGeo, slabMat, SLAB_COUNT_ENHANCED);
+    this._clodMesh = new THREE.InstancedMesh(clodBlockGeo, clodMat, CLOD_COUNT_ENHANCED);
+    this._debrisMesh = new THREE.InstancedMesh(rockIceGeo, debrisMat, DEBRIS_COUNT_ENHANCED);
+    this._logMesh = new THREE.InstancedMesh(logGeo, logMat, LOG_COUNT_ENHANCED);
+
+    this._slabMesh.name = 'avalanche_snow_slabs';
+    this._clodMesh.name = 'avalanche_leading_clods';
+    this._debrisMesh.name = 'avalanche_rock_ice_debris';
+    this._logMesh.name = 'avalanche_pine_logs';
+
+    this._slabMesh.frustumCulled = false;
+    this._clodMesh.frustumCulled = false;
+    this._debrisMesh.frustumCulled = false;
+    this._logMesh.frustumCulled = false;
+
+    this.group.add(this._slabMesh, this._clodMesh, this._debrisMesh, this._logMesh);
+
+    const tmpColor = new THREE.Color();
+
+    // --- Layer A: 120 Large Fractured Snow Slab Blocks ---
+    const slabPalette = [0xffffff, 0xf2f8ff, 0xe4f1ff, 0xcbe3fa, 0xb0d3f5, 0x99c2ea];
+    this._slabs = new Array(SLAB_COUNT_ENHANCED);
+    for (let i = 0; i < SLAB_COUNT_ENHANCED; i++) {
+      // Golden-ratio quasi-random X distribution so classic mode's 65% prefix covers full width evenly
+      const u = (i * 0.61803398875 + 0.13) % 1.0;
+      const laneX = (u * 2.0 - 1.0) * 45.5 + (hash3(i, 1.3, 4.7) - 0.5) * 3.0;
+      const isFlatPlate = i % 3 !== 0; // Mix of flat fractured snowpack plates & chunky cubes
+      const baseScale = 2.0 + hash3(i, 2.7, 8.1) * 3.2; // 2.0..5.2m
+
+      const sx = baseScale * (isFlatPlate ? 0.92 + hash3(i, 3.1, 6.2) * 0.34 : 0.80 + hash3(i, 3.1, 6.2) * 0.32);
+      const sy = baseScale * (isFlatPlate ? 0.36 + hash3(i, 5.4, 2.9) * 0.24 : 0.72 + hash3(i, 5.4, 2.9) * 0.34);
+      const sz = baseScale * (isFlatPlate ? 0.78 + hash3(i, 7.8, 1.4) * 0.34 : 0.78 + hash3(i, 7.8, 1.4) * 0.32);
+
+      this._slabs[i] = {
+        laneX: clamp(laneX, -46.0, 46.0),
+        driftX: (hash3(i, 8.3, 2.1) - 0.5) * 4.5,
+        phase: (i * 0.61803398875 + hash3(i, 4.9, 7.3) * 0.2) % 1.0,
+        speed: 0.24 + hash3(i, 6.2, 3.5) * 0.20,
+        heightBias: 0.4 + hash3(i, 1.9, 9.4) * 2.4,
+        zBias: (hash3(i, 9.1, 5.2) - 0.5) * 3.8,
+        hopAmp: 0.6 + hash3(i, 3.7, 7.9) * 1.6,
+        hopFreq: 2.0 + hash3(i, 5.1, 1.8) * 1.8,
+        sx,
+        sy,
+        sz,
+        rotX: hash3(i, 2.2, 6.6) * Math.PI * 2,
+        rotY: hash3(i, 4.4, 8.8) * Math.PI * 2,
+        rotZ: hash3(i, 6.6, 2.2) * Math.PI * 2,
+        spinX: 1.6 + hash3(i, 7.3, 4.1) * 2.8,
+        spinY: (hash3(i, 2.8, 9.5) - 0.5) * 2.2,
+        spinZ: (hash3(i, 8.6, 3.3) - 0.5) * 2.2,
+      };
+
+      const hex = slabPalette[Math.floor(hash3(i, 9.7, 1.1) * slabPalette.length)];
+      tmpColor.setHex(hex);
+      this._slabMesh.setColorAt(i, tmpColor);
+    }
+    this._slabMesh.instanceColor.needsUpdate = true;
+
+    // --- Layer B: 100 Fast Leading Snow Clods & Bouncing Blocks ---
+    const clodPalette = [0xffffff, 0xedf7ff, 0xd8ecff, 0xbedbf8];
+    this._clods = new Array(CLOD_COUNT_ENHANCED);
+    for (let i = 0; i < CLOD_COUNT_ENHANCED; i++) {
+      const u = (i * 0.61803398875 + 0.37) % 1.0;
+      const laneX = (u * 2.0 - 1.0) * 45.0 + (hash3(i, 4.1, 7.2) - 0.5) * 3.5;
+      const s = 0.8 + hash3(i, 2.3, 9.4) * 1.3; // 0.8..2.1m
+
+      this._clods[i] = {
+        laneX: clamp(laneX, -46.0, 46.0),
+        driftX: (hash3(i, 8.1, 1.5) - 0.5) * 5.5,
+        phase: (i * 0.381966011 + hash3(i, 6.2, 3.7) * 0.25) % 1.0,
+        speed: 0.44 + hash3(i, 1.8, 5.4) * 0.36,
+        zStart: -2.0 - hash3(i, 5.7, 2.3) * 3.0,
+        reachZ: 9.0 + hash3(i, 7.6, 2.9) * 6.5, // races to -2..-16m ahead of pile core
+        bounceAmp: 0.95 + hash3(i, 3.2, 6.1) * 2.25,
+        bounceFreq: 2.0 + hash3(i, 9.0, 4.6) * 2.2,
+        sx: s * (0.80 + hash3(i, 1.2, 8.3) * 0.44),
+        sy: s * (0.64 + hash3(i, 5.5, 2.1) * 0.42),
+        sz: s * (0.78 + hash3(i, 3.8, 7.7) * 0.44),
+        rotX: hash3(i, 1.5, 4.9) * Math.PI * 2,
+        rotY: hash3(i, 3.5, 6.9) * Math.PI * 2,
+        rotZ: hash3(i, 5.5, 8.9) * Math.PI * 2,
+        spinX: 3.4 + hash3(i, 2.9, 4.3) * 4.8,
+        spinY: (hash3(i, 6.4, 8.1) - 0.5) * 4.6,
+        spinZ: (hash3(i, 7.1, 3.5) - 0.5) * 4.4,
+      };
+
+      const hex = clodPalette[Math.floor(hash3(i, 3.3, 8.7) * clodPalette.length)];
+      tmpColor.setHex(hex);
+      this._clodMesh.setColorAt(i, tmpColor);
+    }
+    this._clodMesh.instanceColor.needsUpdate = true;
+
+    // --- Layer C: 34 Contrast Debris Blocks (Glacial Ice Slabs & Alpine Slate Rocks) ---
+    const rockColors = [0x48596e, 0x5e7188, 0x3e4d60, 0x52657b];
+    const iceColors = [0x6ec8ff, 0x3e9de0, 0x57b8f5, 0x82d6ff];
+    this._debris = new Array(DEBRIS_COUNT_ENHANCED);
+    for (let i = 0; i < DEBRIS_COUNT_ENHANCED; i++) {
+      const isIce = i % 2 === 1;
+      const isToeRunner = i % 3 === 0; // 1/3 bouncing out at toe, 2/3 tumbling through mid/lower pile
+      const u = (i * 0.61803398875 + 0.61) % 1.0;
+      const laneX = (u * 2.0 - 1.0) * 41.0 + (hash3(i, 7.4, 2.6) - 0.5) * 3.5;
+      const s = 0.9 + hash3(i, 4.3, 8.9) * 1.7; // 0.9..2.6m
+
+      this._debris[i] = {
+        isIce,
+        isToeRunner,
+        laneX: clamp(laneX, -42.0, 42.0),
+        driftX: (hash3(i, 6.1, 9.2) - 0.5) * 4.0,
+        phase: (i * 0.754877666 + hash3(i, 2.1, 5.9) * 0.2) % 1.0,
+        speed: isToeRunner ? 0.38 + hash3(i, 3.4, 7.8) * 0.28 : 0.25 + hash3(i, 3.4, 7.8) * 0.18,
+        bounceAmp: 0.9 + hash3(i, 8.2, 1.9) * 1.9,
+        bounceFreq: 1.8 + hash3(i, 5.3, 6.4) * 1.7,
+        sx: s * (0.82 + hash3(i, 9.1, 3.2) * 0.45),
+        sy: s * (isIce ? 0.52 + hash3(i, 2.4, 6.8) * 0.36 : 0.72 + hash3(i, 2.4, 6.8) * 0.36),
+        sz: s * (0.80 + hash3(i, 6.7, 1.5) * 0.44),
+        rotX: hash3(i, 4.1, 2.3) * Math.PI * 2,
+        rotY: hash3(i, 6.1, 4.3) * Math.PI * 2,
+        rotZ: hash3(i, 8.1, 6.3) * Math.PI * 2,
+        spinX: 2.2 + hash3(i, 5.8, 3.1) * 3.8,
+        spinY: (hash3(i, 1.9, 7.4) - 0.5) * 3.4,
+        spinZ: (hash3(i, 4.2, 8.6) - 0.5) * 3.4,
+      };
+
+      const palette = isIce ? iceColors : rockColors;
+      tmpColor.setHex(palette[Math.floor(hash3(i, 8.8, 4.4) * palette.length)]);
+      this._debrisMesh.setColorAt(i, tmpColor);
+    }
+    this._debrisMesh.instanceColor.needsUpdate = true;
+
+    // --- Layer D: 12 Snapped Pine Logs / Uprooted Timber ---
+    const barkColors = [0x5a3d28, 0x4f3522, 0x67462e, 0x543824];
+    this._logs = new Array(LOG_COUNT_ENHANCED);
+    for (let i = 0; i < LOG_COUNT_ENHANCED; i++) {
+      const u = (i * 0.61803398875 + 0.29) % 1.0;
+      const laneX = (u * 2.0 - 1.0) * 37.0 + (hash3(i, 2.9, 6.1) - 0.5) * 3.5;
+      // Base geometry is 6.0m long -> uniform scale 0.75..1.33 yields 4.5..8.0m logs
+      const uniformScale = 0.75 + hash3(i, 5.3, 1.7) * 0.58;
+
+      this._logs[i] = {
+        laneX: clamp(laneX, -38.0, 38.0),
+        driftX: (hash3(i, 7.2, 4.8) - 0.5) * 3.6,
+        phase: (i / LOG_COUNT_ENHANCED + hash3(i, 3.6, 8.2) * 0.12) % 1.0,
+        speed: 0.21 + hash3(i, 4.4, 9.1) * 0.14,
+        scale: uniformScale,
+        heightOffset: 1.4 + hash3(i, 8.5, 2.7) * 1.8,
+        rotX: hash3(i, 1.1, 7.7) * Math.PI * 2,
+        rotY: hash3(i, 3.3, 5.5) * Math.PI * 2,
+        rotZ: Math.PI * 0.35 + (hash3(i, 6.6, 2.2) - 0.5) * 1.4,
+        spinX: 1.4 + hash3(i, 9.3, 3.8) * 2.1,
+        spinY: (hash3(i, 2.5, 6.4) - 0.5) * 2.4,
+        spinZ: (hash3(i, 7.8, 1.9) - 0.5) * 2.8,
+      };
+
+      tmpColor.setHex(barkColors[i % barkColors.length]);
+      this._logMesh.setColorAt(i, tmpColor);
+    }
+    this._logMesh.instanceColor.needsUpdate = true;
+  }
+
+  /**
+   * 3. Tight Crisp Impact Powder Kicks (ONLY small secondary bursts at the bottom toe,
+   * NO translucent mist curtain or blurry giant cloud sprites).
+   */
+  _buildImpactPowderKicks() {
+    this._puffTex = createCrispSnowPuffTexture();
+    this._textures.push(this._puffTex);
+
+    const positions = new Float32Array(SPRAY_COUNT_ENHANCED * 3);
+    this._spray = new Array(SPRAY_COUNT_ENHANCED);
+
+    for (let i = 0; i < SPRAY_COUNT_ENHANCED; i++) {
+      const u = (i * 0.61803398875 + 0.73) % 1.0;
+      const laneX = (u * 2.0 - 1.0) * 44.0 + (hash3(i, 3.7, 8.5) - 0.5) * 3.0;
+      this._spray[i] = {
+        laneX: clamp(laneX, -45.0, 45.0),
+        driftX: (hash3(i, 6.3, 1.9) - 0.5) * 3.8,
+        zOrigin: -5.0 - hash3(i, 2.4, 7.1) * 7.5,
+        zKick: 3.5 + hash3(i, 8.9, 4.2) * 4.5,
+        yPeak: 1.6 + hash3(i, 5.1, 3.3) * 2.6,
+        phase: hash3(i, 9.4, 6.6),
+        speed: 0.72 + hash3(i, 1.6, 4.8) * 0.58,
+      };
+    }
+
+    const geo = new THREE.BufferGeometry();
+    this._sprayPosAttr = new THREE.BufferAttribute(positions, 3);
+    this._sprayPosAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this._sprayPosAttr);
+    this._geometries.push(geo);
+    this._sprayGeo = geo;
+
+    this._sprayMat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      map: this._puffTex,
+      size: 4.5,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      alphaTest: 0.04,
+    });
+    this._materials.push(this._sprayMat);
+
+    this._sprayPoints = new THREE.Points(geo, this._sprayMat);
+    this._sprayPoints.name = 'avalanche_toe_powder_kicks';
+    this._sprayPoints.frustumCulled = false;
+    this.group.add(this._sprayPoints);
   }
 
   _sampleGroundY(x, z) {
@@ -853,7 +758,7 @@ export class Avalanche {
   _updateGroundOffsets(dt, snap = false) {
     const cosY = Math.cos(this._currentYaw);
     const sinY = Math.sin(this._currentYaw);
-    const blend = snap ? 1.0 : 1.0 - Math.exp(-7.5 * dt);
+    const blend = snap ? 1.0 : 1.0 - Math.exp(-8.0 * dt);
 
     for (let i = 0; i < GROUND_SAMPLE_COUNT; i++) {
       const lx = -GROUND_HALF_SPAN + i * GROUND_STEP;
@@ -866,141 +771,300 @@ export class Avalanche {
     }
   }
 
-  _updateBillows(dt, animIntensity) {
-    const active = this._activeBillowCount;
-    const speedMul = (0.72 + this.flowSpeed * 0.28) * (0.85 + animIntensity * 0.35);
+  /**
+   * Conforms the 319-vertex solid snow-pile base mound smoothly to terrain columns
+   * and applies a living forward-heaving surge undulation along the front tongue.
+   */
+  _updateSolidMound(animIntensity) {
+    const cols = MOUND_SEGS_X + 1;
+    const rows = MOUND_SEGS_Z + 1;
 
-    for (let i = 0; i < this._billows.length; i++) {
-      const b = this._billows[i];
-      if (i >= active) {
-        b.sprite.visible = false;
-        continue;
-      }
-      b.sprite.visible = true;
-
-      b.life += b.speed * speedMul * dt;
-      if (b.life >= 1.0) b.life -= Math.floor(b.life);
-
-      const t = b.life;
-      const easeOut = 1.0 - (1.0 - t) * (1.0 - t);
-      const groundY = this._sampleGroundOffsetLocal(b.baseX);
-
-      // Erupt upward from the lobe crest, arc forward (-Z), expand 1.0->2.1x, fade gently
-      const x = b.baseX + b.driftX * t + Math.sin(this.time * 1.4 + i) * 1.4 * t;
-      const z = b.baseZ - easeOut * b.surgeForward;
-      const y = groundY + b.baseY + Math.sin(t * Math.PI * 0.88) * b.arcLift + z * this._slopeGrade;
-
-      const scale = b.baseSize * (1.0 + t * 1.10);
-      b.sprite.position.set(x, y, z);
-      b.sprite.scale.set(scale * 1.12, scale * 0.94, 1.0);
-
-      b.mat.rotation += b.spinDir * b.spinSpeed * (0.7 + animIntensity * 0.6) * dt;
-      const fade = Math.sin(t * Math.PI);
-      b.mat.opacity = b.baseOpacity * fade * this._billowOpacityScale * (0.78 + animIntensity * 0.34);
+    for (let ix = 0; ix < cols; ix++) {
+      const xn = (ix / MOUND_SEGS_X) * 2.0 - 1.0;
+      this._colGroundY[ix] = this._sampleGroundOffsetLocal(xn * MOUND_HALF_WIDTH);
     }
+
+    const posArr = this._moundPosAttr.array;
+    const baseX = this._moundBaseX;
+    const baseY = this._moundBaseY;
+    const baseZ = this._moundBaseZ;
+    const surgeAmp = this._moundSurgeAmp;
+    const surgePhase = this._moundSurgePhase;
+    const grade = this._slopeGrade;
+    const heaveScale = 0.72 + animIntensity * 0.58;
+    const phaseA = this.flowPhase * 1.85;
+    const phaseB = this.flowPhase * 3.1;
+
+    for (let iz = 0; iz < rows; iz++) {
+      const rowOffset = iz * cols;
+      for (let ix = 0; ix < cols; ix++) {
+        const idx = rowOffset + ix;
+        const amp = surgeAmp[idx];
+        const ph = surgePhase[idx];
+
+        const heave = amp > 0.001
+          ? (Math.sin(phaseA + ph) * 0.70 + Math.cos(phaseB - ph * 1.35) * 0.30) * amp * heaveScale
+          : 0.0;
+
+        const x = baseX[idx];
+        const z = baseZ[idx] - heave * 1.45;
+        const y = this._colGroundY[ix] + baseY[idx] + heave * 0.72 + z * grade;
+
+        const p3 = idx * 3;
+        posArr[p3] = x;
+        posArr[p3 + 1] = y;
+        posArr[p3 + 2] = z;
+      }
+    }
+
+    this._moundPosAttr.needsUpdate = true;
   }
 
-  _updateClods(dt, animIntensity) {
-    const speedMul = 0.78 + this.flowSpeed * 0.26 + animIntensity * 0.42;
+  /**
+   * Updates all 4 InstancedMesh granular-flow layers with zero heap allocations.
+   */
+  _updateInstancedLayers(dt, animIntensity) {
+    const grade = this._slopeGrade;
+    const cosY = Math.cos(this._currentYaw);
+    const sinY = Math.sin(this._currentYaw);
+    const speedMul = 0.72 + this.flowSpeed * 0.34 + animIntensity * 0.40;
 
-    for (let i = 0; i < CLOD_COUNT; i++) {
+    const pos = this._dummyPos;
+    const quat = this._dummyQuat;
+    const euler = this._dummyEuler;
+    const scale = this._dummyScale;
+    const mat = this._dummyMat;
+
+    // --- Layer A: Large Fractured Snow Slab Blocks ---
+    const slabCount = this._slabMesh.count;
+    for (let i = 0; i < slabCount; i++) {
+      const s = this._slabs[i];
+      s.phase += s.speed * speedMul * dt;
+      if (s.phase >= 1.0) s.phase -= Math.floor(s.phase);
+
+      const t = s.phase;
+      const x = s.laneX + s.driftX * t;
+      const xn = clamp(x / MOUND_HALF_WIDTH, -1.0, 1.0);
+      const arch = evalArchFactor(xn);
+      const lobe = evalLobeFactor(xn);
+      const horseshoe = evalHorseshoeZ(xn);
+
+      // Piecewise downhill cascade along the snow-pile crest & front face
+      let zLocal;
+      let hAboveGround;
+      if (t < 0.26) {
+        const u = t / 0.26;
+        zLocal = 19.5 - u * u * 14.0;
+        hAboveGround = (0.56 + 0.45 * Math.sin(u * Math.PI * 0.5)) * (MOUND_APEX_HEIGHT + lobe * 3.0) * arch;
+      } else if (t < 0.80) {
+        const u = (t - 0.26) / 0.54;
+        const accel = u * (0.64 + 0.36 * u);
+        zLocal = 5.5 - accel * 13.8 - lobe * 4.8 * u;
+        const drop = Math.cos(u * Math.PI * 0.5);
+        hAboveGround = (0.14 + 0.87 * Math.pow(drop, 1.18)) * (MOUND_APEX_HEIGHT + lobe * 3.0) * arch;
+      } else {
+        const u = (t - 0.80) / 0.20;
+        zLocal = -8.3 - lobe * 4.8 - u * 4.4;
+        hAboveGround = (1.0 - u * 0.70) * 2.8 * arch;
+      }
+
+      const z = zLocal + horseshoe + s.zBias;
+      const groundY = this._sampleGroundOffsetLocal(x);
+      const bounce = Math.abs(Math.sin(t * Math.PI * s.hopFreq)) * s.hopAmp * (t > 0.22 ? 1.0 : 0.35);
+      const y = groundY + hAboveGround + s.heightBias * arch + bounce + z * grade;
+
+      // Smooth scale-in at crown & bury scale-out at toe (no abrupt popping)
+      const fadeIn = t < 0.10 ? t / 0.10 : 1.0;
+      const fadeOut = t > 0.88 ? (1.0 - t) / 0.12 : 1.0;
+      const lifeScale = Math.max(0.01, fadeIn * fadeOut);
+
+      // Head-over-heels downhill tumble (negative rotX pitches forward toward -Z)
+      const tumbleBoost = t > 0.24 ? 1.35 : 0.65;
+      s.rotX -= s.spinX * speedMul * tumbleBoost * dt;
+      s.rotY += s.spinY * speedMul * dt;
+      s.rotZ += s.spinZ * speedMul * dt;
+
+      pos.set(x, y, z);
+      euler.set(s.rotX, s.rotY, s.rotZ);
+      quat.setFromEuler(euler);
+      scale.set(s.sx * lifeScale, s.sy * lifeScale, s.sz * lifeScale);
+      mat.compose(pos, quat, scale);
+      this._slabMesh.setMatrixAt(i, mat);
+    }
+    this._slabMesh.instanceMatrix.needsUpdate = true;
+
+    // --- Layer B: Fast Leading Snow Clods & Bouncing Blocks (real terrain height) ---
+    const clodCount = this._clodMesh.count;
+    for (let i = 0; i < clodCount; i++) {
       const c = this._clods[i];
       c.phase += c.speed * speedMul * dt;
       if (c.phase >= 1.0) c.phase -= Math.floor(c.phase);
 
       const t = c.phase;
       const x = c.laneX + c.driftX * t;
-      const xn = clamp(x / 54.0, -1.0, 1.0);
-      const zBase = xn * xn * 17.0 - 2.0;
-      const z = zBase - t * c.reachZ;
-      const groundY = this._sampleGroundOffsetLocal(x);
+      const xn = clamp(x / MOUND_HALF_WIDTH, -1.0, 1.0);
+      const lobe = evalLobeFactor(xn);
+      const horseshoe = evalHorseshoeZ(xn);
 
-      // Bounce low along the terrain contour right at the toe of the lobes
-      const hop = Math.abs(Math.sin(t * Math.PI * c.bounceFreq)) * c.bounceAmp * (1.0 - t * 0.45);
-      const y = groundY + z * this._slopeGrade + hop + c.scaleY * 0.42;
+      // Racing ahead along the leading debris tongue (zOff -2..-16m ahead of pile core)
+      const z = c.zStart + horseshoe - lobe * 4.5 - t * c.reachZ;
+
+      // Sample real world terrain height directly underneath this bouncing block
+      const wx = this._currentX + x * cosY + z * sinY;
+      const wz = this.z - x * sinY + z * cosY;
+      const localGroundY = this._sampleGroundY(wx, wz) - this._currentY;
+
+      // Crisp parabolic hop arcs decaying gently as the block runs out ahead
+      const hopU = (t * c.bounceFreq) % 1.0;
+      const parabola = 4.0 * hopU * (1.0 - hopU);
+      const hopHeight = parabola * c.bounceAmp * (1.0 - t * 0.36);
+
+      const fadeIn = t < 0.08 ? t / 0.08 : 1.0;
+      const fadeOut = t > 0.88 ? (1.0 - t) / 0.12 : 1.0;
+      const lifeScale = Math.max(0.01, fadeIn * fadeOut);
+      const y = localGroundY + hopHeight + c.sy * 0.44 * lifeScale;
 
       c.rotX -= c.spinX * speedMul * dt;
-      c.rotY += c.spinY * dt;
-      c.rotZ += c.spinZ * dt;
+      c.rotY += c.spinY * speedMul * dt;
+      c.rotZ += c.spinZ * speedMul * dt;
 
-      this._tmpPos.set(x, y, z);
-      this._tmpEuler.set(c.rotX, c.rotY, c.rotZ);
-      this._tmpQuat.setFromEuler(this._tmpEuler);
-      this._tmpScale.set(c.scaleX, c.scaleY, c.scaleZ);
-      this._tmpMat4.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
+      pos.set(x, y, z);
+      euler.set(c.rotX, c.rotY, c.rotZ);
+      quat.setFromEuler(euler);
+      scale.set(c.sx * lifeScale, c.sy * lifeScale, c.sz * lifeScale);
+      mat.compose(pos, quat, scale);
+      this._clodMesh.setMatrixAt(i, mat);
+    }
+    this._clodMesh.instanceMatrix.needsUpdate = true;
 
-      if (c.isIce) {
-        this._iceClods.setMatrixAt(c.instIdx, this._tmpMat4);
+    // --- Layer C: Contrast Debris Blocks (Glacial Ice Slabs & Alpine Slate Rocks) ---
+    const debrisCount = this._debrisMesh.count;
+    for (let i = 0; i < debrisCount; i++) {
+      const d = this._debris[i];
+      d.phase += d.speed * speedMul * dt;
+      if (d.phase >= 1.0) d.phase -= Math.floor(d.phase);
+
+      const t = d.phase;
+      const x = d.laneX + d.driftX * t;
+      const xn = clamp(x / MOUND_HALF_WIDTH, -1.0, 1.0);
+      const arch = evalArchFactor(xn);
+      const lobe = evalLobeFactor(xn);
+      const horseshoe = evalHorseshoeZ(xn);
+
+      let z;
+      let y;
+      if (d.isToeRunner) {
+        // Heavy rocks & glacier ice crashing out ahead at the rubble toe on real ground
+        z = -4.2 + horseshoe - lobe * 4.6 - t * 11.2;
+        const wx = this._currentX + x * cosY + z * sinY;
+        const wz = this.z - x * sinY + z * cosY;
+        const localGroundY = this._sampleGroundY(wx, wz) - this._currentY;
+        const hopU = (t * d.bounceFreq) % 1.0;
+        const parabola = 4.0 * hopU * (1.0 - hopU);
+        y = localGroundY + parabola * d.bounceAmp * (1.0 - t * 0.3) + d.sy * 0.45;
       } else {
-        this._snowClods.setMatrixAt(c.instIdx, this._tmpMat4);
+        // Tumbling visibly down the middle & lower front snow wall for crisp contrast
+        const accel = t * (0.60 + 0.40 * t);
+        z = 8.0 - accel * 18.5 - lobe * 4.5 * t + horseshoe;
+        const drop = Math.cos(Math.min(1.0, t * 1.08) * Math.PI * 0.5);
+        const hWall = (0.08 + 0.88 * Math.pow(Math.max(0.0, drop), 1.15)) * (MOUND_APEX_HEIGHT + lobe * 2.5) * arch;
+        const groundY = this._sampleGroundOffsetLocal(x);
+        const hop = Math.abs(Math.sin(t * Math.PI * d.bounceFreq)) * d.bounceAmp * 0.65;
+        y = groundY + hWall + hop + d.sy * 0.5 + z * grade;
       }
+
+      const fadeIn = t < 0.08 ? t / 0.08 : 1.0;
+      const fadeOut = t > 0.89 ? (1.0 - t) / 0.11 : 1.0;
+      const lifeScale = Math.max(0.01, fadeIn * fadeOut);
+
+      d.rotX -= d.spinX * speedMul * dt;
+      d.rotY += d.spinY * speedMul * dt;
+      d.rotZ += d.spinZ * speedMul * dt;
+
+      pos.set(x, y, z);
+      euler.set(d.rotX, d.rotY, d.rotZ);
+      quat.setFromEuler(euler);
+      scale.set(d.sx * lifeScale, d.sy * lifeScale, d.sz * lifeScale);
+      mat.compose(pos, quat, scale);
+      this._debrisMesh.setMatrixAt(i, mat);
     }
+    this._debrisMesh.instanceMatrix.needsUpdate = true;
 
-    this._snowClods.instanceMatrix.needsUpdate = true;
-    this._iceClods.instanceMatrix.needsUpdate = true;
-  }
+    // --- Layer D: Snapped Pine Logs / Uprooted Timber ---
+    const logCount = this._logMesh.count;
+    for (let i = 0; i < logCount; i++) {
+      const l = this._logs[i];
+      l.phase += l.speed * speedMul * dt;
+      if (l.phase >= 1.0) l.phase -= Math.floor(l.phase);
 
-  _updateSpindrift(dt, animIntensity) {
-    const arr = this._spindriftPosAttr.array;
-    const speedMul = 0.72 + animIntensity * 1.15;
-    const lenMul = 0.85 + animIntensity * 1.25;
-    const activeStreaks = this.graphicsMode === 'enhanced' ? SPINDRIFT_COUNT : 92;
+      const t = l.phase;
+      const x = l.laneX + l.driftX * t;
+      const xn = clamp(x / MOUND_HALF_WIDTH, -1.0, 1.0);
+      const arch = evalArchFactor(xn);
+      const lobe = evalLobeFactor(xn);
+      const horseshoe = evalHorseshoeZ(xn);
 
-    for (let i = 0; i < SPINDRIFT_COUNT; i++) {
-      const idx = i * 6;
-      if (i >= activeStreaks) {
-        arr[idx] = arr[idx + 1] = arr[idx + 2] = 0;
-        arr[idx + 3] = arr[idx + 4] = arr[idx + 5] = 0;
-        continue;
-      }
-
-      let distAhead = this._driftZ[i] + this._driftSpeed[i] * speedMul * dt;
-      if (distAhead > 34.0) {
-        distAhead = 8.0 + (distAhead - 34.0) % 26.0;
-      }
-      this._driftZ[i] = distAhead;
-
-      const x = this._driftX[i] + Math.sin(this.time * 2.4 + this._driftPhase[i]) * 1.6;
-      const xn = clamp(x / 54.0, -1.0, 1.0);
-      const zHead = -(distAhead - xn * xn * 10.5);
-      const len = this._driftLen[i] * lenMul;
-      const zTail = zHead + len;
-
+      // Pitching & rolling across the crest and steep front rubble of the avalanche
+      const accel = t * (0.62 + 0.38 * t);
+      const z = 11.0 - accel * 21.5 - lobe * 4.6 * t + horseshoe;
+      const drop = Math.cos(Math.min(1.0, t * 1.04) * Math.PI * 0.5);
+      const hWall = (0.14 + 0.90 * Math.pow(Math.max(0.0, drop), 1.1)) * (MOUND_APEX_HEIGHT + lobe * 2.8) * arch;
       const groundY = this._sampleGroundOffsetLocal(x);
-      const yBase = groundY + this._driftYOff[i];
+      const pitchBounce = Math.abs(Math.sin(t * Math.PI * 2.2 + i)) * 1.45;
+      const y = groundY + hWall + l.heightOffset + pitchBounce + z * grade;
 
-      arr[idx] = x;
-      arr[idx + 1] = yBase + zHead * this._slopeGrade;
-      arr[idx + 2] = zHead;
+      const fadeIn = t < 0.10 ? t / 0.10 : 1.0;
+      const fadeOut = t > 0.88 ? (1.0 - t) / 0.12 : 1.0;
+      const s = Math.max(0.01, l.scale * fadeIn * fadeOut);
 
-      arr[idx + 3] = x * 1.006;
-      arr[idx + 4] = yBase + zTail * this._slopeGrade + 0.14;
-      arr[idx + 5] = zTail;
+      l.rotX -= l.spinX * speedMul * dt;
+      l.rotY += l.spinY * speedMul * dt;
+      l.rotZ += l.spinZ * speedMul * dt;
+
+      pos.set(x, y, z);
+      euler.set(l.rotX, l.rotY, l.rotZ);
+      quat.setFromEuler(euler);
+      scale.set(s, s, s);
+      mat.compose(pos, quat, scale);
+      this._logMesh.setMatrixAt(i, mat);
     }
-
-    this._spindriftPosAttr.needsUpdate = true;
-    const baseOp = this.graphicsMode === 'enhanced' ? 0.24 : 0.18;
-    this._spindriftMat.opacity = clamp(baseOp + animIntensity * 0.46, 0.15, 0.78);
+    this._logMesh.instanceMatrix.needsUpdate = true;
   }
 
-  _syncShaderUniforms(animIntensity) {
-    for (let i = 0; i < this._shellMats.length; i++) {
-      const u = this._shellMats[i].uniforms;
-      u.uTime.value = this.time;
-      u.uFlowPhase.value = this.flowPhase;
-      u.uIntensity.value = animIntensity;
-      u.uSlopeGrade.value = this._slopeGrade;
-      u.uSunDir.value.copy(this._sunDir);
-      u.uFogColor.value.copy(this._fogColor);
-      u.uFogDensity.value = this._fogDensity;
+  /**
+   * Updates localized crisp white snow-puff kicks along the ground-impact toe.
+   */
+  _updateImpactPowderKicks(dt, animIntensity) {
+    const arr = this._sprayPosAttr.array;
+    const activeCount = this._activeSprayCount;
+    const speedMul = 0.78 + this.flowSpeed * 0.34 + animIntensity * 0.45;
+    const grade = this._slopeGrade;
+
+    for (let i = 0; i < activeCount; i++) {
+      const p = this._spray[i];
+      p.phase += p.speed * speedMul * dt;
+      if (p.phase >= 1.0) p.phase -= Math.floor(p.phase);
+
+      const t = p.phase;
+      const x = p.laneX + p.driftX * t;
+      const xn = clamp(x / MOUND_HALF_WIDTH, -1.0, 1.0);
+      const lobe = evalLobeFactor(xn);
+      const horseshoe = evalHorseshoeZ(xn);
+
+      // Kick forward & upward right from where leading snow blocks slam into the slope
+      const z = p.zOrigin + horseshoe - lobe * 4.6 - t * p.zKick;
+      const groundY = this._sampleGroundOffsetLocal(x);
+      const kickArc = 4.0 * t * (1.0 - t); // crisp ballistic burst up & down
+      const y = groundY + 0.45 + kickArc * p.yPeak * (0.8 + animIntensity * 0.35) + z * grade;
+
+      const idx = i * 3;
+      arr[idx] = x;
+      arr[idx + 1] = y;
+      arr[idx + 2] = z;
     }
 
-    const su = this._skirtMat.uniforms;
-    su.uFlowPhase.value = this.flowPhase;
-    su.uIntensity.value = animIntensity;
-    su.uSlopeGrade.value = this._slopeGrade;
-    su.uFogColor.value.copy(this._fogColor);
-    su.uFogDensity.value = this._fogDensity;
+    this._sprayPosAttr.needsUpdate = true;
+    this._sprayMat.opacity = clamp(0.68 + animIntensity * 0.24, 0.58, 0.92);
   }
 
   setSunDirection(dir) {
@@ -1013,20 +1077,21 @@ export class Avalanche {
     }
   }
 
-  reset(playerZ = 0, startGap = 48) {
+  reset(playerZ = 0, startGap = 36) {
     this._slopeGrade = this.terrain?.map?.slopeGrade ?? WORLD.SLOPE_GRADE;
     this.gap = clamp(startGap, 18, 96);
     this.prevGap = this.gap;
     this.z = playerZ + this.gap;
-    this.intensity = clamp(1 - (this.gap - 20) / 55, 0, 1);
+    this.intensity = clamp(1 - (this.gap - 20) / 54, 0, 1);
     this.time = 0;
     this.introTime = 0;
-    this.flowSpeed = 1.65;
+    this.flowSpeed = 1.8;
     this.flowPhase = 0;
 
-    const targetX = typeof this.terrain?.getValleyCenterX === 'function'
-      ? this.terrain.getValleyCenterX(this.z)
-      : 0;
+    const targetX =
+      typeof this.terrain?.getValleyCenterX === 'function'
+        ? this.terrain.getValleyCenterX(this.z)
+        : 0;
     const targetY = this._sampleGroundY(targetX, this.z);
 
     this._currentX = targetX;
@@ -1034,17 +1099,17 @@ export class Avalanche {
     this._initialized = true;
     this.group.position.set(targetX, targetY, this.z);
 
-    const xAhead = typeof this.terrain?.getValleyCenterX === 'function'
-      ? this.terrain.getValleyCenterX(this.z - 12)
-      : targetX;
+    const xAhead =
+      typeof this.terrain?.getValleyCenterX === 'function'
+        ? this.terrain.getValleyCenterX(this.z - 12)
+        : targetX;
     this._currentYaw = Math.atan2(xAhead - targetX, -12) * 0.35;
     this.group.rotation.set(0, this._currentYaw, 0);
 
     this._updateGroundOffsets(0, true);
-    this._syncShaderUniforms(this.intensity);
-    this._updateBillows(0, this.intensity);
-    this._updateClods(0, this.intensity);
-    this._updateSpindrift(0, this.intensity);
+    this._updateSolidMound(this.intensity);
+    this._updateInstancedLayers(0, this.intensity);
+    this._updateImpactPowderKicks(0, this.intensity);
 
     this.setVisible(true);
   }
@@ -1059,13 +1124,18 @@ export class Avalanche {
     this.graphicsMode = next;
     const isEnhanced = next === 'enhanced';
 
-    this._activeBillowCount = isEnhanced ? BILLOW_POOL_ENHANCED : BILLOW_POOL_CLASSIC;
-    this._billowOpacityScale = isEnhanced ? 1.0 : 0.72;
+    this._slabMesh.count = isEnhanced ? SLAB_COUNT_ENHANCED : SLAB_COUNT_CLASSIC;
+    this._clodMesh.count = isEnhanced ? CLOD_COUNT_ENHANCED : CLOD_COUNT_CLASSIC;
+    this._debrisMesh.count = isEnhanced ? DEBRIS_COUNT_ENHANCED : DEBRIS_COUNT_CLASSIC;
+    this._logMesh.count = isEnhanced ? LOG_COUNT_ENHANCED : LOG_COUNT_CLASSIC;
 
-    for (let i = 0; i < this._shellMats.length; i++) {
-      this._shellMats[i].uniforms.uOpacityScale.value = isEnhanced ? 1.0 : 0.88;
+    this._activeSprayCount = isEnhanced ? SPRAY_COUNT_ENHANCED : SPRAY_COUNT_CLASSIC;
+    this._sprayGeo.setDrawRange(0, this._activeSprayCount);
+
+    if (this._initialized) {
+      this._updateInstancedLayers(0, this.intensity);
+      this._updateImpactPowderKicks(0, this.intensity);
     }
-    this._skirtMat.uniforms.uOpacityScale.value = isEnhanced ? 1.0 : 0.76;
   }
 
   update(dt, playerPos, playerSpeed = 0, opts = {}) {
@@ -1088,9 +1158,6 @@ export class Avalanche {
     } else if (this.scene?.fog?.color) {
       this._fogColor.copy(this.scene.fog.color);
     }
-    if (typeof this.scene?.fog?.density === 'number') {
-      this._fogDensity = this.scene.fog.density;
-    }
 
     this._slopeGrade = this.terrain?.map?.slopeGrade ?? WORLD.SLOPE_GRADE;
     const pZ = playerPos && Number.isFinite(playerPos.z) ? playerPos.z : 0;
@@ -1100,49 +1167,59 @@ export class Avalanche {
       this.reset(pZ, this.gap);
     }
 
-    // Distance dynamics: thrilling chase across intro, slow, fast, and crash states
-    let targetGap = 48;
-    let lerpRate = 1.0;
+    // Distance dynamics across intro, crash, slow cruise, and high-speed riding
+    let targetGap = 46;
+    let lerpRate = 1.05;
 
     if (isIntro) {
+      // Start around ~34m behind and rush menacingly to ~22-25m to fill camera view
+      if (this.introTime === 0 && this.gap > 35.0) {
+        this.gap = 34.5;
+      }
       this.introTime += safeDt;
-      targetGap = 35 + 8.5 * Math.exp(-this.introTime * 0.24) + Math.sin(this.time * 0.95) * 1.1;
-      lerpRate = 1.25;
+      targetGap = 22.4 + 11.6 * Math.exp(-this.introTime * 0.95) + Math.sin(this.time * 1.15) * 0.7;
+      lerpRate = 2.6;
     } else if (isCrashed) {
-      targetGap = 21 + Math.sin(this.time * 2.2) * 1.2;
-      lerpRate = 1.9;
+      targetGap = 20.5 + Math.sin(this.time * 2.2) * 1.0;
+      lerpRate = 2.1;
     } else if (speed < 18) {
       const t = speed / 18;
-      targetGap = 22 + t * 9; // 22..31m menacing surge
-      lerpRate = 1.45;
+      targetGap = 20.5 + t * 7.5; // 20.5..28m menacing surge
+      lerpRate = 1.55;
     } else if (speed < 45) {
       const t = (speed - 18) / (45 - 18);
-      targetGap = 31 + t * 25; // 31..56m
-      lerpRate = 1.05;
+      targetGap = 28 + t * 26; // 28..54m
+      lerpRate = 1.1;
     } else {
       const t = clamp((speed - 45) / 30, 0, 1);
-      targetGap = 56 + t * 22; // 56..78m pushed back by fast riding
-      lerpRate = 0.9;
+      targetGap = 54 + t * 20; // 54..74m pushed back by fast riding
+      lerpRate = 0.95;
     }
 
     this.prevGap = this.gap;
     const gapBlend = 1 - Math.exp(-lerpRate * safeDt);
     this.gap = clamp(this.gap + (targetGap - this.gap) * gapBlend, 18, 96);
     this.z = pZ + this.gap;
-    this.intensity = clamp(1 - (this.gap - 20) / 55, 0, 1);
+    this.intensity = clamp(1 - (this.gap - 20) / 54, 0, 1);
 
-    // Real integrated surge flow velocity & rolling vortex phase
+    // Real integrated granular downhill flow velocity & phase
     const closingRate = safeDt > 1e-4 ? clamp((this.prevGap - this.gap) / safeDt, -12, 24) : 0;
-    const slopePressure = clamp(this._slopeGrade / 0.215, 0.85, 1.35);
-    const animIntensity = isIntro ? Math.max(this.intensity, 0.88) : isCrashed ? Math.max(this.intensity, 0.92) : this.intensity;
-    const targetFlowSpeed = (1.15 + animIntensity * 1.55 + Math.max(0, closingRate) * 0.08) * slopePressure;
-    this.flowSpeed += (targetFlowSpeed - this.flowSpeed) * (1 - Math.exp(-3.5 * safeDt));
+    const slopePressure = clamp(this._slopeGrade / 0.215, 0.85, 1.38);
+    const animIntensity = isIntro
+      ? Math.max(this.intensity, 0.90)
+      : isCrashed
+        ? Math.max(this.intensity, 0.94)
+        : this.intensity;
+    const targetFlowSpeed =
+      (1.25 + animIntensity * 1.65 + Math.max(0, closingRate) * 0.10) * slopePressure;
+    this.flowSpeed += (targetFlowSpeed - this.flowSpeed) * (1 - Math.exp(-3.8 * safeDt));
     this.flowPhase += this.flowSpeed * safeDt;
 
     // Track valley centerline smoothly & hug ground elevation
-    const targetX = typeof this.terrain?.getValleyCenterX === 'function'
-      ? this.terrain.getValleyCenterX(this.z)
-      : 0;
+    const targetX =
+      typeof this.terrain?.getValleyCenterX === 'function'
+        ? this.terrain.getValleyCenterX(this.z)
+        : 0;
     const targetY = this._sampleGroundY(targetX, this.z);
 
     const posBlend = 1 - Math.exp(-5.0 * safeDt);
@@ -1150,19 +1227,19 @@ export class Avalanche {
     this._currentY += (targetY - this._currentY) * (1 - Math.exp(-8.0 * safeDt));
     this.group.position.set(this._currentX, this._currentY, this.z);
 
-    const xAhead = typeof this.terrain?.getValleyCenterX === 'function'
-      ? this.terrain.getValleyCenterX(this.z - 12)
-      : targetX;
+    const xAhead =
+      typeof this.terrain?.getValleyCenterX === 'function'
+        ? this.terrain.getValleyCenterX(this.z - 12)
+        : targetX;
     const targetYaw = Math.atan2(xAhead - targetX, -12) * 0.35;
     this._currentYaw += (targetYaw - this._currentYaw) * posBlend;
     this.group.rotation.y = this._currentYaw;
 
-    // Update 13 terrain-hugging lateral columns & drive all 4 PSA layers
+    // Update terrain profile, solid snow-pile mound, 4 instanced debris layers & toe powder kicks
     this._updateGroundOffsets(safeDt, false);
-    this._syncShaderUniforms(animIntensity);
-    this._updateBillows(safeDt, animIntensity);
-    this._updateClods(safeDt, animIntensity);
-    this._updateSpindrift(safeDt, animIntensity);
+    this._updateSolidMound(animIntensity);
+    this._updateInstancedLayers(safeDt, animIntensity);
+    this._updateImpactPowderKicks(safeDt, animIntensity);
 
     return { z: this.z, gap: this.gap, intensity: this.intensity };
   }

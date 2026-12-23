@@ -288,7 +288,7 @@ class AlpineSurfGame {
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
     if (this.avalanche) {
-      this.avalanche.reset(this.physics.pos.z, 54);
+      this.avalanche.reset(this.physics.pos.z, 46);
       this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: false });
     }
     this.hud.showScreen('mode_select');
@@ -2138,14 +2138,19 @@ class AlpineSurfGame {
 
     // Reset roaring avalanche behind the start gate and play look-back intro inside the 3-2-1 countdown!
     if (this.avalanche) {
-      this.avalanche.reset(this.physics.pos.z, 40);
+      this.avalanche.reset(this.physics.pos.z, 34);
       this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: true });
     }
     this._startAvalancheIntro(3.05, true);
 
     // Snap camera to initial look-back shot cleanly
-    this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
-    this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
+    const mpAvPos = this.avalanche ? this.avalanche.getPosition() : null;
+    this.camPos.set(this.physics.pos.x + 3.6, this.physics.pos.y + 2.6, this.physics.pos.z - 10.5);
+    this.camLookAt.set(
+      mpAvPos ? mpAvPos.x : this.physics.pos.x,
+      mpAvPos ? mpAvPos.y + 6.2 : this.physics.pos.y + 10.5,
+      mpAvPos ? mpAvPos.z - 4.0 : this.physics.pos.z + 30.0
+    );
     this.camRoll = 0;
     this.camImpactDip = 0;
     this.camImpactVel = 0;
@@ -2547,14 +2552,19 @@ class AlpineSurfGame {
 
     // Reset roaring avalanche behind the rider & trigger dramatic look-back intro!
     if (this.avalanche) {
-      this.avalanche.reset(this.physics.pos.z, 40);
+      this.avalanche.reset(this.physics.pos.z, 34);
       this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: true });
     }
-    this._startAvalancheIntro(2.2, false);
+    this._startAvalancheIntro(2.4, false);
 
-    // Snap camera behind rider cleanly
-    this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
-    this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
+    // Snap camera to initial look-back shot cleanly
+    const soloAvPos = this.avalanche ? this.avalanche.getPosition() : null;
+    this.camPos.set(this.physics.pos.x + 3.6, this.physics.pos.y + 2.6, this.physics.pos.z - 10.5);
+    this.camLookAt.set(
+      soloAvPos ? soloAvPos.x : this.physics.pos.x,
+      soloAvPos ? soloAvPos.y + 6.2 : this.physics.pos.y + 10.5,
+      soloAvPos ? soloAvPos.z - 4.0 : this.physics.pos.z + 30.0
+    );
     this.camRoll = 0;
     this.camImpactDip = 0;
     this.camImpactVel = 0;
@@ -2621,7 +2631,7 @@ class AlpineSurfGame {
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
     if (this.avalanche) {
-      this.avalanche.reset(this.physics.pos.z, 54);
+      this.avalanche.reset(this.physics.pos.z, 46);
       this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: false });
     }
     this.camImpactDip = 0;
@@ -2687,58 +2697,86 @@ class AlpineSurfGame {
     const p = this.physics.pos;
     const speed = this.physics.speed;
 
-    // Dramatic start-of-run look-back at the roaring avalanche, then 180° swing into chase cam!
+    // Dramatic start-of-run look-back at the oncoming blocky avalanche, then 180° swing into chase cam!
     if (this.gameState === 'playing' && this.avalancheIntroTimer > 0 && this.avalancheIntroDuration > 0) {
       const progress = 1 - Math.max(0, this.avalancheIntroTimer) / this.avalancheIntroDuration;
       const avPos = this.avalanche ? this.avalanche.getPosition() : null;
       const backTargetX = avPos ? avPos.x : p.x;
-      const backTargetY = avPos ? avPos.y + 8.5 : p.y + 6.5;
-      const backTargetZ = avPos ? avPos.z : p.z + 42;
+      const backTargetY = avPos ? avPos.y + 6.2 : p.y + 10.5;
+      const backTargetZ = avPos ? avPos.z - 4.0 : p.z + 30.0;
 
-      const frontX = p.x + 2.8;
-      const frontY = p.y + 3.4;
-      const frontZ = p.z - 12.2;
+      // Tight, heroic 3/4 front-low angle slightly ahead & beside the rider, framing past their shoulder
+      const frontX = p.x + 3.6;
+      const frontY = p.y + 2.6;
+      const frontZ = p.z - 10.5;
+
+      // Subtle push-in & low heroic tilt end-state at end of hold phase (continuous into whip)
+      const holdEndX = frontX - 0.55;
+      const holdEndY = frontY - 0.32;
+      const holdEndZ = frontZ + 1.35;
+
+      // Exact normal chase cam target at start of run (speed ~ 0, camYaw = 0)
       const chaseX = p.x;
-      const chaseY = p.y + 3.8;
       const chaseZ = p.z + 9.2;
+      const chaseY = Math.max(p.y + 3.8, this.terrain.getHeight(chaseX, chaseZ) + 1.8);
 
       const lookDownX = p.x;
       const lookDownY = p.y - 1.6;
       const lookDownZ = p.z - 22;
 
-      if (progress < 0.56) {
-        const holdT = progress / 0.56;
-        // Subtle push-in while staring uphill at the massive approaching snow wall
-        this.camera.position.set(
-          frontX - holdT * 0.8,
-          frontY + Math.sin(holdT * Math.PI) * 0.7,
-          frontZ + holdT * 1.4
+      const HOLD_END = 0.54;
+      let whipEase = 0;
+      let rumbleShake = 0;
+
+      if (progress < HOLD_END) {
+        const holdT = progress / HOLD_END;
+        const holdEase = holdT * holdT * (3 - 2 * holdT);
+        // Subtle dramatic push-in & low tilt as the blocky avalanche rushes closer (34m -> ~23m)
+        const cx = frontX + (holdEndX - frontX) * holdEase;
+        const cz = frontZ + (holdEndZ - frontZ) * holdEase;
+        const cy = Math.max(
+          frontY + (holdEndY - frontY) * holdEase,
+          this.terrain.getHeight(cx, cz) + 1.35
         );
-        this.camPos.copy(this.camera.position);
+        this.camPos.set(cx, cy, cz);
+        this.camera.position.copy(this.camPos);
         this.camLookAt.set(backTargetX, backTargetY, backTargetZ);
+        rumbleShake = 0.065 + holdT * 0.095;
       } else {
-        const raw = Math.min(1, (progress - 0.56) / 0.44);
-        const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
-        const arcSide = Math.sin(ease * Math.PI) * 8.2;
-        this.camPos.set(
-          frontX + (chaseX - frontX) * ease + arcSide,
-          frontY + (chaseY - frontY) * ease + Math.sin(ease * Math.PI) * 1.8,
-          frontZ + (chaseZ - frontZ) * ease
+        const raw = Math.min(1, (progress - HOLD_END) / (1 - HOLD_END));
+        whipEase = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+        const arcSin = Math.sin(whipEase * Math.PI);
+        const arcSide = arcSin * 7.6;
+        const arcLift = arcSin * 1.45;
+        const cx = holdEndX + (chaseX - holdEndX) * whipEase + arcSide;
+        const cz = holdEndZ + (chaseZ - holdEndZ) * whipEase;
+        const cy = Math.max(
+          holdEndY + (chaseY - holdEndY) * whipEase + arcLift,
+          this.terrain.getHeight(cx, cz) + 1.5
         );
+        this.camPos.set(cx, cy, cz);
         this.camera.position.copy(this.camPos);
         this.camLookAt.set(
-          backTargetX + (lookDownX - backTargetX) * ease,
-          backTargetY + (lookDownY - backTargetY) * ease,
-          backTargetZ + (lookDownZ - backTargetZ) * ease
+          backTargetX + (lookDownX - backTargetX) * whipEase,
+          backTargetY + (lookDownY - backTargetY) * whipEase,
+          backTargetZ + (lookDownZ - backTargetZ) * whipEase
         );
+        rumbleShake = 0.16 * (1 - whipEase);
       }
+
       // Dramatic subtle avalanche rumble shake during intro
-      const shake = 0.08 + (1 - progress * 0.6) * 0.08;
-      this.camera.position.x += Math.sin(performance.now() * 0.051) * shake;
-      this.camera.position.y += Math.cos(performance.now() * 0.067) * shake * 0.75;
+      if (rumbleShake > 0.001) {
+        const tNow = performance.now();
+        this.camera.position.x += Math.sin(tNow * 0.053) * rumbleShake;
+        this.camera.position.y += Math.cos(tNow * 0.071) * rumbleShake * 0.72;
+      }
       this.camera.lookAt(this.camLookAt);
-      const introFov = 68 - Math.min(4, progress * 4);
-      if (Math.abs(this.camera.fov - introFov) > 0.05) {
+
+      // Clean FOV transition (66° -> 64° on desktop, 84° -> 82° on narrow portrait phones)
+      const endFov = this.camera.aspect < 0.85 ? 82 : 64;
+      const startFov = endFov + 2;
+      const introFov = progress < HOLD_END ? startFov : startFov + (endFov - startFov) * whipEase;
+      if (Math.abs(this.camera.fov - introFov) > 0.02) {
         this.camera.fov = introFov;
         this.camera.updateProjectionMatrix();
       }
