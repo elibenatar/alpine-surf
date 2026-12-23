@@ -246,7 +246,7 @@ class AlpineSurfGame {
     this._mpBotCount = 0;
     this._debugLaunchActive = false;
     this._crashTimer = null;
-    this._mpMeta = { roomCode: null, isHost: false, totalStages: 3, botCount: 0, finishThemeIdx: null, seed: null, racing: false };
+    this._mpMeta = { roomCode: null, isHost: false, totalStages: 3, botCount: 0, finishThemeIdx: null, skiOnly: false, seed: null, racing: false };
     this._mpName = this._loadMpName();
     this._mpColor = this._loadMpColor();
     this._initMultiplayer();
@@ -1761,6 +1761,7 @@ class AlpineSurfGame {
           botCount: this.mp.botCount ?? this._mpMeta.botCount ?? this._mpBotCount,
           stageChunks: this.mp.stageChunks || this._mpMeta.stageChunks || [],
           finishThemeIdx: this.mp.finishThemeIdx ?? this._mpMeta.finishThemeIdx ?? null,
+          skiOnly: Boolean(this.mp.skiOnly ?? this._mpMeta.skiOnly ?? false),
           pingMs: this.mp.getPingMs ? this.mp.getPingMs() : null,
           players: this._mpPlayers,
           selfId: this.mp.selfId,
@@ -1872,6 +1873,7 @@ class AlpineSurfGame {
     const btnConfigure = document.getElementById('btn-mp-configure');
     const configurePanel = document.getElementById('mp-configure-panel');
     const cfgRows = document.getElementById('mp-cfg-rows');
+    const cfgSkiOnly = document.getElementById('chk-mp-cfg-ski-only');
     const cfgFinish = document.getElementById('mp-cfg-finish');
     const btnCfgRandom = document.getElementById('btn-mp-cfg-random');
     const btnCfgReset = document.getElementById('btn-mp-cfg-reset');
@@ -1987,6 +1989,13 @@ class AlpineSurfGame {
           else if (kind === 'surf') next[stageIdx].surf = val;
           this.mp.setStageChunks(next);
         }
+      });
+    }
+
+    if (cfgSkiOnly) {
+      cfgSkiOnly.addEventListener('change', () => {
+        if (!this.mp?.isHost) return;
+        this.mp.setSkiOnly(Boolean(cfgSkiOnly.checked));
       });
     }
 
@@ -2254,6 +2263,7 @@ class AlpineSurfGame {
       botCount: this.mp?.botCount ?? this._mpBotCount,
       stageChunks: this.mp?.stageChunks || this._mpMeta.stageChunks || [],
       finishThemeIdx: this.mp?.finishThemeIdx ?? this._mpMeta.finishThemeIdx ?? null,
+      skiOnly: Boolean(this.mp?.skiOnly ?? this._mpMeta.skiOnly ?? false),
       pingMs: this.mp?.getPingMs ? this.mp.getPingMs() : null,
       players: this._mpPlayers,
       selfId: this.mp?.selfId || null,
@@ -2296,7 +2306,7 @@ class AlpineSurfGame {
     }
   }
 
-  _startMultiplayerRace({ seed, totalStages, stageChunks, finishThemeIdx, startAtMs, players }) {
+  _startMultiplayerRace({ seed, totalStages, stageChunks, finishThemeIdx, skiOnly, startAtMs, players }) {
     this.sound.init();
     this.keys.clear();
     this.mouseDeltaX = 0;
@@ -2312,11 +2322,14 @@ class AlpineSurfGame {
     this.hud.setSelectedMap('gauntlet');
     const resolvedFinishIdx =
       finishThemeIdx === undefined ? (this.mp?.finishThemeIdx ?? null) : finishThemeIdx;
+    const resolvedSkiOnly =
+      skiOnly === undefined ? Boolean(this.mp?.skiOnly) : Boolean(skiOnly);
     this.course.setRaceConfig({
       totalStages: Number(totalStages) || 3,
       seed,
       stageChunks: Array.isArray(stageChunks) ? stageChunks : this.mp?.stageChunks || null,
       finishThemeIdx: Number.isInteger(resolvedFinishIdx) ? resolvedFinishIdx : null,
+      skiOnly: resolvedSkiOnly,
     });
 
     this.terrain.reset();

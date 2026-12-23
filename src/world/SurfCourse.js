@@ -678,13 +678,15 @@ export class SurfCourse {
         // Pre-populate timeline well ahead of terrain chunks before spawning the starting gate!
         this._ensureTimelineToZ(this.raceConfig ? -7500 : -3400);
         if (this._debugFinishThemeIdx !== null) {
-          this.finishZ = -135;
+          this.finishZ = -210;
         } else if (this.raceConfig) {
-          const finishChunkIdx = this.raceConfig.totalStages * 2 - 1;
+          const finishChunkIdx = this.raceConfig.skiOnly
+            ? this.raceConfig.totalStages - 1
+            : this.raceConfig.totalStages * 2 - 1;
           while (this.chunkTimeline.length <= finishChunkIdx) {
             this._ensureTimelineToZ(this.nextTimelineZ - 2200);
           }
-          this.finishZ = this.chunkTimeline[finishChunkIdx].zEnd - 125;
+          this.finishZ = this.chunkTimeline[finishChunkIdx].zEnd - 200;
         }
         this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
       }
@@ -824,10 +826,13 @@ export class SurfCourse {
 
     while (this.nextTimelineZ > targetZ) {
       const idx = this.nextChunkIdx++;
+      const skiOnlyRace = Boolean(this.raceConfig?.skiOnly);
       const isDownhill = this.chunkLock
         ? this.chunkLock.kind === 'downhill'
+        : skiOnlyRace
+        ? true
         : idx % 2 === 0;
-      const stageIdx = Math.floor(idx / 2);
+      const stageIdx = skiOnlyRace ? idx : Math.floor(idx / 2);
       const stageNum = stageIdx + 1;
 
       const s1 = Math.sin(this.runSeed + idx * 71.3 + 19.1) * 43758.5453;
@@ -903,9 +908,11 @@ export class SurfCourse {
 
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
-    if ((this.raceConfig || this._debugFinishThemeIdx !== null) && this.finishZ !== null && z < this.finishZ + 125) {
+    if ((this.raceConfig || this._debugFinishThemeIdx !== null) && this.finishZ !== null && z < this.finishZ + 200) {
       const totalStages = this.raceConfig ? this.raceConfig.totalStages : 1;
-      const lastRaceIdx = this.raceConfig ? totalStages * 2 - 1 : -1;
+      const lastRaceIdx = this.raceConfig
+        ? (this.raceConfig.skiOnly ? totalStages - 1 : totalStages * 2 - 1)
+        : -1;
       const lastRaceCh = lastRaceIdx >= 0 ? this.chunkTimeline[lastRaceIdx] : null;
       const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
       return {
@@ -913,9 +920,9 @@ export class SurfCourse {
         stageIdx: totalStages,
         stageNum: totalStages,
         kind: 'downhill',
-        zStart: this.finishZ + 125,
+        zStart: this.finishZ + 200,
         zEnd: this.finishZ - 2000,
-        length: 2125,
+        length: 2200,
         diff: lastRaceCh ? lastRaceCh.diff : 0.5,
         downhillThemeIdx: 0,
         downhillTheme: arenaName,
@@ -946,7 +953,7 @@ export class SurfCourse {
     if (!found) {
       found = this.chunkTimeline[this.chunkTimeline.length - 1] || null;
     }
-    if (found && this.raceConfig && this.finishZ !== null && z < this.finishZ + 125) {
+    if (found && this.raceConfig && this.finishZ !== null && z < this.finishZ + 200) {
       const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
       return {
         ...found,
@@ -1107,7 +1114,10 @@ export class SurfCourse {
         this.nextSpawnChunkIdx < this.chunkTimeline.length &&
         this.chunkTimeline[this.nextSpawnChunkIdx].zStart > spawnHorizon
       ) {
-        if (this._debugFinishThemeIdx !== null || (this.raceConfig && this.nextSpawnChunkIdx >= this.raceConfig.totalStages * 2)) {
+        const raceChunkCount = this.raceConfig
+          ? (this.raceConfig.skiOnly ? this.raceConfig.totalStages : this.raceConfig.totalStages * 2)
+          : 0;
+        if (this._debugFinishThemeIdx !== null || (this.raceConfig && this.nextSpawnChunkIdx >= raceChunkCount)) {
           break;
         }
         const ch = this.chunkTimeline[this.nextSpawnChunkIdx++];

@@ -164,6 +164,7 @@ export class MultiplayerManager {
     this.botCount = 0;
     this.stageChunks = defaultStageChunks(3);
     this.finishThemeIdx = null;
+    this.skiOnly = false;
 
     this.seed = null;
     this.racing = false;
@@ -240,6 +241,7 @@ export class MultiplayerManager {
       botCount: this.botCount,
       stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
       finishThemeIdx: this.finishThemeIdx,
+      skiOnly: Boolean(this.skiOnly),
       seed: this.seed,
       racing: this.racing,
     };
@@ -781,6 +783,9 @@ export class MultiplayerManager {
           if ('finishThemeIdx' in msg.meta) {
             this.finishThemeIdx = sanitizeFinishThemeIdx(msg.meta.finishThemeIdx);
           }
+          if ('skiOnly' in msg.meta) {
+            this.skiOnly = Boolean(msg.meta.skiOnly);
+          }
           this.seed = msg.meta.seed ?? this.seed;
           this.racing = Boolean(msg.meta.racing);
         }
@@ -820,6 +825,9 @@ export class MultiplayerManager {
         if ('finishThemeIdx' in msg) {
           this.finishThemeIdx = sanitizeFinishThemeIdx(msg.finishThemeIdx);
         }
+        if ('skiOnly' in msg) {
+          this.skiOnly = Boolean(msg.skiOnly);
+        }
         this.racing = true;
         this._lastSeqById.clear();
         if (Array.isArray(msg.players)) {
@@ -836,6 +844,7 @@ export class MultiplayerManager {
           botCount: this.botCount,
           stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
           finishThemeIdx: this.finishThemeIdx,
+          skiOnly: Boolean(this.skiOnly),
           startAtMs: msg.startAtMs,
           players: this._getPlayersArray(),
         });
@@ -998,6 +1007,16 @@ export class MultiplayerManager {
   }
 
   /**
+   * Host toggles ski-chunks-only race mode (no surf chasms) and broadcasts lobby.
+   */
+  setSkiOnly(enabled) {
+    if (!this.inRoom || !this.isHost) return;
+    this.skiOnly = Boolean(enabled);
+    this._broadcastLobby();
+    this._emitLobby();
+  }
+
+  /**
    * Host sets AI bot count (0..5) and broadcasts lobby.
    */
   setBotCount(n) {
@@ -1124,6 +1143,7 @@ export class MultiplayerManager {
       botCount: this.botCount,
       stageChunks,
       finishThemeIdx: this.finishThemeIdx,
+      skiOnly: Boolean(this.skiOnly),
       startAtMs,
       players,
     });
@@ -1136,6 +1156,7 @@ export class MultiplayerManager {
       botCount: this.botCount,
       stageChunks,
       finishThemeIdx: this.finishThemeIdx,
+      skiOnly: Boolean(this.skiOnly),
       startAtMs,
       players,
     });
@@ -1365,6 +1386,7 @@ export class MultiplayerManager {
     this.racing = false;
     this.botCount = 0;
     this.finishThemeIdx = null;
+    this.skiOnly = false;
     this.rttMs = 0;
     this.clockOffsetMs = 0;
     this._hasClockSync = false;

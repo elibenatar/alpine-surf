@@ -42,6 +42,7 @@ export class HUD {
       btnMpConfigure: document.getElementById('btn-mp-configure'),
       mpConfigurePanel: document.getElementById('mp-configure-panel'),
       mpCfgSubtitle: document.getElementById('mp-cfg-subtitle'),
+      mpCfgSkiOnly: document.getElementById('chk-mp-cfg-ski-only'),
       mpCfgRows: document.getElementById('mp-cfg-rows'),
       mpCfgFinish: document.getElementById('mp-cfg-finish'),
       btnMpCfgRandom: document.getElementById('btn-mp-cfg-random'),
@@ -455,7 +456,7 @@ export class HUD {
     this.el.mpStatus.classList.toggle('is-error', Boolean(isError));
   }
 
-  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], finishThemeIdx = null, pingMs = null, players = [], selfId = null }) {
+  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], finishThemeIdx = null, skiOnly = false, pingMs = null, players = [], selfId = null }) {
     if (this.el.mpJoinView) this.el.mpJoinView.classList.toggle('hidden', Boolean(inRoom));
     if (this.el.mpRoomView) this.el.mpRoomView.classList.toggle('hidden', !inRoom);
     if (!inRoom) {
@@ -464,7 +465,7 @@ export class HUD {
       return;
     }
 
-    this.renderMpConfigure({ totalStages, stageChunks, finishThemeIdx, isHost });
+    this.renderMpConfigure({ totalStages, stageChunks, finishThemeIdx, skiOnly, isHost });
 
     if (this.el.mpRoomCode) {
       this.el.mpRoomCode.textContent = roomCode || '----';
@@ -543,10 +544,17 @@ export class HUD {
     }
   }
 
-  renderMpConfigure({ totalStages = 3, stageChunks = [], finishThemeIdx = null, isHost = false } = {}) {
+  renderMpConfigure({ totalStages = 3, stageChunks = [], finishThemeIdx = null, skiOnly = false, isHost = false } = {}) {
     const count = Math.max(2, Math.min(4, Number(totalStages) || 3));
+    const isSkiOnly = Boolean(skiOnly);
     if (this.el.mpCfgSubtitle) {
-      this.el.mpCfgSubtitle.textContent = `${count} STAGES · ${count * 2} CHUNKS${isHost ? '' : ' (HOST ONLY)'}`;
+      this.el.mpCfgSubtitle.textContent = isSkiOnly
+        ? `${count} STAGES · ${count} SKI CHUNKS${isHost ? '' : ' (HOST ONLY)'}`
+        : `${count} STAGES · ${count * 2} CHUNKS${isHost ? '' : ' (HOST ONLY)'}`;
+    }
+    if (this.el.mpCfgSkiOnly) {
+      this.el.mpCfgSkiOnly.checked = isSkiOnly;
+      this.el.mpCfgSkiOnly.disabled = !isHost;
     }
     if (this.el.btnMpCfgRandom) {
       this.el.btnMpCfgRandom.classList.toggle('hidden', !isHost);
@@ -606,6 +614,7 @@ export class HUD {
     for (let i = 0; i < count; i++) {
       const row = container.children[i];
       if (!row) continue;
+      row.classList.toggle('is-ski-only', isSkiOnly);
       const cfg = stageChunks[i] || { downhill: i % hills.length, surf: i % surfs.length };
       const hillSel = row.querySelector('select[data-kind="downhill"]');
       const surfSel = row.querySelector('select[data-kind="surf"]');
@@ -616,6 +625,7 @@ export class HUD {
       if (surfSel) {
         surfSel.value = String(((cfg.surf ?? i) % surfs.length + surfs.length) % surfs.length);
         surfSel.disabled = !isHost;
+        surfSel.classList.toggle('hidden', isSkiOnly);
       }
     }
 

@@ -2734,11 +2734,38 @@ body.is-mobile .race-item-name {
   gap: 7px;
 }
 
+.mp-cfg-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(56, 232, 255, 0.08);
+  border: 1px solid rgba(56, 232, 255, 0.22);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(235, 246, 255, 0.94);
+  cursor: pointer;
+}
+
+.mp-cfg-toggle-row input[type="checkbox"] {
+  accent-color: #38e8ff;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
 .mp-cfg-row {
   display: grid;
   grid-template-columns: 62px 1fr 1fr;
   align-items: center;
   gap: 8px;
+}
+
+.mp-cfg-row.is-ski-only {
+  grid-template-columns: 62px 1fr;
 }
 
 .mp-cfg-stage-label {
