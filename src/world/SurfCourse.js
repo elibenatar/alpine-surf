@@ -1683,36 +1683,59 @@ export class SurfCourse {
     }
 
     // =========================================================================
-    // TRANSITION AT CHUNK END: FULL-VALLEY UPWARD CLIFF LAUNCH RAMP + CYAN SURF PORTAL!
+    // TRANSITION AT CHUNK END:
+    // - If followed by a Surf Chasm: Full-Valley Upward Cliff Launch Ramp + Cyan Surf Portal!
+    // - If followed by another Downhill Chunk (Ski-Only MP / chunk lock) or Finish Arena:
+    //   Smooth snow transition + Downhill Stage Portal (no giant cliff launcher!).
     // =========================================================================
-    const zLaunch = zEnd + 28;
-    const xLaunch = this.terrain.getValleyCenterX(zLaunch - 14);
-    const rotL = -this.terrain.getValleySlopeX(zLaunch - 14) * 0.72;
+    const raceChunkCount = this.raceConfig
+      ? (this.raceConfig.skiOnly ? this.raceConfig.totalStages : this.raceConfig.totalStages * 2)
+      : 0;
+    const isLastRaceChunk = Boolean(this.raceConfig && ch.index >= raceChunkCount - 1);
+    const nextCh = this.chunkTimeline[ch.index + 1];
+    const nextIsSurf = !isLastRaceChunk && Boolean(nextCh && nextCh.kind === 'surf');
 
-    this._addRamp({
-      type: 'kicker',
-      x: xLaunch,
-      z: zLaunch,
-      length: 28,
-      halfWidth: 46.0,
-      peakHeight: 7.4,
-      elevOffset: -0.3,
-      floating: true,
-      rotY: rotL,
-      lipLift: 0,
-    });
+    if (nextIsSurf) {
+      const zLaunch = zEnd + 28;
+      const xLaunch = this.terrain.getValleyCenterX(zLaunch - 14);
+      const rotL = -this.terrain.getValleySlopeX(zLaunch - 14) * 0.72;
 
-    // Look up the upcoming Surf Chunk right after this Downhill Chunk for accurate portal callout!
-    const nextSurf = this.chunkTimeline[ch.index + 1];
-    const zPortalSurf = zEnd;
-    this._addStagePortal(this.terrain.getValleyCenterX(zPortalSurf), zPortalSurf, 'surf');
-    this.stagePortals.push({
-      z: zPortalSurf,
-      stageNum,
-      zone: 'surf',
-      surfTheme: nextSurf ? nextSurf.surfTheme : 'CLOUD CHASM',
-      passed: false,
-    });
+      this._addRamp({
+        type: 'kicker',
+        x: xLaunch,
+        z: zLaunch,
+        length: 28,
+        halfWidth: 46.0,
+        peakHeight: 7.4,
+        elevOffset: -0.3,
+        floating: true,
+        rotY: rotL,
+        lipLift: 0,
+      });
+
+      const zPortalSurf = zEnd;
+      this._addStagePortal(this.terrain.getValleyCenterX(zPortalSurf), zPortalSurf, 'surf');
+      this.stagePortals.push({
+        z: zPortalSurf,
+        stageNum,
+        zone: 'surf',
+        surfTheme: nextCh.surfTheme || 'CLOUD CHASM',
+        passed: false,
+      });
+    } else {
+      const zPortalDown = zEnd + 4;
+      const nextLabel = isLastRaceChunk
+        ? (this._getFinishTheme()?.name || 'FINISH ARENA')
+        : (nextCh ? nextCh.downhillTheme : 'TIMBERLINE GLADES');
+      this._addStagePortal(this.terrain.getValleyCenterX(zPortalDown), zPortalDown, 'downhill');
+      this.stagePortals.push({
+        z: zPortalDown,
+        stageNum: stageNum + 1,
+        zone: 'downhill',
+        downhillTheme: nextLabel,
+        passed: false,
+      });
+    }
   }
 
   /**
@@ -3019,6 +3042,28 @@ export class SurfCourse {
       };
     }
 
+    // 7: GLACIER MOGULS — icy alpine erratics & glowing ice shard clusters
+    // (Checked before mode === 'boulder_field' so Boulder Run never shadows Glacier Moguls!)
+    if (themeIdx === 7) {
+      return {
+        rockChance: 0.56,
+        isBoulderField: true,
+        trees: [
+          ['snow_hemlock', 0.56],
+          ['tall_spruce', 0.44],
+        ],
+        rocks: [
+          ['glacial_erratic', 0.38],
+          ['jagged_spire', 0.30],
+          ['snow_drift_rock', 0.32],
+        ],
+        ambient: [
+          ['ice_shard_cluster', 0.52],
+          ['powder_drift', 0.48],
+        ],
+      };
+    }
+
     // 2: BOULDER RUN — dramatic granite avalanche field + cairns
     if (themeIdx === 2 || mode === 'boulder_field') {
       return {
@@ -3040,27 +3085,6 @@ export class SurfCourse {
           ['trail_marker_cairn', 0.40],
           ['powder_drift', 0.44],
           ['mountain_juniper', 0.16],
-        ],
-      };
-    }
-
-    // 7: GLACIER MOGULS — icy alpine erratics & glowing ice shard clusters
-    if (themeIdx === 7) {
-      return {
-        rockChance: 0.56,
-        isBoulderField: true,
-        trees: [
-          ['snow_hemlock', 0.56],
-          ['tall_spruce', 0.44],
-        ],
-        rocks: [
-          ['glacial_erratic', 0.38],
-          ['jagged_spire', 0.30],
-          ['snow_drift_rock', 0.32],
-        ],
-        ambient: [
-          ['ice_shard_cluster', 0.52],
-          ['powder_drift', 0.48],
         ],
       };
     }

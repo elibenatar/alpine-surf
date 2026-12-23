@@ -174,7 +174,7 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
           const side = -shelfSide;
           tryRail(course, placed, {
             type: 'steel', shape: (i >> 2) % 2 ? 'rainbow' : 'box', colorVariant: COLORS[(i + stageIdx) % 4],
-            curveDir: side, x: vx + side * 36, z, length: 30, height: 1.2 + (rand(d + 5) > 0.6 ? 0.5 : 0), rotY: rotAt(course, z),
+            curveDir: side, x: vx + side * 22, z, length: 30, height: 1.2 + (rand(d + 5) > 0.6 ? 0.5 : 0), rotY: rotAt(course, z),
           }, 4);
         }
         i++;
@@ -311,10 +311,17 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
       for (let d = 230; d <= playLen - 150; d += 260) {
         const z = zStart - d;
         const side = n % 2 ? 1 : -1;
-        tryRail(course, placed, {
+        const railX = course._canyonClampX(course._sampleTrailX(trail, z) + side * 14, z);
+        if (tryRail(course, placed, {
           type: 'steel', shape: n % 2 ? 'rainbow' : 'straight', colorVariant: n % 2 ? 'mint' : 'cyan',
-          curveDir: side, x: T.getValleyCenterX(z) + side * 42, z, length: 28, height: 1.2, rotY: rotAt(course, z),
-        }, 4, 60);
+          curveDir: side, x: railX, z, length: 28, height: 1.2, rotY: rotAt(course, z),
+        }, 4, 60)) {
+          // Carve a clean mini-pocket around the side rail so chute trees never block entry/exit
+          trailCorridors.push([
+            { x: railX, z: z + 16, halfWidth: 5.5 },
+            { x: railX, z: z - 44, halfWidth: 5.5 },
+          ]);
+        }
         n++;
       }
       scatter(course, ch, ctx, 'chute_slalom');
