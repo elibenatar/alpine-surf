@@ -138,48 +138,180 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
   const placed = makePlaced();
 
   switch (downhillThemeIdx) {
-    case 3: { // HALFPIPE CANYON
-      const sway = makeSway(ctx, 16, 7, 150, 62, 5);
-      const trail = makeTrail(course, ch, ctx, { step: 90, gateHalf: 8.5, swingBase: 5, swingVar: 6, sway });
-      course._addTrailRibbon(trail);
-      trailCorridors.push(trail);
-      let i = 0;
-      let shelfSide = rand(55) > 0.5 ? 1 : -1;
-      for (let d = 90; d <= playLen - 90; d += 125 + Math.floor(rand(d + 3) * 20)) {
+    case 3: { // HALFPIPE CANYON — Sculpted superpipe, inward twin walls, lip rings, spine transfers & coping rails
+      // Wall-to-wall flow trail gently nudging riders up into the left/right lower transitions
+      const pipeTrail = makeTrail(course, ch, ctx, {
+        step: 86,
+        gateHalf: 7.4,
+        swingBase: 9.2,
+        swingVar: 3.4,
+        sway: null,
+      });
+      course._addTrailRibbon(pipeTrail);
+      trailCorridors.push(pipeTrail);
+
+      // Visual superpipe coping lines & elevated deck flags framing the entire canyon rim
+      if (typeof course._addHalfpipeRimMarkers === 'function') {
+        course._addHalfpipeRimMarkers(zStart, ctx.zPlayEnd);
+      }
+
+      // Helper: spawns an INWARD-facing banked superpipe ice wall flush with the sculpted snow trough!
+      // side = -1 (LEFT wall) -> 'right_ramp' (sloped face points +X inward!)
+      // side = +1 (RIGHT wall) -> 'left_ramp' (sloped face points -X inward!)
+      const addPipeWall = (z, side, {
+        length = 68,
+        wallOffset = 23.5,
+        halfWidth = 10.5,
+        peakHeight = 11.2,
+        lipLift = 1.05,
+        ringFracs = [0.68],
+      } = {}) => {
+        const vx = T.getValleyCenterX(z);
+        const x = vx + side * wallOffset;
+        const rot = rotAt(course, z);
+        const toeX = vx + side * (wallOffset - halfWidth);
+        const toeY = T.getHeight(toeX, z);
+        const wallY = T.getHeight(x, z);
+        // Anchor the inner ramp toe flush into the snow floor so entry is buttery smooth!
+        const elevOffset = (toeY - wallY) - 0.35;
+        const endZ = z - length;
+
+        if (!placed.free(z, endZ, x, halfWidth, 18)) return false;
+        const ramp = course._addRamp({
+          type: side < 0 ? 'right_ramp' : 'left_ramp',
+          x,
+          z,
+          length,
+          halfWidth,
+          peakHeight,
+          elevOffset,
+          rotY: rot,
+          lipLift,
+        });
+        if (!ramp) return false;
+        placed.add(z, endZ, x, halfWidth);
+
+        // Float aerial rings cleanly above the upper coping lip to reward big wall airs!
+        for (let r = 0; r < ringFracs.length; r++) {
+          const u = length * ringFracs[r];
+          const lx = -side * 1.4; // slightly inward from sheer coping edge for clean air catch
+          const rx = ramp.x + lx * ramp.cosY - u * ramp.sinY;
+          const rz = ramp.z - lx * ramp.sinY - u * ramp.cosY;
+          const lipY = course._evalRampSurfaceY(ramp, 0, u);
+          course._addRing(rx, lipY + 3.1, rz);
+        }
+        return true;
+      };
+
+      const railShapes = ['rainbow', 'battleship', 'double_barrel', 'box', 'c_rail'];
+      let secIdx = 0;
+      let leadSide = rand(55) > 0.5 ? 1 : -1;
+      let d = 62;
+
+      while (d <= playLen - 115) {
         const z = zStart - d;
         const vx = T.getValleyCenterX(z);
-        const k = i % 4;
-        if (k === 0 || k === 2) {
-          // alternating banked surf shelves
-          shelfSide *= -1;
-          const len = 40 + Math.floor(rand(d + 7) * 14);
-          const x = vx + shelfSide * 30;
-          const endZ = z - len;
-          if (placed.free(z, endZ, x, 9, 95)) {
+        const rot = rotAt(course, z);
+        const pattern = secIdx % 3;
+
+        if (pattern === 0) {
+          // SETPIECE A: Twin Superpipe Corridor (paired inward walls + dual lip rings + optional center spine!)
+          const len = 66 + Math.floor(rand(d + 7) * 14);
+          const peak = 10.8 + rand(d + 11) * 1.6;
+          addPipeWall(z, -1, { length: len, peakHeight: peak, lipLift: 1.1, ringFracs: [0.42, 0.84] });
+          addPipeWall(z - 8, 1, { length: len, peakHeight: peak, lipLift: 1.1, ringFracs: [0.56, 0.90] });
+
+          // Every other twin corridor adds a sleek centerline spine wedge for wall-to-spine transfers!
+          if ((secIdx % 6) === 0 && placed.free(z - 18, z - 56, vx, 5.5, 16)) {
+            const spineZ = z - 20;
+            const spineX = T.getValleyCenterX(spineZ);
             course._addRamp({
-              type: shelfSide < 0 ? 'left_ramp' : 'right_ramp',
-              x, z, length: len, halfWidth: 9, peakHeight: 7 + rand(d + 11) * 2.5,
-              elevOffset: -0.3, rotY: rotAt(course, z), lipLift: 0,
+              type: 'wedge',
+              x: spineX,
+              z: spineZ,
+              length: 34,
+              halfWidth: 5.2,
+              peakHeight: 4.1,
+              elevOffset: -0.3,
+              rotY: rotAt(course, spineZ),
+              lipLift: 0.75,
             });
-            placed.add(z, endZ, x, 9);
+            placed.add(spineZ, spineZ - 34, spineX, 5.2);
           }
-        } else if (k === 1) {
-          const cx = course._sampleTrailX(trail, z);
-          const sz = rand(d + 17);
-          tryKicker(course, placed, cx, z, {
-            length: Math.round(20 + sz * 8), halfWidth: 7 + sz * 2, peakHeight: +(5.8 + sz * 2.2).toFixed(1),
-            rot: rotAt(course, z), rings: 1, ringY: 10.5,
+          d += len + 48;
+        } else if (pattern === 1) {
+          // SETPIECE B: Staggered S-Wall Flow + Centerline Hip Transfer Kicker
+          const len1 = 56 + Math.floor(rand(d + 13) * 12);
+          addPipeWall(z, leadSide, {
+            length: len1,
+            peakHeight: 11.4,
+            lipLift: 1.2,
+            ringFracs: [0.55, 0.88],
           });
+
+          // Centerline hip kicker angled gently toward the opposing wall
+          const kickZ = z - Math.round(len1 * 0.62);
+          const kickVx = T.getValleyCenterX(kickZ);
+          tryKicker(course, placed, kickVx, kickZ, {
+            length: 22,
+            halfWidth: 6.8,
+            peakHeight: 6.2,
+            rot: rotAt(course, kickZ) - leadSide * 0.08,
+            rings: 2,
+            ringY: 10.4,
+          }, 26);
+
+          // Catch wall on the opposite side downstream!
+          const wall2Z = z - len1 - 14;
+          if (d + len1 + 78 <= playLen - 55) {
+            const len2 = 54 + Math.floor(rand(d + 23) * 12);
+            addPipeWall(wall2Z, -leadSide, {
+              length: len2,
+              peakHeight: 11.4,
+              lipLift: 1.2,
+              ringFracs: [0.55, 0.88],
+            });
+            d += len1 + len2 + 56;
+          } else {
+            d += len1 + 54;
+          }
+          leadSide *= -1;
         } else {
-          const side = -shelfSide;
+          // SETPIECE C: Banked Wall + Coping / Spine Steel Rail Choice
+          const wallLen = 58 + Math.floor(rand(d + 31) * 12);
+          addPipeWall(z, leadSide, {
+            length: wallLen,
+            peakHeight: 11.0,
+            lipLift: 1.05,
+            ringFracs: [0.64],
+          });
+
+          // Mount a clean steel coping/deck rail along the opposite transition shoulder or centerline spine
+          const railOnDeck = (secIdx % 2) === 0;
+          const railSide = -leadSide;
+          const railZ = z - 12;
+          const railVx = T.getValleyCenterX(railZ);
+          const railX = railOnDeck ? railVx + railSide * 16.5 : railVx;
+          const railLen = 30 + Math.floor(rand(d + 37) * 8);
           tryRail(course, placed, {
-            type: 'steel', shape: (i >> 2) % 2 ? 'rainbow' : 'box', colorVariant: COLORS[(i + stageIdx) % 4],
-            curveDir: side, x: vx + side * 22, z, length: 30, height: 1.2 + (rand(d + 5) > 0.6 ? 0.5 : 0), rotY: rotAt(course, z),
-          }, 4);
+            type: 'steel',
+            shape: railShapes[(secIdx + stageIdx) % railShapes.length],
+            colorVariant: COLORS[(secIdx + stageIdx) % 4],
+            curveDir: railSide,
+            x: railX,
+            z: railZ,
+            length: railLen,
+            height: railOnDeck ? 1.35 : 1.2,
+            rotY: rotAt(course, railZ),
+          }, 4.0, 24);
+
+          leadSide *= -1;
+          d += wallLen + 48;
         }
-        i++;
+        secIdx++;
       }
-      scatter(course, ch, ctx, 'powder_bowl');
+
+      scatter(course, ch, ctx, 'halfpipe_rim');
       return true;
     }
     case 4: { // GLACIER MOGULS

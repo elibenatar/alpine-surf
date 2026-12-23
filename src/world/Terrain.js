@@ -226,9 +226,16 @@ vec3 _spkHash33( vec3 p3 ) {
       rollMul = 1 - 0.7 * ss(16, 6, ad);
       add = ss(14, 26, ad) * 2.4 * ss(hw, 22, ad);
     } else if (theme === 3) {
-      const n = Math.min(1.3, ad / 22);
-      add = (n * n * 5.5 - 3.2) * ss(hw * 0.95, 8, ad) - 0.4 * Math.cos(z * 0.02);
-      rollMul = 0.35;
+      // Sculpted Olympic Superpipe cross-section:
+      // Glassy flat bottom trough (|dx| <= 10.5m) -> steep U-curve transition (10.5..28.5m) -> elevated flat deck (>28.5m)
+      const u = Math.max(0, Math.min(1, (ad - 10.5) / 18.0));
+      const pipeCurve = u * u * (2.2 - 1.2 * u);
+      const rawPipe = -3.4 + 11.6 * pipeCurve;
+      // Hold elevated decks cleanly past the coping rim (38m+), easing only into the outer canyon cliffs
+      const outerFade = ss(hw * 0.98, 44, ad);
+      add = rawPipe * outerFade - 0.18 * Math.cos(z * 0.02);
+      // Keep the pipe trough glassy smooth (0.12x rollers) while outer decks keep gentle snow variation
+      rollMul = 0.12 + 0.55 * ss(26, 40, ad);
     } else if (theme === 4) {
       const m = Math.sin(z * 0.19) * Math.sin(dx * 0.23 + Math.sin(z * 0.05) * 1.6);
       add = m * 1.5 * ss(hw, 10, ad);

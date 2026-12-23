@@ -2798,6 +2798,64 @@ export class SurfCourse {
   }
 
   /**
+   * Visual superpipe coping rim framing (zero collision): draws crisp twin coping guide
+   * ribbons and alpine deck flags along both elevated upper rims of Halfpipe Canyon.
+   */
+  _addHalfpipeRimMarkers(zStart, zEnd) {
+    const group = new THREE.Group();
+    const rimOffset = 29.2;
+    const step = 12;
+    const ribbonHalf = 0.72;
+
+    for (const side of [-1, 1]) {
+      const positions = [];
+      const indices = [];
+      let vIdx = 0;
+      for (let z = zStart - 16; z >= zEnd + 16; z -= step) {
+        const vx = this.terrain.getValleyCenterX(z);
+        const cx = vx + side * rimOffset;
+        const yIn = this.terrain.getHeight(cx - ribbonHalf, z) + 0.16;
+        const yOut = this.terrain.getHeight(cx + ribbonHalf, z) + 0.16;
+        positions.push(cx - ribbonHalf, yIn, z, cx + ribbonHalf, yOut, z);
+        if (vIdx >= 2) {
+          indices.push(vIdx - 2, vIdx - 1, vIdx, vIdx - 1, vIdx + 1, vIdx);
+        }
+        vIdx += 2;
+      }
+      if (positions.length >= 12) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setIndex(indices);
+        const strip = new THREE.Mesh(geo, this.trailRibbonMat);
+        group.add(strip);
+      }
+    }
+
+    // Alternating orange & cyan rim poles along both upper superpipe decks every 38m
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.11, 3.6, 6);
+    const flagGeo = new THREE.BoxGeometry(1.15, 0.72, 0.08);
+    let idx = 0;
+    for (let z = zStart - 24; z >= zEnd + 24; z -= 38) {
+      const vx = this.terrain.getValleyCenterX(z);
+      const mat = idx % 2 === 0 ? this.kickerLipMat : this.surfEdgeMat;
+      for (const side of [-1, 1]) {
+        const px = vx + side * (rimOffset + 1.0);
+        const py = this.terrain.getHeight(px, z);
+        const pole = new THREE.Mesh(poleGeo, mat);
+        pole.position.set(px, py + 1.7, z);
+        group.add(pole);
+        const flag = new THREE.Mesh(flagGeo, mat);
+        flag.position.set(px - side * 0.56, py + 3.0, z);
+        group.add(flag);
+      }
+      idx++;
+    }
+
+    this.scene.add(group);
+    this.decorations.push({ z: zEnd, mesh: group });
+  }
+
+  /**
    * Carves an optional off-path bonus side spur branching off a forest trail,
    * leading through a clear pocket to a single grindable log, then rejoining downstream!
    */
@@ -3076,7 +3134,8 @@ export class SurfCourse {
       themeIdx === 1 ||
       themeIdx === 3 ||
       themeIdx === 5 ||
-      mode === 'powder_bowl'
+      mode === 'powder_bowl' ||
+      mode === 'halfpipe_rim'
     ) {
       return {
         rockChance: 0.26,
@@ -3207,7 +3266,11 @@ export class SurfCourse {
         const r5 = hash(z, i, 5);
 
         let offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.92);
-        if (mode === 'powder_bowl') {
+        if (mode === 'halfpipe_rim') {
+          // Keep the entire superpipe trough, walls & coping deck (|dx| < 34m) 100% obstacle-free!
+          const side = r1 > 0.5 ? 1 : -1;
+          offsetX = side * (34.5 + r2 * (WORLD.CANYON_HALF_WIDTH - 24));
+        } else if (mode === 'powder_bowl') {
           const side = r1 > 0.5 ? 1 : -1;
           offsetX = side * (Math.max(15, 25 - diff * 8) + r2 * (WORLD.CANYON_HALF_WIDTH - 16));
         }
@@ -3291,7 +3354,11 @@ export class SurfCourse {
         const ra2 = hash(z, a, 22);
         const ra3 = hash(z, a, 23);
         const ra4 = hash(z, a, 24);
-        const offsetX = (ra1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.85);
+        let offsetX = (ra1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.85);
+        if (mode === 'halfpipe_rim') {
+          const side = ra1 > 0.5 ? 1 : -1;
+          offsetX = side * (32.5 + ra2 * (WORLD.CANYON_HALF_WIDTH - 24));
+        }
         const x = valleyX + offsetX;
         const zOff = z + (ra2 - 0.5) * stepZ;
 
