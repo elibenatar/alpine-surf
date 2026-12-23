@@ -244,6 +244,8 @@ class AlpineSurfGame {
     this._mpPlayers = [];
     this._mpHostStages = 3;
     this._mpBotCount = 0;
+    this._debugLaunchActive = false;
+    this._crashTimer = null;
     this._mpMeta = { roomCode: null, isHost: false, totalStages: 3, botCount: 0, finishThemeIdx: null, seed: null, racing: false };
     this._mpName = this._loadMpName();
     this._mpColor = this._loadMpColor();
@@ -1115,10 +1117,13 @@ class AlpineSurfGame {
           return;
         }
         this._exitPointerLock();
-        setTimeout(() => {
-          if (this.physics.crashed && this.gameState === 'playing') {
+        clearTimeout(this._crashTimer);
+        this._crashTimer = setTimeout(() => {
+          this._crashTimer = null;
+          if (this.physics.crashed && (this.gameState === 'playing' || this.gameState === 'paused')) {
             this.gameState = 'crashed';
             this.touch.setPlaying(false);
+            this.hud.setPauseContext({ isMultiplayer: false, isDebug: this._debugLaunchActive });
             this.hud.showCrashSummary(this.physics);
           }
         }, 680);
@@ -1173,9 +1178,10 @@ class AlpineSurfGame {
               clearTimeout(this._raceRespawnTimer);
               this.hud.setRaceRespawning(false);
               this.particles.burst(this.physics.pos, 18, 0x38e8ff, 9);
+              if (this.gameState === 'paused') this.resumeGame();
             }
           } else {
-            this.startRun();
+            this.startRun(!this.touch.isMobile);
           }
         }
         if ((e.code === 'KeyP' || e.code === 'Escape') && this.gameState === 'playing') {
@@ -1185,8 +1191,18 @@ class AlpineSurfGame {
           }
         } else if ((e.code === 'KeyP' || e.code === 'Escape') && this.gameState === 'paused') {
           this.resumeGame();
-        } else if (e.code === 'Escape' && this.gameState === 'debug') {
+        } else if (e.code === 'Escape' && (this.gameState === 'debug' || this.gameState === 'menu')) {
           this.openModeSelect();
+        } else if (e.code === 'Escape' && this.gameState === 'mp_lobby') {
+          if (this.mp?.inRoom) this._leaveMultiplayerRoom('mode_select');
+          else this.openModeSelect();
+        } else if (e.code === 'Escape' && this.gameState === 'crashed') {
+          if (this._debugLaunchActive) this.openDebugLauncher();
+          else this.returnToMenu();
+        } else if (e.code === 'Escape' && this.gameState === 'mp_finish') {
+          this._clearRaceState();
+          if (this.mp) this.mp.racing = false;
+          this.openMpLobby();
         }
         if (e.code === 'KeyH' && this.gameState === 'playing') {
           this.hud.toggleControlsHint();
@@ -1278,6 +1294,10 @@ class AlpineSurfGame {
 
     document.getElementById('btn-rider-snowboard').addEventListener('click', () => selectRider('snowboard'));
     document.getElementById('btn-rider-skier').addEventListener('click', () => selectRider('skier'));
+    const btnMpBoard = document.getElementById('btn-mp-rider-snowboard');
+    const btnMpSkier = document.getElementById('btn-mp-rider-skier');
+    if (btnMpBoard) btnMpBoard.addEventListener('click', () => selectRider('snowboard'));
+    if (btnMpSkier) btnMpSkier.addEventListener('click', () => selectRider('skier'));
 
     const btnChooseSolo = document.getElementById('btn-choose-solo');
     if (btnChooseSolo) {
@@ -1305,8 +1325,8 @@ class AlpineSurfGame {
     const btnMpToSolo = document.getElementById('btn-mp-to-solo');
     if (btnMpToSolo) {
       btnMpToSolo.addEventListener('click', () => {
-        if (this.mp?.inRoom) this._leaveMultiplayerRoom(false);
-        this.openSoloMenu();
+        if (this.mp?.inRoom) this._leaveMultiplayerRoom('menu');
+        else this.openSoloMenu();
       });
     }
 
@@ -1339,12 +1359,56 @@ class AlpineSurfGame {
       this.hud.setSoundButton(next);
     });
 
-    document.getElementById('btn-resume').addEventListener('click', () => this.resumeGame());
-    document.getElementById('btn-pause-restart').addEventListener('click', () => this.startRun(true));
-    document.getElementById('btn-pause-menu').addEventListener('click', () => this.returnToMenu());
+    const btnPauseGfx = document.getElementById('btn-pause-gfx');
+    if (btnPauseGfx) {
+      btnPauseGfx.addEventListener('click', () => {
+        const next = this.graphicsMode === 'enhanced' ? 'classic' : 'enhanced';
+        this.setGraphicsMode(next, true);
+      });
+    }
+    const btnPauseSound = document.getElementById('btn-pause-sound');
+    if (btnPauseSound) {
+      btnPauseSound.addEventListener('click', () => {
+        this.sound.init();
+        const next = !this.sound.enabled;
+        this.sound.setEnabled(next);
+        this.hud.setSoundButton(next);
+      });
+    }
 
-    document.getElementById('btn-retry').addEventListener('click', () => this.startRun(true));
-    document.getElementById('btn-crash-menu').addEventListener('click', () => this.returnToMenu());
+    document.getElementById('btn-resume').addEventListener('click', () => this.resumeGame());
+    document.getElementById('btn-pause-restart').addEventListener('click', () => {
+      if (this.raceActive) {
+        if (!this.raceFinished && this._raceNowMs() >= this.raceStartAtMs) {
+          this.physics.respawnAt(this.course.getRaceRespawnPoint(this.physics.pos.z));
+          this.raceRespawning = false;
+          clearTimeout(this._raceRespawnTimer);
+          this.hud.setRaceRespawning(false);
+          this.particles.burst(this.physics.pos, 18, 0x38e8ff, 9);
+        }
+        this.resumeGame();
+      } else {
+        this.startRun(!this.touch.isMobile);
+      }
+    });
+    document.getElementById('btn-pause-menu').addEventListener('click', () => {
+      if (this.raceActive) {
+        this._leaveMultiplayerRoom('mode_select');
+      } else if (this._debugLaunchActive) {
+        this.openDebugLauncher();
+      } else {
+        this.returnToMenu();
+      }
+    });
+
+    document.getElementById('btn-retry').addEventListener('click', () => this.startRun(!this.touch.isMobile));
+    document.getElementById('btn-crash-menu').addEventListener('click', () => {
+      if (this._debugLaunchActive) {
+        this.openDebugLauncher();
+      } else {
+        this.returnToMenu();
+      }
+    });
 
     const btnMode = document.getElementById('btn-mode-toggle');
     if (btnMode) {
@@ -1968,7 +2032,8 @@ class AlpineSurfGame {
 
     if (btnClose) {
       btnClose.addEventListener('click', () => {
-        this.openModeSelect();
+        if (this.mp?.inRoom) this._leaveMultiplayerRoom('mode_select');
+        else this.openModeSelect();
       });
     }
 
@@ -2062,7 +2127,7 @@ class AlpineSurfGame {
     }
 
     if (btnLeave) {
-      btnLeave.addEventListener('click', () => this._leaveMultiplayerRoom(false));
+      btnLeave.addEventListener('click', () => this._leaveMultiplayerRoom('mode_select'));
     }
 
     if (btnRematch) {
@@ -2077,12 +2142,13 @@ class AlpineSurfGame {
     if (btnBackLobby) {
       btnBackLobby.addEventListener('click', () => {
         this._clearRaceState();
+        if (this.mp) this.mp.racing = false;
         this.openMpLobby();
       });
     }
 
     if (btnFinishLeave) {
-      btnFinishLeave.addEventListener('click', () => this._leaveMultiplayerRoom(false));
+      btnFinishLeave.addEventListener('click', () => this._leaveMultiplayerRoom('mode_select'));
     }
   }
 
@@ -2101,10 +2167,34 @@ class AlpineSurfGame {
     }
   }
 
+  _clearDebugLocks() {
+    this._debugLaunchActive = false;
+    this.course.setDebugFinish(null);
+    this.course.setChunkLock(null);
+    const badge = document.getElementById('gauntlet-mode-badge');
+    if (badge) badge.textContent = 'STAGE RUN · ALL CHUNKS';
+    document.querySelectorAll('#advanced-chunk-panel .chunk-pill').forEach((el) => el.classList.remove('active'));
+    const btnAll = document.getElementById('btn-chunk-all');
+    if (btnAll) btnAll.classList.add('active');
+  }
+
+  openDebugLauncher() {
+    this._exitPointerLock();
+    this._finishAvalancheIntro();
+    this._clearRaceState();
+    clearTimeout(this._crashTimer);
+    this._crashTimer = null;
+    this.touch.setPlaying(false);
+    this.gameState = 'debug';
+    this.hud.showScreen('debug');
+  }
+
   openModeSelect() {
     this._exitPointerLock();
     this._finishAvalancheIntro();
-    this.course.setDebugFinish(null);
+    this._clearDebugLocks();
+    clearTimeout(this._crashTimer);
+    this._crashTimer = null;
     this.touch.setPlaying(false);
     this.gameState = 'mode_select';
     this.hud.showScreen('mode_select');
@@ -2113,6 +2203,9 @@ class AlpineSurfGame {
   openSoloMenu() {
     this._exitPointerLock();
     this._finishAvalancheIntro();
+    this._clearDebugLocks();
+    clearTimeout(this._crashTimer);
+    this._crashTimer = null;
     this.touch.setPlaying(false);
     this.gameState = 'menu';
     this.hud.showScreen('menu');
@@ -2134,6 +2227,7 @@ class AlpineSurfGame {
 
   openMpLobby() {
     this._exitPointerLock();
+    this._finishAvalancheIntro();
     this.touch.setPlaying(false);
     this.gameState = 'mp_lobby';
     this.hud.renderMpLobby({
@@ -2172,15 +2266,17 @@ class AlpineSurfGame {
     this.hud.setRaceHudVisible(false);
   }
 
-  _leaveMultiplayerRoom(stayInLobby = false) {
+  _leaveMultiplayerRoom(destination = 'mode_select') {
     this._clearRaceState();
     if (this.mp) this.mp.leave();
     this._mpPlayers = [];
     this._mpBotCount = 0;
-    if (stayInLobby) {
+    if (destination === true || destination === 'mp_lobby') {
       this.openMpLobby();
-    } else {
+    } else if (destination === 'menu') {
       this.returnToMenu();
+    } else {
+      this.openModeSelect();
     }
   }
 
@@ -2193,7 +2289,9 @@ class AlpineSurfGame {
     this._raceRespawnTimer = null;
 
     this.selectedMap = 'gauntlet';
+    this.course.setDebugFinish(null);
     this.course.setChunkLock(null);
+    this._debugLaunchActive = false;
     this._applyMapTheme(MAPS.gauntlet);
     this.hud.setSelectedMap('gauntlet');
     const resolvedFinishIdx =
@@ -2556,6 +2654,7 @@ class AlpineSurfGame {
       this.selectedMap = 'gauntlet';
       this._applyMapTheme(MAPS.gauntlet);
       this.hud.setSelectedMap('gauntlet');
+      this._debugLaunchActive = true;
       if (kind === 'finish') {
         this.course.setChunkLock(null);
         this.course.setDebugFinish(themeIdx);
@@ -2809,6 +2908,11 @@ class AlpineSurfGame {
     this.gameState = 'paused';
     this.touch.setPlaying(false);
     this._exitPointerLock();
+    this.hud.setAvalancheIntro(false);
+    this.hud.setPauseContext({
+      isMultiplayer: Boolean(this.raceActive),
+      isDebug: Boolean(this._debugLaunchActive),
+    });
     this.hud.showScreen('paused');
   }
 
@@ -2825,6 +2929,9 @@ class AlpineSurfGame {
     this._exitPointerLock();
     this._finishAvalancheIntro();
     this._clearRaceState();
+    this._clearDebugLocks();
+    clearTimeout(this._crashTimer);
+    this._crashTimer = null;
     this.gameState = 'menu';
     this.touch.setPlaying(false);
     this.terrain.reset();
@@ -3310,6 +3417,14 @@ class AlpineSurfGame {
             fogColor: this.scene.fog ? this.scene.fog.color : null,
           });
         }
+      } else if (this.gameState === 'paused' && this.raceActive) {
+        // Keep host AI bots, remote riders & snapshots alive while paused in Multiplayer!
+        if (this.mp.isHost && this.botController && this.mp.botCount > 0) {
+          this._tickHostBots(frameDt, this._raceNowMs());
+        }
+        this.mp.sendState(this._buildLocalSnapshot());
+        this.remoteRiders.update(frameDt);
+        this.hud.updateRaceProgress(this._computeRaceRankings(), this.mp.selfId);
       } else if (this.gameState === 'mp_finish' && this.raceActive) {
         if (this.mp.isHost && this.botController && this.mp.botCount > 0) {
           this._tickHostBots(frameDt, this._raceNowMs());

@@ -129,11 +129,14 @@
         <div class="controls-mini hidden" id="controls-mini">
           <span id="mouse-lock-hint" class="pill-hint">Click canvas for Mouse Surf</span>
           <span><kbd>A</kbd><kbd>D</kbd> Surf Strafe</span>
-          <span><kbd>Q</kbd><kbd>E</kbd> Turnbinds</span>
-          <span><kbd>W</kbd><kbd>S</kbd> Flips / Tuck</span>
+          <span><kbd>Q</kbd><kbd>E</kbd>/<kbd>←</kbd><kbd>→</kbd> Turn</span>
+          <span><kbd>W</kbd><kbd>S</kbd>/<kbd>↑</kbd><kbd>↓</kbd> Tuck / Flips</span>
+          <span><kbd>SHIFT</kbd> Duck Boost / Grab</span>
           <span><kbd>SPACE</kbd> Pop</span>
-          <span><kbd>SHIFT</kbd> Grab</span>
-          <span><kbd>R</kbd> Reset</span>
+          <span><kbd>C</kbd> Item (MP)</span>
+          <span><kbd>Z</kbd> GFX</span>
+          <span><kbd>R</kbd> Reset / Respawn</span>
+          <span><kbd>H</kbd> Hide · <kbd>ESC</kbd>/<kbd>P</kbd> Pause</span>
         </div>
 
         <div class="telemetry-cluster">
@@ -209,7 +212,7 @@
 
         <div class="menu-footer mode-select-footer">
           <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
-          <span class="mono" style="opacity:0.65">v1.55</span>
+          <span class="mono" style="opacity:0.65">v1.56</span>
         </div>
       </div>
     </div>
@@ -323,11 +326,11 @@
         <div class="surf-guide desktop-guide">
           <div class="guide-col">
             <div class="guide-title">🧊 SOURCE CS-SURF RAMPS</div>
-            <p>Drop off the launch deck onto 50° cyan ice ramps. Use <strong>A</strong> (ramp on left) or <strong>D</strong> (ramp on right) to hug the wall — no W/S needed! Aim smoothly with <strong>Mouse</strong> or <strong>Q / E</strong> turnbinds.</p>
+            <p>Drop off the launch deck onto 50° cyan ice ramps. Use <strong>A</strong> (ramp on left) or <strong>D</strong> (ramp on right) to hug the wall — no W/S needed! Aim smoothly with <strong>Mouse</strong>, <strong>Q / E</strong>, or <strong>← / →</strong>.</p>
           </div>
           <div class="guide-col">
-            <div class="guide-title">🌀 AIR-STRAFE &amp; FLIPS</div>
-            <p>Air-strafe with <strong>A + Left</strong> or <strong>D + Right</strong> (mouse or <strong>Q / E</strong>) to curve &amp; gain speed between ramps. Hold <strong>W / S</strong> in mid-air for flips and <strong>SHIFT / RMB</strong> for grabs.</p>
+            <div class="guide-title">🌀 SPEED TUCK, AIR-STRAFE &amp; FLIPS</div>
+            <p>Hold <strong>SHIFT</strong> on snow, surf ramps, or rails to duck for extra speed (or grab mid-air). Air-strafe with <strong>A/D + Mouse/Q/E</strong>. Hold <strong>W / S</strong> in mid-air for flips (Solo) and press <strong>Z</strong> anytime to toggle graphics.</p>
           </div>
         </div>
         <div class="surf-guide mobile-guide">
@@ -352,7 +355,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.55</span>
+          <span class="mono" style="opacity:0.65">v1.56</span>
         </div>
       </div>
     </div>
@@ -364,22 +367,29 @@
         <div class="controls-table desktop-guide">
           <div><kbd>Mouse</kbd> or <kbd>Q</kbd><kbd>E</kbd> / <kbd>←</kbd><kbd>→</kbd></div><div>CS-Surf Look &amp; Turnbinds (+left / +right)</div>
           <div><kbd>A</kbd> / <kbd>D</kbd></div><div>Pure CS-Surf Strafe (Ramp Lock &amp; Air-Strafe)</div>
-          <div><kbd>W</kbd> / <kbd>S</kbd></div><div>Frontflip &amp; Backflip (Air) · Tuck &amp; Brake (Snow)</div>
-          <div><kbd>SPACE</kbd></div><div>Ollie / Pop off snow or ramp</div>
-          <div><kbd>SHIFT</kbd> / <kbd>RMB</kbd> / <kbd>F</kbd></div><div>Hold for Grabs in mid-air</div>
-          <div><kbd>R</kbd></div><div>Instant Restart Run</div>
+          <div><kbd>W</kbd> / <kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd></div><div id="pause-ws-desc">Tuck &amp; Brake (Snow) · Front/Backflip (Air, Solo)</div>
+          <div><kbd>SHIFT</kbd></div><div>Duck for Speed Boost (Snow/Surf/Rail) · Grab (Air)</div>
+          <div><kbd>F</kbd> / <kbd>RMB</kbd></div><div>Hold for Grabs in mid-air</div>
+          <div><kbd>SPACE</kbd></div><div>Ollie / End-of-Rail Pop</div>
+          <div><kbd>C</kbd> / <kbd>Enter</kbd> / <kbd>Tab</kbd></div><div>Use Held Item (Multiplayer)</div>
+          <div><kbd>Z</kbd></div><div>Toggle Enhanced / Classic Graphics</div>
+          <div><kbd>R</kbd></div><div id="pause-r-desc">Instant Restart Run</div>
           <div><kbd>ESC</kbd> / <kbd>P</kbd> / <kbd>H</kbd></div><div>Pause / Toggle Controls Bar</div>
         </div>
         <div class="controls-table mobile-guide">
           <div><strong>Hold &amp; Slide ◀ ▶</strong></div><div>Carve · Ramp Surf Lock · Air-Strafe Zig-Zag</div>
-          <div><strong>Hold &amp; Slide ▲ ▼</strong></div><div>Tuck &amp; Brake (Snow) · Frontflip &amp; Backflip (Air)</div>
+          <div><strong>Hold &amp; Slide ▲ ▼</strong></div><div id="pause-mob-ws-desc">Tuck &amp; Brake (Snow) · Front/Backflip (Air, Solo)</div>
           <div><strong>POP / Double-Tap</strong></div><div>Ollie off snow or surf ramp lip</div>
           <div><strong>GRAB</strong></div><div>Hold in mid-air for trick grabs</div>
+        </div>
+        <div class="pause-toggles">
+          <button id="btn-pause-gfx" class="chunk-pill" type="button">✨ ENHANCED GFX</button>
+          <button id="btn-pause-sound" class="chunk-pill" type="button">🔊 AUDIO ON</button>
         </div>
         <div class="modal-actions">
           <button id="btn-resume" class="btn-primary">RESUME</button>
           <button id="btn-pause-restart" class="btn-secondary">RESTART</button>
-          <button id="btn-pause-menu" class="btn-secondary">CHANGE RIDER</button>
+          <button id="btn-pause-menu" class="btn-secondary">MAIN MENU</button>
         </div>
       </div>
     </div>
@@ -410,7 +420,7 @@
         <div id="new-record-badge" class="record-badge hidden">★ NEW HIGH SCORE ★</div>
         <div class="modal-actions">
           <button id="btn-retry" class="btn-primary">RIDE AGAIN (R)</button>
-          <button id="btn-crash-menu" class="btn-secondary">CHANGE RIDER</button>
+          <button id="btn-crash-menu" class="btn-secondary">MAIN MENU</button>
         </div>
       </div>
     </div>
@@ -433,6 +443,13 @@
           <div class="mp-field">
             <label class="label" for="mp-name-input">RACER NAME</label>
             <input id="mp-name-input" class="mp-input" type="text" maxlength="16" placeholder="RIDER" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="mp-field">
+            <span class="label">RIDER</span>
+            <div class="mp-rider-picker">
+              <button id="btn-mp-rider-snowboard" type="button" class="chunk-pill active">🏂 BOARD</button>
+              <button id="btn-mp-rider-skier" type="button" class="chunk-pill">⛷️ SKIER</button>
+            </div>
           </div>
           <div class="mp-field">
             <span class="label">JACKET COLOR</span>
@@ -551,6 +568,7 @@
         <div id="mp-finish-list" class="mp-finish-list"></div>
         <div class="modal-actions">
           <button id="btn-mp-rematch" class="btn-primary hidden" type="button">RACE AGAIN</button>
+          <span id="mp-finish-wait" class="mp-wait-host hidden">Waiting for host to start rematch...</span>
           <button id="btn-mp-back-lobby" class="btn-secondary" type="button">BACK TO LOBBY</button>
           <button id="btn-mp-finish-leave" class="btn-secondary" type="button">LEAVE ROOM</button>
         </div>

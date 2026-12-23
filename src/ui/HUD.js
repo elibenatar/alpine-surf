@@ -55,12 +55,12 @@ export class HUD {
       mpFinishSub: document.getElementById('mp-finish-sub'),
       mpFinishList: document.getElementById('mp-finish-list'),
       btnMpRematch: document.getElementById('btn-mp-rematch'),
+      mpFinishWait: document.getElementById('mp-finish-wait'),
 
       score: document.getElementById('hud-score'),
       best: document.getElementById('hud-best'),
       distance: document.getElementById('hud-distance'),
       mult: document.getElementById('hud-mult'),
-      mapTag: document.getElementById('hud-map-tag'),
       riderTag: document.getElementById('hud-rider-tag'),
 
       surfBadge: document.getElementById('surf-badge'),
@@ -97,8 +97,18 @@ export class HUD {
       modeBestScore: document.getElementById('mode-best-score'),
       btnRiderSnowboard: document.getElementById('btn-rider-snowboard'),
       btnRiderSkier: document.getElementById('btn-rider-skier'),
+      btnMpRiderSnowboard: document.getElementById('btn-mp-rider-snowboard'),
+      btnMpRiderSkier: document.getElementById('btn-mp-rider-skier'),
       btnGraphicsToggle: document.getElementById('btn-graphics-toggle'),
+      btnPauseGfx: document.getElementById('btn-pause-gfx'),
       btnSoundToggle: document.getElementById('btn-sound-toggle'),
+      btnPauseSound: document.getElementById('btn-pause-sound'),
+      pauseWsDesc: document.getElementById('pause-ws-desc'),
+      pauseMobWsDesc: document.getElementById('pause-mob-ws-desc'),
+      pauseRDesc: document.getElementById('pause-r-desc'),
+      btnPauseRestart: document.getElementById('btn-pause-restart'),
+      btnPauseMenu: document.getElementById('btn-pause-menu'),
+      btnCrashMenu: document.getElementById('btn-crash-menu'),
 
       crashReason: document.getElementById('crash-reason'),
       crashHeadline: document.getElementById('crash-headline'),
@@ -155,10 +165,6 @@ export class HUD {
 
   setSelectedMap(mapId) {
     this.currentMapId = mapId;
-    const mapCfg = MAPS[mapId] || MAPS.glacier;
-    if (this.el.mapTag) {
-      this.el.mapTag.textContent = mapCfg.name;
-    }
     document.querySelectorAll('.map-card').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.map === mapId);
     });
@@ -186,11 +192,47 @@ export class HUD {
   setSelectedRider(riderId) {
     this.el.btnRiderSnowboard.classList.toggle('active', riderId === 'snowboard');
     this.el.btnRiderSkier.classList.toggle('active', riderId === 'skier');
+    if (this.el.btnMpRiderSnowboard) {
+      this.el.btnMpRiderSnowboard.classList.toggle('active', riderId === 'snowboard');
+    }
+    if (this.el.btnMpRiderSkier) {
+      this.el.btnMpRiderSkier.classList.toggle('active', riderId === 'skier');
+    }
     this.el.riderTag.textContent = riderId === 'skier' ? 'SKIER' : 'SNOWBOARD';
   }
 
   setSoundButton(enabled) {
-    this.el.btnSoundToggle.textContent = enabled ? '🔊 AUDIO ON' : '🔇 AUDIO OFF';
+    const label = enabled ? '🔊 AUDIO ON' : '🔇 AUDIO OFF';
+    this.el.btnSoundToggle.textContent = label;
+    if (this.el.btnPauseSound) this.el.btnPauseSound.textContent = label;
+  }
+
+  setPauseContext({ isMultiplayer = false, isDebug = false } = {}) {
+    if (this.el.pauseWsDesc) {
+      this.el.pauseWsDesc.textContent = isMultiplayer
+        ? 'Tuck & Brake (Snow) · Flips disabled in MP'
+        : 'Tuck & Brake (Snow) · Front/Backflip (Air, Solo)';
+    }
+    if (this.el.pauseMobWsDesc) {
+      this.el.pauseMobWsDesc.textContent = isMultiplayer
+        ? 'Tuck & Brake (Snow) · Flips disabled in MP'
+        : 'Tuck & Brake (Snow) · Front/Backflip (Air, Solo)';
+    }
+    if (this.el.pauseRDesc) {
+      this.el.pauseRDesc.textContent = isMultiplayer
+        ? 'Respawn on Course'
+        : 'Instant Restart Run';
+    }
+    if (this.el.btnPauseRestart) {
+      this.el.btnPauseRestart.textContent = isMultiplayer ? 'RESPAWN' : 'RESTART';
+    }
+    const backLabel = isMultiplayer
+      ? 'LEAVE ROOM'
+      : isDebug
+      ? 'CHUNK TESTER'
+      : 'MAIN MENU';
+    if (this.el.btnPauseMenu) this.el.btnPauseMenu.textContent = backLabel;
+    if (this.el.btnCrashMenu) this.el.btnCrashMenu.textContent = isDebug ? 'CHUNK TESTER' : 'MAIN MENU';
   }
 
   setGraphicsMode(mode) {
@@ -198,9 +240,14 @@ export class HUD {
     const isEnhanced = normalized === 'enhanced';
     this.graphicsMode = normalized;
 
+    const gfxLabel = isEnhanced ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX';
     if (this.el.btnGraphicsToggle) {
-      this.el.btnGraphicsToggle.textContent = isEnhanced ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX';
+      this.el.btnGraphicsToggle.textContent = gfxLabel;
       this.el.btnGraphicsToggle.classList.toggle('is-enhanced', isEnhanced);
+    }
+    if (this.el.btnPauseGfx) {
+      this.el.btnPauseGfx.textContent = gfxLabel;
+      this.el.btnPauseGfx.classList.toggle('active', isEnhanced);
     }
     if (this.el.speedLines) {
       this.el.speedLines.classList.toggle('enhanced', isEnhanced);
@@ -237,6 +284,11 @@ export class HUD {
       this.syncMenuRecords();
       this.el.speedVignette.style.opacity = '0';
       if (this.el.speedLines) this.el.speedLines.style.opacity = '0';
+    }
+    if (mode !== 'playing') {
+      if (this.el.railPopMeter) this.el.railPopMeter.classList.add('hidden');
+      if (this.el.raceCountdown) this.el.raceCountdown.classList.add('hidden');
+      if (this.el.avalancheIntroBanner) this.el.avalancheIntroBanner.classList.add('hidden');
     }
   }
 
@@ -603,6 +655,9 @@ export class HUD {
     }
     if (this.el.btnMpRematch) {
       this.el.btnMpRematch.classList.toggle('hidden', !isHost);
+    }
+    if (this.el.mpFinishWait) {
+      this.el.mpFinishWait.classList.toggle('hidden', Boolean(isHost));
     }
 
     this.el.mpFinishList.innerHTML = '';
