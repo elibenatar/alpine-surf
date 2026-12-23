@@ -1189,6 +1189,21 @@ class AlpineSurfGame {
         if (e.code === 'KeyH' && this.gameState === 'playing') {
           this.hud.toggleControlsHint();
         }
+        if (
+          e.code === 'KeyZ' &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          document.activeElement?.tagName !== 'INPUT' &&
+          document.activeElement?.tagName !== 'TEXTAREA'
+        ) {
+          const next = this.graphicsMode === 'enhanced' ? 'classic' : 'enhanced';
+          this.setGraphicsMode(next, true);
+          this.hud.pushToast(
+            next === 'enhanced' ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX',
+            next === 'enhanced' ? 'cyan' : 'gold'
+          );
+        }
       }
       this.keys.add(e.code);
     });
