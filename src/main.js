@@ -10,6 +10,7 @@ import {
   VolumetricAtmosphere,
 } from './graphics/VolumetricLighting.js';
 import { SuperPipeline } from './graphics/SuperPipeline.js';
+import { ExtremePipeline } from './graphics/ExtremePipeline.js';
 import { MAPS, GAUNTLET_CHUNKS, FINISH_ARENAS } from './config.js';
 import { AlpineTerrain } from './world/Terrain.js';
 import { SurfCourse } from './world/SurfCourse.js';
@@ -120,12 +121,12 @@ const STAGE_MOODS = {
   },
 };
 
-const GRAPHICS_MODES = ['classic', 'enhanced', 'super'];
+const GRAPHICS_MODES = ['classic', 'enhanced', 'super', 'extreme'];
 
 function loadGraphicsMode() {
   try {
     const saved = localStorage.getItem(GRAPHICS_STORAGE_KEY);
-    if (saved === 'classic' || saved === 'enhanced' || saved === 'super') return saved;
+    if (saved === 'classic' || saved === 'enhanced' || saved === 'super' || saved === 'extreme') return saved;
   } catch {
     // ignore storage errors
   }
@@ -200,6 +201,8 @@ class AlpineSurfGame {
     this._initPostProcessing();
     // Lazy "Super" Linear HDR/PBR pipeline (zero GPU allocations until 'super' mode is activated)
     this.superPipeline = new SuperPipeline(this.renderer, this.scene, this.camera, this.sunLight);
+    // Lazy "Extreme" photorealistic voxel shader + PBR resource pack (zero GPU allocations until 'extreme' is activated)
+    this.extremePipeline = new ExtremePipeline(this.renderer, this.scene, this.camera, this.sunLight, this.skyDome);
 
     // Core subsystems
     this.terrain = new AlpineTerrain(this.scene);
@@ -278,6 +281,7 @@ class AlpineSurfGame {
     this.course.update(0, 0);
     this.physics.reset(this.selectedRider);
     this.superPipeline?.resetTemporalHistory();
+    this.extremePipeline?.resetTemporalHistory();
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
@@ -285,13 +289,14 @@ class AlpineSurfGame {
       this.avalanche.reset(this.physics.pos.z, 46);
       this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: false });
     }
-    if (this.graphicsMode === 'super' && this.superPipeline) {
+    if ((this.graphicsMode === 'super' && this.superPipeline) || (this.graphicsMode === 'extreme' && this.extremePipeline)) {
       const { key, mood } = this._getCurrentMoodPalette();
       const mapCfg = MAPS[this.selectedMap] || MAPS.gauntlet;
       const palette = mood
         ? { top: mood.top, mid: mood.mid, horizon: mood.horizon, sun: mood.sun, sunDir: this._curSunDir }
         : { top: mapCfg.sky.top, mid: mapCfg.sky.mid, horizon: mapCfg.sky.horizon, sun: mapCfg.lights.sun, sunDir: this._curSunDir };
-      this.superPipeline.activate({
+      const targetPipe = this.graphicsMode === 'extreme' ? this.extremePipeline : this.superPipeline;
+      targetPipe.activate({
         isMobile: this.touch.isMobile,
         palette,
         moodKey: key || this.selectedMap,
@@ -358,6 +363,9 @@ class AlpineSurfGame {
       }
       if (this.superPipeline && this.superPipeline.active) {
         this.superPipeline.resize(w, h, this.touch.isMobile);
+      }
+      if (this.extremePipeline && this.extremePipeline.active) {
+        this.extremePipeline.resize(w, h, this.touch.isMobile);
       }
     };
     window.addEventListener('resize', handleResize);
@@ -693,11 +701,12 @@ class AlpineSurfGame {
 
   _updateSkyEnvMap(palette) {
     const prev = this.currentEnvMap;
-    if (this.graphicsMode === 'super') {
+    if (this.graphicsMode === 'super' || this.graphicsMode === 'extreme') {
       if (prev && typeof prev.dispose === 'function') prev.dispose();
       this.currentEnvMap = null;
-      if (this.superPipeline && this.superPipeline.active) {
-        this.superPipeline.updateHDRI(this._activeMoodKey || this.selectedMap, {
+      const activePipe = this.graphicsMode === 'extreme' ? this.extremePipeline : this.superPipeline;
+      if (activePipe && activePipe.active) {
+        activePipe.updateHDRI(this._activeMoodKey || this.selectedMap, {
           top: palette.top,
           mid: palette.mid,
           horizon: palette.horizon,
@@ -733,7 +742,7 @@ class AlpineSurfGame {
     const l = mapCfg.lights;
     this._activeMoodKey = null;
 
-    const isSuper = this.graphicsMode === 'super';
+    const isSuper = this.graphicsMode === 'super' || this.graphicsMode === 'extreme';
     this.scene.background.setHex(s.bg);
     this.scene.fog.color.setHex(s.fog);
     this.scene.fog.density = isSuper ? s.fogDensity * 0.08 : s.fogDensity;
@@ -847,7 +856,7 @@ class AlpineSurfGame {
       this.skyMat.uniforms.uSunDir.value.copy(this._curSunDir);
     }
 
-    const isSuper = this.graphicsMode === 'super';
+    const isSuper = this.graphicsMode === 'super' || this.graphicsMode === 'extreme';
     if (this.hemiLight) {
       this.hemiLight.color.lerp(this._targetHemiSky, alpha);
       this.hemiLight.groundColor.lerp(this._targetHemiGround, alpha);
@@ -908,14 +917,26 @@ class AlpineSurfGame {
   }
 
   setGraphicsMode(mode, persist = true) {
-    const normalized = mode === 'classic' ? 'classic' : mode === 'super' ? 'super' : 'enhanced';
+    const normalized =
+      mode === 'classic'
+        ? 'classic'
+        : mode === 'super'
+        ? 'super'
+        : mode === 'extreme'
+        ? 'extreme'
+        : 'enhanced';
     const isSuper = normalized === 'super';
+    const isExtreme = normalized === 'extreme';
+    const isHdrTier = isSuper || isExtreme;
     const isHigh = normalized !== 'classic';
     const isEnhanced = normalized === 'enhanced';
 
-    // Deactivate Super pipeline BEFORE lower-tier subsystems switch materials so originals restore cleanly
+    // Deactivate active HDR pipelines BEFORE switching tiers so exact pre-tier originals & temporal buffers reset cleanly!
     if (!isSuper && this.superPipeline && this.superPipeline.active) {
       this.superPipeline.deactivate();
+    }
+    if (!isExtreme && this.extremePipeline && this.extremePipeline.active) {
+      this.extremePipeline.deactivate();
     }
 
     this.graphicsMode = normalized;
@@ -957,7 +978,7 @@ class AlpineSurfGame {
     if (isEnhanced) {
       this._resetFpsGovernor();
     }
-    if (!isSuper) {
+    if (!isHdrTier) {
       const cMaxDpr = this.touch.isMobile ? 1.25 : (isEnhanced ? 1.25 : 1.5);
       const cDpr = Math.min(window.devicePixelRatio || 1, cMaxDpr);
       if (this.composer) {
@@ -989,12 +1010,13 @@ class AlpineSurfGame {
       this._updateStageLighting(1, true);
     }
 
-    if (isSuper && this.superPipeline) {
+    if ((isSuper && this.superPipeline) || (isExtreme && this.extremePipeline)) {
       const { key, mood } = this._getCurrentMoodPalette();
       const palette = mood
         ? { top: mood.top, mid: mood.mid, horizon: mood.horizon, sun: mood.sun, sunDir: this._curSunDir }
         : { top: mapCfg.sky.top, mid: mapCfg.sky.mid, horizon: mapCfg.sky.horizon, sun: mapCfg.lights.sun, sunDir: this._curSunDir };
-      this.superPipeline.activate({
+      const targetPipe = isExtreme ? this.extremePipeline : this.superPipeline;
+      targetPipe.activate({
         isMobile: this.touch.isMobile,
         palette,
         moodKey: key || this.selectedMap,
@@ -1009,6 +1031,8 @@ class AlpineSurfGame {
       this.particles.update(this.physics, 0.016);
       if (isSuper && this.superPipeline) {
         this.superPipeline.syncSceneMaterials(true);
+      } else if (isExtreme && this.extremePipeline) {
+        this.extremePipeline.syncSceneMaterials(true);
       }
     }
   }
@@ -1180,6 +1204,7 @@ class AlpineSurfGame {
               const safePt = this.course.getRaceRespawnPoint(this.physics.pos.z);
               this.physics.respawnAt(safePt);
               this.superPipeline?.resetTemporalHistory();
+              this.extremePipeline?.resetTemporalHistory();
               this.raceRespawning = false;
               this.hud.setRaceRespawning(false);
               this.particles.burst(this.physics.pos, 22, 0x38e8ff, 10);
@@ -1246,6 +1271,7 @@ class AlpineSurfGame {
               const safePt = this.course.getRaceRespawnPoint(this.physics.pos.z);
               this.physics.respawnAt(safePt);
               this.superPipeline?.resetTemporalHistory();
+              this.extremePipeline?.resetTemporalHistory();
               this.raceRespawning = false;
               clearTimeout(this._raceRespawnTimer);
               this.hud.setRaceRespawning(false);
@@ -1289,8 +1315,14 @@ class AlpineSurfGame {
         ) {
           const next = this._cycleGraphicsMode();
           this.hud.pushToast(
-            next === 'super' ? '🌟 SUPER HDR GFX' : next === 'enhanced' ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX',
-            next === 'super' ? 'gold' : next === 'enhanced' ? 'cyan' : 'gold'
+            next === 'extreme'
+              ? '🔥 EXTREME PBR GFX'
+              : next === 'super'
+              ? '🌟 SUPER HDR GFX'
+              : next === 'enhanced'
+              ? '✨ ENHANCED GFX'
+              : '🧱 CLASSIC GFX',
+            next === 'extreme' ? 'cyan' : next === 'super' ? 'gold' : next === 'enhanced' ? 'cyan' : 'gold'
           );
         }
       }
@@ -1451,6 +1483,7 @@ class AlpineSurfGame {
         if (!this.raceFinished && this._raceNowMs() >= this.raceStartAtMs) {
           this.physics.respawnAt(this.course.getRaceRespawnPoint(this.physics.pos.z));
           this.superPipeline?.resetTemporalHistory();
+          this.extremePipeline?.resetTemporalHistory();
           this.raceRespawning = false;
           clearTimeout(this._raceRespawnTimer);
           this.hud.setRaceRespawning(false);
@@ -2422,6 +2455,7 @@ class AlpineSurfGame {
 
     this.physics.reset(this.selectedRider);
     this.superPipeline?.resetTemporalHistory();
+    this.extremePipeline?.resetTemporalHistory();
     this.physics.setShielded(false);
     this.physics.disableAirFlips = true;
     this.rider.setRiderType(this.selectedRider);
@@ -2900,7 +2934,7 @@ class AlpineSurfGame {
     if (this.bloomPass) {
       this.bloomPass.setSize(w, h);
     }
-    if (this.sunLight && this.sunLight.shadow && this.graphicsMode !== 'super') {
+    if (this.sunLight && this.sunLight.shadow && this.graphicsMode !== 'super' && this.graphicsMode !== 'extreme') {
       const targetShadow = this.touch.isMobile ? 512 : (this._govStep >= 2 ? 512 : 1024);
       if (this.sunLight.shadow.mapSize.width !== targetShadow) {
         this.sunLight.shadow.mapSize.set(targetShadow, targetShadow);
@@ -2912,6 +2946,9 @@ class AlpineSurfGame {
     }
     if (this.superPipeline && this.superPipeline.active) {
       this.superPipeline.resize(w, h, this.touch.isMobile);
+    }
+    if (this.extremePipeline && this.extremePipeline.active) {
+      this.extremePipeline.resize(w, h, this.touch.isMobile);
     }
   }
 
@@ -2958,6 +2995,7 @@ class AlpineSurfGame {
 
     this.physics.reset(this.selectedRider);
     this.superPipeline?.resetTemporalHistory();
+    this.extremePipeline?.resetTemporalHistory();
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
@@ -3055,6 +3093,7 @@ class AlpineSurfGame {
     this.terrain.update(0);
     this.physics.reset(this.selectedRider);
     this.superPipeline?.resetTemporalHistory();
+    this.extremePipeline?.resetTemporalHistory();
     this.rider.setRiderType(this.selectedRider);
     if (this.avalanche) {
       this.avalanche.reset(this.physics.pos.z, 46);
@@ -3395,7 +3434,7 @@ class AlpineSurfGame {
       this.particles.setWeather(weather);
       const moodFogMul = this._updateStageLighting(frameDt, false) || 1.0;
       const baseFog = MAPS[this.selectedMap].sky.fogDensity * moodFogMul;
-      const superFogScale = this.graphicsMode === 'super' ? 0.08 : 1.0;
+      const superFogScale = (this.graphicsMode === 'super' || this.graphicsMode === 'extreme') ? 0.08 : 1.0;
       const targetFog =
         (weather === 'medium' ? baseFog * 1.48 : weather === 'light' ? baseFog * 1.15 : baseFog * 0.85) * superFogScale;
       this.scene.fog.density += (targetFog - this.scene.fog.density) * Math.min(1, frameDt * 0.8);
@@ -3562,7 +3601,24 @@ class AlpineSurfGame {
     if (this.graphicsMode !== 'classic' && this.volumetrics) {
       this.volumetrics.update(this.physics.pos, frameDt);
     }
-    if (this.graphicsMode === 'super' && this.superPipeline && this.superPipeline.active) {
+    if (this.graphicsMode === 'extreme' && this.extremePipeline && this.extremePipeline.active) {
+      this.extremePipeline.updateRiderContactShadow(this.physics, this.terrain, this.course);
+      this.extremePipeline.render({
+        nowSec: this._skyTime,
+        sunDir: this._curSunDir,
+        topColor: this.skyMat ? this.skyMat.uniforms.topColor.value : this.scene.background,
+        midColor: this.skyMat ? this.skyMat.uniforms.midColor.value : this.scene.fog.color,
+        horizonColor: this.skyMat ? this.skyMat.uniforms.horizonColor.value : this.scene.fog.color,
+        zenithColor: this.skyMat ? this.skyMat.uniforms.topColor.value : this.scene.background,
+        sunColor: this.sunLight.color,
+        refHeight: this.physics.pos.y,
+        fogDensity: MAPS[this.selectedMap]?.sky?.fogDensity || 0.0024,
+        godRayIntensity: this._godRayBaseIntensity,
+        playerPos: this.physics.pos,
+        terrain: this.terrain,
+        course: this.course,
+      });
+    } else if (this.graphicsMode === 'super' && this.superPipeline && this.superPipeline.active) {
       this.superPipeline.updateRiderContactShadow(this.physics, this.terrain, this.course);
       this.superPipeline.render({
         nowSec: this._skyTime,

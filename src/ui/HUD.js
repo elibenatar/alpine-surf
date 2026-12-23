@@ -241,31 +241,49 @@ export class HUD {
   }
 
   setGraphicsMode(mode) {
-    const normalized = mode === 'classic' ? 'classic' : mode === 'super' ? 'super' : 'enhanced';
+    const normalized =
+      mode === 'classic'
+        ? 'classic'
+        : mode === 'super'
+        ? 'super'
+        : mode === 'extreme'
+        ? 'extreme'
+        : 'enhanced';
     const isSuper = normalized === 'super';
+    const isExtreme = normalized === 'extreme';
     const isHigh = normalized !== 'classic';
     this.graphicsMode = normalized;
 
-    const gfxLabel = isSuper ? '🌟 SUPER GFX' : isHigh ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX';
+    const gfxLabel = isExtreme
+      ? '🔥 EXTREME GFX'
+      : isSuper
+      ? '🌟 SUPER GFX'
+      : isHigh
+      ? '✨ ENHANCED GFX'
+      : '🧱 CLASSIC GFX';
     if (this.el.btnGraphicsToggle) {
       this.el.btnGraphicsToggle.textContent = gfxLabel;
       this.el.btnGraphicsToggle.classList.toggle('is-enhanced', normalized === 'enhanced');
       this.el.btnGraphicsToggle.classList.toggle('is-super', isSuper);
+      this.el.btnGraphicsToggle.classList.toggle('is-extreme', isExtreme);
     }
     if (this.el.btnPauseGfx) {
       this.el.btnPauseGfx.textContent = gfxLabel;
       this.el.btnPauseGfx.classList.toggle('active', isHigh);
       this.el.btnPauseGfx.classList.toggle('is-super', isSuper);
+      this.el.btnPauseGfx.classList.toggle('is-extreme', isExtreme);
     }
     if (this.el.speedLines) {
       this.el.speedLines.classList.toggle('enhanced', isHigh);
       if (!isHigh) this.el.speedLines.style.opacity = '0';
     }
     if (this.el.hud) {
+      this.el.hud.classList.toggle('gfx-extreme', isExtreme);
       this.el.hud.classList.toggle('gfx-super', isSuper);
       this.el.hud.classList.toggle('gfx-enhanced', isHigh);
       this.el.hud.classList.toggle('gfx-classic', !isHigh);
     }
+    document.body.classList.toggle('gfx-extreme', isExtreme);
     document.body.classList.toggle('gfx-super', isSuper);
     document.body.classList.toggle('gfx-enhanced', isHigh);
     document.body.classList.toggle('gfx-classic', !isHigh);

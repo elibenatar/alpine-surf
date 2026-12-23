@@ -1065,6 +1065,20 @@ kbd {
   box-shadow: 0 0 28px rgba(255, 190, 59, 0.48), 0 0 16px rgba(56, 232, 255, 0.28);
 }
 
+.btn-gfx.is-extreme,
+.pause-toggles .chunk-pill.is-extreme {
+  border-color: rgba(52, 245, 197, 0.85);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.30), rgba(56, 232, 255, 0.28), rgba(255, 107, 107, 0.22));
+  color: #ecfffb;
+  box-shadow: 0 0 24px rgba(52, 245, 197, 0.36), 0 0 14px rgba(56, 232, 255, 0.26);
+}
+
+.btn-gfx.is-extreme:hover,
+.pause-toggles .chunk-pill.is-extreme:hover {
+  border-color: rgba(110, 255, 220, 0.98);
+  box-shadow: 0 0 30px rgba(52, 245, 197, 0.54), 0 0 18px rgba(56, 232, 255, 0.34);
+}
+
 .menu-footer {
   margin-top: 18px;
   display: flex;
