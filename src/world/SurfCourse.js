@@ -3988,6 +3988,41 @@ export class SurfCourse {
     return spineY + crossH + lipExtra;
   }
 
+  /**
+   * Returns the highest ramp (kicker or surf bank) surface Y under an (x, z) footprint
+   * padded by `pad` meters, or null if no ramp overlaps the point.
+   */
+  getMaxRampSurfaceY(x, z, pad = 1.6) {
+    let bestY = -Infinity;
+    for (let i = 0; i < this.ramps.length; i++) {
+      const r = this.ramps[i];
+      if (z > r.z + pad + 2 || z < r.endZ - pad - 2) continue;
+      // Check center and 4 corner offsets so angled ramp edges never clip a spinning item box
+      const offsets = [
+        [0, 0],
+        [-pad, -pad],
+        [pad, -pad],
+        [-pad, pad],
+        [pad, pad],
+      ];
+      for (let k = 0; k < offsets.length; k++) {
+        const px = x + offsets[k][0];
+        const pz = z + offsets[k][1];
+        const ddx = px - r.x;
+        const ddz = pz - r.z;
+        const lx = ddx * r.cosY - ddz * r.sinY;
+        const u = -(ddx * r.sinY + ddz * r.cosY);
+        if (u >= -pad && u <= r.length + pad && lx >= r.minLx - pad && lx <= r.maxLx + pad) {
+          const cu = Math.max(0, Math.min(r.length, u));
+          const clx = Math.max(r.minLx, Math.min(r.maxLx, lx));
+          const sy = this._evalRampSurfaceY(r, clx, cu);
+          if (sy > bestY) bestY = sy;
+        }
+      }
+    }
+    return bestY > -Infinity ? bestY : null;
+  }
+
   _buildRampMesh(ramp) {
     const group = new THREE.Group();
     const segU = 20;

@@ -588,6 +588,20 @@ export class RaceItemSystem {
     this.shieldMesh.visible = false;
   }
 
+  _alignBoxToRamps(box) {
+    if (!this.course || typeof this.course.getMaxRampSurfaceY !== 'function') return;
+    const rampY = this.course.getMaxRampSurfaceY(box.x, box.z, 1.6);
+    if (rampY !== null && Number.isFinite(rampY)) {
+      // Keep bottom of the bobbing, rotating cube cleanly above any ramp face or lip
+      const minClearY = rampY + 2.85;
+      if (box.baseY < minClearY) {
+        box.baseY = minClearY;
+        box.y = box.baseY;
+        if (box.mesh) box.mesh.position.y = box.y;
+      }
+    }
+  }
+
   spawnBoxesForRace(seed, finishZ, racerCount = 2) {
     this._clearBoxes();
     if (!Number.isFinite(finishZ) || finishZ >= -110) return;
@@ -639,7 +653,7 @@ export class RaceItemSystem {
         group.position.set(x, baseY, z);
         this.scene.add(group);
 
-        this.boxes.push({
+        const boxObj = {
           idx: boxIdx++,
           mesh: group,
           cube,
@@ -652,7 +666,13 @@ export class RaceItemSystem {
           respawnTimer: 0,
           phase: rowIdx * 0.9 + i * 0.7 + rng() * Math.PI,
           isSurf,
-        });
+          _rampAligned: false,
+        };
+        if (z >= -860) {
+          this._alignBoxToRamps(boxObj);
+          boxObj._rampAligned = true;
+        }
+        this.boxes.push(boxObj);
       }
 
       rowIdx++;
@@ -904,6 +924,11 @@ export class RaceItemSystem {
           box.mesh.visible = true;
         }
         continue;
+      }
+
+      if (!box._rampAligned && hasPhysics && box.z >= pz - 860 && box.z <= pz + 60) {
+        this._alignBoxToRamps(box);
+        box._rampAligned = true;
       }
 
       const bob = Math.sin(this._elapsed * 2.8 + box.phase) * 0.42;
