@@ -1,4 +1,4 @@
-import { WORLD, MAPS, MAP_ORDER } from '../config.js';
+import { WORLD, MAPS, MAP_ORDER, GAUNTLET_CHUNKS } from '../config.js';
 
 const STORAGE_KEY = 'alpine_surf_records_v1';
 
@@ -38,6 +38,12 @@ export class HUD {
       mpPlayerCount: document.getElementById('mp-player-count'),
       mpRoomStages: document.getElementById('mp-room-stages'),
       mpRoomBots: document.getElementById('mp-room-bots'),
+      btnMpConfigure: document.getElementById('btn-mp-configure'),
+      mpConfigurePanel: document.getElementById('mp-configure-panel'),
+      mpCfgSubtitle: document.getElementById('mp-cfg-subtitle'),
+      mpCfgRows: document.getElementById('mp-cfg-rows'),
+      btnMpCfgRandom: document.getElementById('btn-mp-cfg-random'),
+      btnMpCfgReset: document.getElementById('btn-mp-cfg-reset'),
       mpPingBadge: document.getElementById('mp-ping-badge'),
       btnMpStart: document.getElementById('btn-mp-start'),
       mpWaitHost: document.getElementById('mp-wait-host'),
@@ -375,10 +381,16 @@ export class HUD {
     this.el.mpStatus.classList.toggle('is-error', Boolean(isError));
   }
 
-  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, pingMs = null, players = [], selfId = null }) {
+  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], pingMs = null, players = [], selfId = null }) {
     if (this.el.mpJoinView) this.el.mpJoinView.classList.toggle('hidden', Boolean(inRoom));
     if (this.el.mpRoomView) this.el.mpRoomView.classList.toggle('hidden', !inRoom);
-    if (!inRoom) return;
+    if (!inRoom) {
+      if (this.el.mpConfigurePanel) this.el.mpConfigurePanel.classList.add('hidden');
+      if (this.el.btnMpConfigure) this.el.btnMpConfigure.classList.remove('active');
+      return;
+    }
+
+    this.renderMpConfigure({ totalStages, stageChunks, isHost });
 
     if (this.el.mpRoomCode) {
       this.el.mpRoomCode.textContent = roomCode || '----';
@@ -453,6 +465,83 @@ export class HUD {
           row.appendChild(youTag);
         }
         this.el.mpPlayerList.appendChild(row);
+      }
+    }
+  }
+
+  renderMpConfigure({ totalStages = 3, stageChunks = [], isHost = false } = {}) {
+    const count = Math.max(2, Math.min(4, Number(totalStages) || 3));
+    if (this.el.mpCfgSubtitle) {
+      this.el.mpCfgSubtitle.textContent = `${count} STAGES · ${count * 2} CHUNKS${isHost ? '' : ' (HOST ONLY)'}`;
+    }
+    if (this.el.btnMpCfgRandom) {
+      this.el.btnMpCfgRandom.classList.toggle('hidden', !isHost);
+    }
+    if (this.el.btnMpCfgReset) {
+      this.el.btnMpCfgReset.classList.toggle('hidden', !isHost);
+    }
+    const container = this.el.mpCfgRows;
+    if (!container) return;
+
+    const hills = GAUNTLET_CHUNKS.downhill;
+    const surfs = GAUNTLET_CHUNKS.surf;
+
+    // Rebuild rows cleanly whenever stage count changes or container is empty
+    if (container.children.length !== count) {
+      container.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const row = document.createElement('div');
+        row.className = 'mp-cfg-row';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'mp-cfg-stage-label mono';
+        lbl.textContent = `STAGE ${i + 1}`;
+
+        const hillSel = document.createElement('select');
+        hillSel.className = 'mp-cfg-select';
+        hillSel.dataset.stage = String(i);
+        hillSel.dataset.kind = 'downhill';
+        hillSel.setAttribute('aria-label', `Stage ${i + 1} Hill Chunk`);
+        hills.forEach((c) => {
+          const opt = document.createElement('option');
+          opt.value = String(c.idx);
+          opt.textContent = `${c.icon} ${c.name}`;
+          hillSel.appendChild(opt);
+        });
+
+        const surfSel = document.createElement('select');
+        surfSel.className = 'mp-cfg-select';
+        surfSel.dataset.stage = String(i);
+        surfSel.dataset.kind = 'surf';
+        surfSel.setAttribute('aria-label', `Stage ${i + 1} Surf Chunk`);
+        surfs.forEach((c) => {
+          const opt = document.createElement('option');
+          opt.value = String(c.idx);
+          opt.textContent = `${c.icon} ${c.name}`;
+          surfSel.appendChild(opt);
+        });
+
+        row.appendChild(lbl);
+        row.appendChild(hillSel);
+        row.appendChild(surfSel);
+        container.appendChild(row);
+      }
+    }
+
+    // Sync selected values & host editability reactively
+    for (let i = 0; i < count; i++) {
+      const row = container.children[i];
+      if (!row) continue;
+      const cfg = stageChunks[i] || { downhill: i % hills.length, surf: i % surfs.length };
+      const hillSel = row.querySelector('select[data-kind="downhill"]');
+      const surfSel = row.querySelector('select[data-kind="surf"]');
+      if (hillSel) {
+        hillSel.value = String(((cfg.downhill ?? i) % hills.length + hills.length) % hills.length);
+        hillSel.disabled = !isHost;
+      }
+      if (surfSel) {
+        surfSel.value = String(((cfg.surf ?? i) % surfs.length + surfs.length) % surfs.length);
+        surfSel.disabled = !isHost;
       }
     }
   }

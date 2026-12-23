@@ -839,12 +839,17 @@ export class SurfCourse {
       this._weatherHoldLeft--;
 
       const diff = Math.min(1.25, stageIdx * 0.16);
+      const customStage = this.raceConfig?.stageChunks?.[stageIdx];
       const downhillThemeIdx =
-        this.chunkLock && this.chunkLock.kind === 'downhill'
+        customStage && Number.isInteger(customStage.downhill)
+          ? ((customStage.downhill % downhillList.length) + downhillList.length) % downhillList.length
+          : this.chunkLock && this.chunkLock.kind === 'downhill'
           ? this.chunkLock.themeIdx % downhillList.length
           : stageIdx % downhillList.length;
       const surfThemeIdx =
-        this.chunkLock && this.chunkLock.kind === 'surf'
+        customStage && Number.isInteger(customStage.surf)
+          ? ((customStage.surf % surfList.length) + surfList.length) % surfList.length
+          : this.chunkLock && this.chunkLock.kind === 'surf'
           ? this.chunkLock.themeIdx % surfList.length
           : stageIdx % surfList.length;
 

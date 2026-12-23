@@ -41,6 +41,28 @@ function sanitizeStageCount(n, fallback = 3) {
   return VALID_STAGES.has(num) ? num : fallback;
 }
 
+function defaultStageChunks(totalStages) {
+  const count = sanitizeStageCount(totalStages, 3);
+  const arr = [];
+  for (let i = 0; i < count; i++) {
+    arr.push({ downhill: i, surf: i });
+  }
+  return arr;
+}
+
+function sanitizeStageChunks(raw, totalStages) {
+  const count = sanitizeStageCount(totalStages, 3);
+  const src = Array.isArray(raw) ? raw : [];
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const entry = src[i];
+    const d = Number.isInteger(entry?.downhill) ? Math.max(0, Math.min(64, entry.downhill)) : i;
+    const s = Number.isInteger(entry?.surf) ? Math.max(0, Math.min(64, entry.surf)) : i;
+    out.push({ downhill: d, surf: s });
+  }
+  return out;
+}
+
 function sanitizeBotCount(n, fallback = 0) {
   const v = Number(n);
   if (!Number.isFinite(v)) return fallback;
@@ -133,6 +155,7 @@ export class MultiplayerManager {
     this.players = new Map();
     this.totalStages = 3;
     this.botCount = 0;
+    this.stageChunks = defaultStageChunks(3);
 
     this.seed = null;
     this.racing = false;
@@ -207,6 +230,7 @@ export class MultiplayerManager {
       isHost: this.isHost,
       totalStages: this.totalStages,
       botCount: this.botCount,
+      stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
       seed: this.seed,
       racing: this.racing,
     };
@@ -278,6 +302,7 @@ export class MultiplayerManager {
       color: sanitizeColor(color),
     };
     this.totalStages = sanitizeStageCount(totalStages, 3);
+    this.stageChunks = defaultStageChunks(this.totalStages);
     this._emitStatus('Creating room...');
 
     const tryHost = (attempt) =>
@@ -739,6 +764,11 @@ export class MultiplayerManager {
           if (msg.meta.botCount != null) {
             this.botCount = sanitizeBotCount(msg.meta.botCount, this.botCount);
           }
+          if (Array.isArray(msg.meta.stageChunks)) {
+            this.stageChunks = sanitizeStageChunks(msg.meta.stageChunks, this.totalStages);
+          } else {
+            this.stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
+          }
           this.seed = msg.meta.seed ?? this.seed;
           this.racing = Boolean(msg.meta.racing);
         }
@@ -770,6 +800,11 @@ export class MultiplayerManager {
         if (msg.botCount != null) {
           this.botCount = sanitizeBotCount(msg.botCount, this.botCount);
         }
+        if (Array.isArray(msg.stageChunks)) {
+          this.stageChunks = sanitizeStageChunks(msg.stageChunks, this.totalStages);
+        } else {
+          this.stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
+        }
         this.racing = true;
         this._lastSeqById.clear();
         if (Array.isArray(msg.players)) {
@@ -784,6 +819,7 @@ export class MultiplayerManager {
           seed: msg.seed,
           totalStages: this.totalStages,
           botCount: this.botCount,
+          stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
           startAtMs: msg.startAtMs,
           players: this._getPlayersArray(),
         });
@@ -920,6 +956,17 @@ export class MultiplayerManager {
   setTotalStages(n) {
     if (!this.inRoom || !this.isHost) return;
     this.totalStages = sanitizeStageCount(n, this.totalStages);
+    this.stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
+    this._broadcastLobby();
+    this._emitLobby();
+  }
+
+  /**
+   * Host configures custom hill/surf chunk indices per race stage and broadcasts lobby.
+   */
+  setStageChunks(chunks) {
+    if (!this.inRoom || !this.isHost) return;
+    this.stageChunks = sanitizeStageChunks(chunks, this.totalStages);
     this._broadcastLobby();
     this._emitLobby();
   }
@@ -1042,11 +1089,14 @@ export class MultiplayerManager {
     }
 
     const players = this._getPlayersArray();
+    const stageChunks = sanitizeStageChunks(this.stageChunks, this.totalStages);
+    this.stageChunks = stageChunks;
     this._broadcast({
       type: 'race_start',
       seed,
       totalStages: this.totalStages,
       botCount: this.botCount,
+      stageChunks,
       startAtMs,
       players,
     });
@@ -1057,6 +1107,7 @@ export class MultiplayerManager {
       seed,
       totalStages: this.totalStages,
       botCount: this.botCount,
+      stageChunks,
       startAtMs,
       players,
     });

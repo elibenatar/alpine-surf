@@ -208,7 +208,7 @@
 
         <div class="menu-footer mode-select-footer">
           <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
-          <span class="mono" style="opacity:0.65">v1.49</span>
+          <span class="mono" style="opacity:0.65">v1.50</span>
         </div>
       </div>
     </div>
@@ -318,7 +318,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.49</span>
+          <span class="mono" style="opacity:0.65">v1.50</span>
         </div>
       </div>
     </div>
@@ -464,6 +464,22 @@
               <button type="button" class="mp-stage-btn" data-bots="4">4</button>
               <button type="button" class="mp-stage-btn" data-bots="5">5</button>
             </div>
+          </div>
+
+          <div class="mp-room-meta mp-cfg-bar">
+            <span class="label">COURSE CHUNKS</span>
+            <button id="btn-mp-configure" class="btn-advanced mp-cfg-toggle" type="button">⚙ CONFIGURE</button>
+          </div>
+
+          <div id="mp-configure-panel" class="mp-configure-panel hidden">
+            <div class="mp-cfg-header">
+              <span id="mp-cfg-subtitle" class="label">3 STAGES · 6 CHUNKS</span>
+              <div class="mp-cfg-actions">
+                <button id="btn-mp-cfg-random" class="chunk-pill" type="button">🎲 RANDOM</button>
+                <button id="btn-mp-cfg-reset" class="chunk-pill" type="button">↺ DEFAULT</button>
+              </div>
+            </div>
+            <div id="mp-cfg-rows" class="mp-cfg-rows"></div>
           </div>
 
           <div class="mp-players-wrap">
