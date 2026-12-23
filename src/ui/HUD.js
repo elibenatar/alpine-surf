@@ -888,6 +888,18 @@ export class HUD {
               ? '🏔️'
               : dTheme === 'CHUTE SLALOM'
               ? '❄️'
+              : dTheme === 'HALFPIPE CANYON'
+              ? '🛹'
+              : dTheme === 'GLACIER MOGULS'
+              ? '🧊'
+              : dTheme === 'MEGA AIRLINE'
+              ? '🚀'
+              : dTheme === 'BIRCH RUN'
+              ? '🍂'
+              : dTheme === 'NIGHT SLALOM'
+              ? '🌙'
+              : dTheme === 'TIMBER LABYRINTH'
+              ? '🌿'
               : '🌲';
             this.el.stagePill.textContent = `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}${weatherTag}`;
           }

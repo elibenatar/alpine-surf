@@ -419,6 +419,126 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
       scatter(course, ch, ctx, 'chute_slalom');
       return true;
     }
+    case 8: { // TIMBER LABYRINTH — Tightly packed old-growth forest with 5 interweaving maze paths!
+      const laneCount = 5;
+      const sampleStep = 34;
+      const laneBases = [-34, -17, 0, 17, 34];
+      const lanes = Array.from({ length: laneCount }, () => []);
+      const phBase = rand(811) * Math.PI * 2;
+
+      // Guarantee an open entry funnel right off the start/portal before fanning into the 5 braided alleys!
+      const entryFunnel = [
+        { x: T.getValleyCenterX(zStart), z: zStart, halfWidth: 10 },
+        { x: T.getValleyCenterX(zStart - 28), z: zStart - 28, halfWidth: 9.5 },
+        { x: T.getValleyCenterX(zStart - 56), z: zStart - 56, halfWidth: 8.5 },
+      ];
+      trailCorridors.push(entryFunnel);
+
+      // Build 5 continuously interweaving maze paths with distinct wavelengths & crossing phases!
+      for (let d = 22; d <= playLen - 18; d += sampleStep) {
+        const gz = zStart - d;
+        const vx = T.getValleyCenterX(gz);
+        const fan = Math.min(1, Math.max(0, (d - 22) / 72));
+        const exitTaper = Math.min(1, Math.max(0, (playLen - 18 - d) / 70));
+        const env = Math.min(fan, exitTaper);
+
+        for (let l = 0; l < laneCount; l++) {
+          const base = laneBases[l];
+          const wl1 = 78 + l * 19;
+          const wl2 = 43 + ((l * 13) % 29);
+          const ph = phBase + l * 1.45;
+          // Amplitude strong enough that neighboring lanes cross & braid organically into a forest maze!
+          const weave =
+            Math.sin(d / wl1 + ph) * 14.5 +
+            Math.cos(d / wl2 - ph * 0.7) * 6.5;
+          const lx = course._canyonClampX(vx + (base + weave) * env, gz);
+          lanes[l].push({ x: lx, z: gz, halfWidth: 4.8 });
+        }
+      }
+
+      // Draw groomed snow ribbons on all 5 braided paths so every alley & fork reads cleanly through the dense trees!
+      for (let l = 0; l < laneCount; l++) {
+        course._addTrailRibbon(lanes[l]);
+        trailCorridors.push(lanes[l]);
+      }
+
+      // Add diagonal maze cross-link cut-throughs connecting adjacent alleys every ~120m!
+      for (let d = 105; d <= playLen - 105; d += 118 + Math.floor(rand(d + 41) * 32)) {
+        const lA = Math.floor(rand(d + 53) * (laneCount - 1));
+        const lB = lA + 1;
+        const zA = zStart - d;
+        const zB = zA - 52;
+        const xA = course._sampleTrailX(lanes[lA], zA);
+        const xB = course._sampleTrailX(lanes[lB], zB);
+        const link = [
+          { x: xA, z: zA, halfWidth: 4.6 },
+          { x: (xA + xB) * 0.5, z: (zA + zB) * 0.5, halfWidth: 4.6 },
+          { x: xB, z: zB, halfWidth: 4.6 },
+        ];
+        course._addTrailRibbon(link);
+        trailCorridors.push(link);
+      }
+
+      // Place crisp alternating slalom gates on the primary weaving lanes (one gate per row to keep sightlines clear!)
+      const gateStep = Math.round(58 - diff * 6);
+      let gIdx = 0;
+      for (let d = 74; d <= playLen - 40; d += gateStep) {
+        const gz = zStart - d;
+        const lanePick = [2, 1, 3, 2, 0, 4][gIdx % 6];
+        const gx = course._sampleTrailX(lanes[lanePick], gz);
+        course._addSlalomGate(gx, gz, gIdx % 2 === 0, Math.max(4.6, 5.6 - diff * 0.8));
+        gIdx++;
+      }
+
+      // Tuck hidden forest rewards inside select maze alleys: fallen timber grind logs & glade pillow kickers!
+      let featIdx = 0;
+      for (let d = 135; d <= playLen - 110; d += 155 + Math.floor(rand(d + 67) * 30)) {
+        const fz = zStart - d;
+        const laneIdx = (featIdx * 2 + Math.floor(rand(d + 73) * 3)) % laneCount;
+        const fx = course._sampleTrailX(lanes[laneIdx], fz);
+        const vx0 = T.getValleyCenterX(fz);
+        const vx1 = T.getValleyCenterX(fz - 24);
+        const rot = Math.atan2(-(vx1 - vx0), 24);
+
+        if (featIdx % 2 === 0) {
+          const logLen = 20 + Math.floor(rand(d + 79) * 8);
+          if (tryRail(course, placed, {
+            type: 'log',
+            shape: rand(d + 83) > 0.45 ? 'c_rail' : 'straight',
+            curveDir: rand(d + 89) > 0.5 ? 1 : -1,
+            x: fx,
+            z: fz,
+            length: logLen,
+            height: 1.0,
+            rotY: rot,
+          }, 4.5, 45)) {
+            // Ensure a clean glade pocket around the log entry & landing
+            trailCorridors.push([
+              { x: fx, z: fz + 14, halfWidth: 5.5 },
+              { x: fx, z: fz - logLen - 22, halfWidth: 5.5 },
+            ]);
+          }
+        } else {
+          if (tryKicker(course, placed, fx, fz, {
+            length: 17,
+            halfWidth: 5.4,
+            peakHeight: 5.0,
+            rot,
+            rings: 1,
+            ringY: 9.4,
+          }, 55)) {
+            trailCorridors.push([
+              { x: fx, z: fz + 12, halfWidth: 6.2 },
+              { x: fx, z: fz - 48, halfWidth: 6.8 },
+            ]);
+          }
+        }
+        featIdx++;
+      }
+
+      scatter(course, ch, ctx, 'labyrinth_forest');
+      return true;
+    }
     default:
       return false;
   }

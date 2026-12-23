@@ -214,6 +214,7 @@ export const GAUNTLET_CHUNKS = {
     { idx: 5, id: 'mega_airline', name: 'MEGA AIRLINE', icon: '🚀', desc: 'Championship big-air jump line & stacked rings' },
     { idx: 6, id: 'birch_run', name: 'BIRCH RUN', icon: '🍂', desc: 'Asymmetric dual-fork birch glades & island carving' },
     { idx: 7, id: 'night_slalom', name: 'NIGHT SLALOM', icon: '🌙', desc: 'Aurora night race chute, hairpin chicanes & side rails' },
+    { idx: 8, id: 'timber_labyrinth', name: 'TIMBER LABYRINTH', icon: '🌿', desc: 'Tightly packed old-growth forest with 5 interweaving maze paths' },
   ],
   surf: [
     { idx: 0, id: 'cloud_chasm', name: 'CLOUD CHASM', icon: '☁️', desc: 'Floating surf walls over clouds' },

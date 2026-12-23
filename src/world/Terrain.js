@@ -251,6 +251,10 @@ vec3 _spkHash33( vec3 p3 ) {
     } else if (theme === 7) {
       add = ss(18, hw - 4, ad) * 5.5;
       rollMul = 0.6;
+    } else if (theme === 8) {
+      // TIMBER LABYRINTH: Soft natural forest swells & gentle braided gully ripples
+      add = Math.sin(dx * 0.11 + z * 0.015) * 1.1 + Math.cos(z * 0.026 - dx * 0.05) * 0.7;
+      rollMul = 0.82;
     } else if (theme === 5) {
       add = -ss(hw * 0.9, 0, ad) * 3.2;
       rollMul = 0.7;

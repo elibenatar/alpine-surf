@@ -3197,10 +3197,21 @@ export class SurfCourse {
   }
 
   /** Lightweight spatial hash (cell = 10m) enforcing Poisson-like minimum obstacle spacing. */
-  _makeSpacingGrid() {
+  _makeSpacingGrid(denseMode = false) {
     const cell = 10;
     const cells = new Map();
-    const minD = (a, b) => (a === 'rock' && b === 'rock' ? 5.4 : a === 'rock' || b === 'rock' ? 4.8 : 4.4);
+    const minD = (a, b) =>
+      denseMode
+        ? a === 'rock' && b === 'rock'
+          ? 4.0
+          : a === 'rock' || b === 'rock'
+          ? 3.6
+          : 3.1
+        : a === 'rock' && b === 'rock'
+        ? 5.4
+        : a === 'rock' || b === 'rock'
+        ? 4.8
+        : 4.4;
     const keyOf = (i, j) => i * 100003 + j;
     return {
       canPlace(x, z, kind, radius = 0) {
@@ -3332,6 +3343,30 @@ export class SurfCourse {
       };
     }
 
+    // 8: TIMBER LABYRINTH — ultra-dense old-growth evergreen maze walls
+    if (themeIdx === 8 || mode === 'labyrinth_forest') {
+      return {
+        rockChance: 0.07,
+        isBoulderField: false,
+        trees: [
+          ['tall_spruce', 0.34],
+          ['broad_fir', 0.30],
+          ['snow_hemlock', 0.24],
+          ['dead_snag', 0.06],
+          ['pine_stump', 0.06],
+        ],
+        rocks: [
+          ['granite_boulder', 0.50],
+          ['boulder_cluster', 0.50],
+        ],
+        ambient: [
+          ['mountain_juniper', 0.48],
+          ['powder_drift', 0.32],
+          ['trail_marker_cairn', 0.20],
+        ],
+      };
+    }
+
     // 7: NIGHT SLALOM — dense soaring alpine wall framing
     if (themeIdx === 7 || mode === 'chute_slalom') {
       return {
@@ -3445,20 +3480,23 @@ export class SurfCourse {
     const isEnhanced = this.graphicsMode === 'enhanced';
 
     // Lush, balanced staging while Poisson grid keeps trunks separated and trails clean
-    const stepZ =
-      mode === 'dense_timber' || mode === 'chute_slalom' || themeIdx === 6 || themeIdx === 7
-        ? Math.max(7.2, 10.2 - diff * 3.0)
-        : Math.max(7.8, 10.5 - diff * 2.7);
-    const perRow =
-      mode === 'dense_timber' || themeIdx === 6
-        ? Math.min(14, Math.round(9 + diff * 5.0))
-        : mode === 'chute_slalom' || themeIdx === 7
-        ? Math.min(13, Math.round(9 + diff * 4.0))
-        : mode === 'boulder_field' || themeIdx === 2 || themeIdx === 4
-        ? Math.min(12, Math.round(9 + diff * 3.0))
-        : Math.min(11, Math.round(9 + diff * 2.0));
-    const ambientPerRow = mode === 'boulder_field' || themeIdx === 4 || themeIdx === 6 ? 2 : 1;
-    const spacing = this._makeSpacingGrid();
+    const isLabyrinth = mode === 'labyrinth_forest' || themeIdx === 8;
+    const stepZ = isLabyrinth
+      ? Math.max(4.6, 5.8 - diff * 1.1)
+      : mode === 'dense_timber' || mode === 'chute_slalom' || themeIdx === 6 || themeIdx === 7
+      ? Math.max(7.2, 10.2 - diff * 3.0)
+      : Math.max(7.8, 10.5 - diff * 2.7);
+    const perRow = isLabyrinth
+      ? Math.min(26, Math.round(20 + diff * 6.0))
+      : mode === 'dense_timber' || themeIdx === 6
+      ? Math.min(14, Math.round(9 + diff * 5.0))
+      : mode === 'chute_slalom' || themeIdx === 7
+      ? Math.min(13, Math.round(9 + diff * 4.0))
+      : mode === 'boulder_field' || themeIdx === 2 || themeIdx === 4
+      ? Math.min(12, Math.round(9 + diff * 3.0))
+      : Math.min(11, Math.round(9 + diff * 2.0));
+    const ambientPerRow = isLabyrinth || mode === 'boulder_field' || themeIdx === 4 || themeIdx === 6 ? 2 : 1;
+    const spacing = this._makeSpacingGrid(isLabyrinth);
     const hash = (a, b, c) => {
       const s = Math.sin(this.runSeed + a * 17.31 + b * 83.7 + c * 41.9) * 43758.5453;
       return s - Math.floor(s);
@@ -3474,15 +3512,17 @@ export class SurfCourse {
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
       const isBoulderRun = mode === 'boulder_field' || themeIdx === 2;
-      const basePad = isBoulderRun
+      const basePad = isLabyrinth
+        ? 5.6
+        : isBoulderRun
         ? 8.4
         : mode === 'chute_slalom'
         ? 8.2
         : mode === 'dense_timber'
         ? 9.4
         : 9.6;
-      const minPad = isBoulderRun ? 6.8 : 6.6;
-      const pad = Math.max(minPad, basePad - diff * 2.4);
+      const minPad = isLabyrinth ? 4.7 : isBoulderRun ? 6.8 : 6.6;
+      const pad = Math.max(minPad, basePad - diff * (isLabyrinth ? 0.9 : 2.4));
 
       for (let i = 0; i < perRow; i++) {
         const r1 = hash(z, i, 1);
