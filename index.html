@@ -42,6 +42,7 @@
             </div>
           </div>
           <div id="race-respawn-pill" class="race-respawn-pill hidden">↻ RESPAWNING...</div>
+          <div id="race-draft-pill" class="race-draft-pill hidden">💨 SLIPSTREAM</div>
           <div id="surf-badge" class="status-pill surf-pill hidden">
             <span class="dot"></span>
             <span id="surf-badge-text">SURF LOCK</span>
@@ -90,6 +91,16 @@
 
       <!-- Race Start Countdown -->
       <div id="race-countdown" class="race-countdown hidden" aria-live="assertive">3</div>
+
+      <!-- Race Held Item Slot (Race Mode only) -->
+      <button id="race-item-slot" class="race-item-slot hidden is-empty" type="button" aria-label="Use held race item">
+        <span id="race-item-icon" class="race-item-icon">?</span>
+        <span class="race-item-meta">
+          <span id="race-item-name" class="race-item-name">NO ITEM</span>
+          <span id="race-item-key" class="race-item-key mono">C</span>
+        </span>
+        <span id="race-item-charges" class="race-item-charges mono hidden">×3</span>
+      </button>
 
       <!-- Floating Single-Touch Joystick Visual & Mobile Action Pills -->
       <div id="touch-pad-visual" class="touch-pad-visual hidden">
@@ -262,7 +273,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.31</span>
+          <span class="mono" style="opacity:0.65">v1.32</span>
         </div>
       </div>
     </div>

@@ -88,6 +88,12 @@ export class SurfPhysics {
     this.crashReason = '';
     this.respawnInvuln = 0;
 
+    // Multiplayer item / boost / slipstream / shield hooks (0/false in untouched Solo mode)
+    this.boostTimer = 0;
+    this.boostStrength = 0;
+    this.spinoutTimer = 0;
+    this.shielded = false;
+
     this.onEvent = null;
 
     this.reset('snowboard');
@@ -149,6 +155,10 @@ export class SurfPhysics {
     this.crashed = false;
     this.crashReason = '';
     this.respawnInvuln = 0;
+    this.boostTimer = 0;
+    this.boostStrength = 0;
+    this.spinoutTimer = 0;
+    this.shielded = false;
   }
 
   respawnAt(spawnVec) {
@@ -181,6 +191,9 @@ export class SurfPhysics {
     this.airTime = 0;
     this.surfTime = 0;
     this.respawnInvuln = 2.2;
+    this.boostTimer = 0;
+    this.boostStrength = 0;
+    this.spinoutTimer = 0;
     this.coyoteTimer = 0.2;
     this.prevOnKicker = false;
     this.kickerCooldown = 0.15;
@@ -203,6 +216,52 @@ export class SurfPhysics {
 
   _emit(type, payload = {}) {
     if (this.onEvent) this.onEvent(type, payload);
+  }
+
+  applyTurboBoost(duration = 2.0, strength = 16) {
+    this.boostTimer = Math.max(this.boostTimer, duration);
+    this.boostStrength = Math.max(this.boostStrength, strength);
+    const impulse = strength * 0.45;
+    const hLen = Math.hypot(this.vel.x, this.vel.z);
+    if (hLen > 0.5) {
+      this.vel.x += (this.vel.x / hLen) * impulse;
+      this.vel.z += (this.vel.z / hLen) * impulse;
+    } else {
+      this.vel.x += -Math.sin(this.yaw) * impulse;
+      this.vel.z += -Math.cos(this.yaw) * impulse;
+    }
+  }
+
+  applySpinout(duration = 0.95) {
+    this.spinoutTimer = duration;
+    this.vel.x *= 0.58;
+    this.vel.z *= 0.58;
+    if (this.state === 'GROUND') {
+      this.vel.y = Math.max(this.vel.y, 0) + 2.8;
+    }
+    this._emit('spinout', { duration });
+  }
+
+  applyDraftBoost(dt, strength = 1.0) {
+    if (this.crashed || dt <= 0) return;
+    const draftCap = SURF_PHYSICS.MAX_VELOCITY + 6;
+    const hSpd = Math.hypot(this.vel.x, this.vel.z);
+    if (hSpd >= draftCap) return;
+    const dirX = -Math.sin(this.yaw);
+    const dirZ = -Math.cos(this.yaw);
+    const accel = 12.5 * strength * dt;
+    this.vel.x += dirX * accel;
+    this.vel.z += dirZ * accel;
+    const newH = Math.hypot(this.vel.x, this.vel.z);
+    if (newH > draftCap) {
+      const scale = draftCap / newH;
+      this.vel.x *= scale;
+      this.vel.z *= scale;
+    }
+  }
+
+  setShielded(flag) {
+    this.shielded = Boolean(flag);
   }
 
   /**
@@ -242,6 +301,28 @@ export class SurfPhysics {
       this.respawnInvuln = Math.max(0, this.respawnInvuln - dt);
     }
 
+    const activeBoostStrength = this.boostTimer > 0 ? this.boostStrength : 0;
+    if (this.boostTimer > 0) {
+      const boostAccel = activeBoostStrength * 1.15 * dt;
+      const hSpdBoost = Math.hypot(this.vel.x, this.vel.z);
+      if (hSpdBoost > 0.5) {
+        this.vel.x += (this.vel.x / hSpdBoost) * boostAccel;
+        this.vel.z += (this.vel.z / hSpdBoost) * boostAccel;
+      } else {
+        this.vel.x += -Math.sin(this.yaw) * boostAccel;
+        this.vel.z += -Math.cos(this.yaw) * boostAccel;
+      }
+      this.boostTimer = Math.max(0, this.boostTimer - dt);
+      if (this.boostTimer <= 0) {
+        this.boostStrength = 0;
+      }
+    }
+
+    const spinningOut = this.spinoutTimer > 0;
+    if (spinningOut) {
+      this.spinoutTimer = Math.max(0, this.spinoutTimer - dt);
+    }
+
     // 1. Update View Yaw: 1:1 Mouse Look + Classic CS-Surf Turnbinds (Q/+left, E/+right, Arrows)
     const prevYaw = this.yaw;
     let yawDelta = 0;
@@ -267,6 +348,11 @@ export class SurfPhysics {
     if (!manualTurning && Math.abs(strafeInput) > 0.05 && this.state !== 'SURFING' && this.state !== 'GRINDING') {
       const rate = this.state === 'AIRBORNE' ? (input.touchActive ? 1.45 : 1.05) : 1.25;
       yawDelta -= strafeInput * rate * dt;
+    }
+
+    if (spinningOut) {
+      yawDelta *= 0.45;
+      strafeInput *= 0.35;
     }
 
     this.yaw += yawDelta;
@@ -445,7 +531,7 @@ export class SurfPhysics {
     // 4. Execute Exact Movement Physics
     if (this.state === 'GRINDING' && railHit) {
       // Silky frictionless rail/log grind along exact rail tangent!
-      const curSpd = Math.min(SURF_PHYSICS.MAX_SNOW_SPEED + 10 + this.difficulty * 8, Math.max(26, this.vel.length() + 6.5 * dt));
+      const curSpd = Math.min(SURF_PHYSICS.MAX_SNOW_SPEED + 10 + this.difficulty * 8 + activeBoostStrength * 0.7, Math.max(26, this.vel.length() + 6.5 * dt));
       this.vel.copy(railHit.tangent).multiplyScalar(curSpd);
       this.pos.addScaledVector(this.vel, dt);
       // Softly align camera heading toward the rail direction so sideways slide reads cleanly
@@ -506,8 +592,9 @@ export class SurfPhysics {
       }
 
       // Progressive high-speed aerodynamic drag (scales linearly with distance difficulty so late zones feel faster!)
-      const dynDragThreshold = SURF_PHYSICS.AIR_DRAG_THRESHOLD - 3.0 + this.difficulty * 9.0;
-      const dynMaxVel = SURF_PHYSICS.MAX_VELOCITY - 4.0 + this.difficulty * 14.0;
+      const boostCapBonus = activeBoostStrength * 0.7;
+      const dynDragThreshold = SURF_PHYSICS.AIR_DRAG_THRESHOLD - 3.0 + this.difficulty * 9.0 + boostCapBonus;
+      const dynMaxVel = SURF_PHYSICS.MAX_VELOCITY - 4.0 + this.difficulty * 14.0 + boostCapBonus;
       const spd = this.vel.length();
       if (spd > dynDragThreshold) {
         const excess = spd - dynDragThreshold;
@@ -614,15 +701,35 @@ export class SurfPhysics {
     if (this.respawnInvuln <= 0) {
       const hitObs = this.course.checkObstacleCollision(this.pos, 0.62);
       if (hitObs) {
-        const reason =
-          hitObs.type === 'tree'
-            ? 'CLIPPED A PINE TREE'
-            : hitObs.type === 'crystal'
-            ? 'SHATTERED A CRYSTAL SPIRE'
-            : 'SMASHED A BOULDER';
-        this._triggerCrash(reason);
-        return;
+        if (this.shielded) {
+          this.shielded = false;
+          this.respawnInvuln = 1.6;
+          const dx = this.pos.x - (hitObs.x ?? this.pos.x);
+          const dz = this.pos.z - (hitObs.z ?? this.pos.z);
+          const dLen = Math.hypot(dx, dz);
+          if (dLen > 0.05) {
+            this.vel.x += (dx / dLen) * 6.5;
+            this.vel.z += (dz / dLen) * 2.5;
+          } else {
+            this.vel.x = -this.vel.x * 0.4;
+          }
+          this.vel.y = Math.max(this.vel.y, 4.2);
+          this._emit('shield_break', { obstacleType: hitObs.type });
+        } else {
+          const reason =
+            hitObs.type === 'tree'
+              ? 'CLIPPED A PINE TREE'
+              : hitObs.type === 'crystal'
+              ? 'SHATTERED A CRYSTAL SPIRE'
+              : 'SMASHED A BOULDER';
+          this._triggerCrash(reason);
+          return;
+        }
       }
+    }
+
+    if (spinningOut) {
+      this.carveLean = Math.sin(this.spinoutTimer * 28) * 0.95;
     }
 
     // 8. Telemetry, Distance, Scoring & Combo Decay
@@ -841,7 +948,7 @@ export class SurfPhysics {
     // Low-end snow acceleration curve: scales smoothly with linear difficulty so Stage 1 feels approachable
     // and deeper stages ramp into blistering high-speed downhill runs!
     const dynGroove = SURF_PHYSICS.GROOVE_SPEED - 2.0 + this.difficulty * 7.0;
-    const dynMaxSnow = SURF_PHYSICS.MAX_SNOW_SPEED - 3.0 + this.difficulty * 10.0;
+    const dynMaxSnow = SURF_PHYSICS.MAX_SNOW_SPEED - 3.0 + this.difficulty * 10.0 + (this.boostTimer > 0 ? this.boostStrength * 0.7 : 0);
     const curSnowSpd = this.vel.length();
     if (!this.onStartDeck && !input.back && curSnowSpd < dynGroove) {
       const deficit = 1 - curSnowSpd / dynGroove;

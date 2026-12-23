@@ -21,6 +21,12 @@ export class HUD {
       raceProgressBar: document.getElementById('race-progress-bar'),
       raceCountdown: document.getElementById('race-countdown'),
       raceRespawnPill: document.getElementById('race-respawn-pill'),
+      raceDraftPill: document.getElementById('race-draft-pill'),
+      raceItemSlot: document.getElementById('race-item-slot'),
+      raceItemIcon: document.getElementById('race-item-icon'),
+      raceItemName: document.getElementById('race-item-name'),
+      raceItemCharges: document.getElementById('race-item-charges'),
+      raceItemKey: document.getElementById('race-item-key'),
 
       mpJoinView: document.getElementById('mp-join-view'),
       mpRoomView: document.getElementById('mp-room-view'),
@@ -233,11 +239,52 @@ export class HUD {
     if (this.el.raceProgressWrap) {
       this.el.raceProgressWrap.classList.toggle('hidden', !visible);
     }
+    if (this.el.raceItemSlot) {
+      this.el.raceItemSlot.classList.toggle('hidden', !visible);
+    }
     if (!visible) {
       this.updateRaceCountdown(null);
       this.setRaceRespawning(false);
+      this.setRaceDrafting(false, 0);
+      this.setRaceItem(null, false);
       this._progressDots.forEach((dot) => dot.remove());
       this._progressDots.clear();
+    }
+  }
+
+  setRaceItem(item, isMobile = false) {
+    const slot = this.el.raceItemSlot;
+    if (!slot) return;
+    const hasItem = Boolean(item && item.id);
+    slot.classList.toggle('has-item', hasItem);
+    slot.classList.toggle('is-empty', !hasItem);
+    if (this.el.raceItemIcon) {
+      this.el.raceItemIcon.textContent = hasItem ? (item.icon || '🎁') : '?';
+    }
+    if (this.el.raceItemName) {
+      this.el.raceItemName.textContent = hasItem ? (item.name || 'ITEM') : 'NO ITEM';
+    }
+    if (this.el.raceItemCharges) {
+      const charges = item && typeof item.charges === 'number' ? item.charges : 0;
+      const showCharges = hasItem && charges > 1;
+      this.el.raceItemCharges.classList.toggle('hidden', !showCharges);
+      if (showCharges) {
+        this.el.raceItemCharges.textContent = `×${charges}`;
+      }
+    }
+    if (this.el.raceItemKey) {
+      this.el.raceItemKey.textContent = isMobile ? 'TAP' : 'C';
+    }
+  }
+
+  setRaceDrafting(active, charge = 0) {
+    const pill = this.el.raceDraftPill;
+    if (!pill) return;
+    const show = Boolean(active);
+    pill.classList.toggle('hidden', !show);
+    if (show) {
+      const clamped = Math.max(0, Math.min(1, charge || 0));
+      pill.style.opacity = (0.72 + clamped * 0.28).toFixed(2);
     }
   }
 

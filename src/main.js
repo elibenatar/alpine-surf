@@ -15,6 +15,7 @@ import { TouchController } from './input/TouchController.js';
 import { createSkyEnvMap } from './graphics/ProceduralTextures.js';
 import { MultiplayerManager } from './net/MultiplayerManager.js';
 import { RemoteRiders } from './entities/RemoteRiders.js';
+import { RaceItemSystem } from './items/RaceItemSystem.js';
 
 const GRAPHICS_STORAGE_KEY = 'alpine_surf_graphics_v1';
 const MP_NAME_STORAGE_KEY = 'alpine_surf_mp_name_v1';
@@ -176,6 +177,7 @@ class AlpineSurfGame {
     this.sound = new SoundEngine();
     this.hud = new HUD();
     this.remoteRiders = new RemoteRiders(this.scene);
+    this.itemSystem = new RaceItemSystem(this.scene, this.terrain, this.course);
 
     // Multiplayer Race state
     this.raceActive = false;
@@ -810,6 +812,17 @@ class AlpineSurfGame {
         this._triggerCameraDip(0.46);
         const topLabel = data.labels.slice(0, 2).join(' + ');
         this.hud.pushToast(`${topLabel || 'STYLISH LANDING'} +${data.points.toLocaleString()}`, 'mint');
+      } else if (type === 'shield_break') {
+        if (this.itemSystem) this.itemSystem.breakShield();
+        this.physics.setShielded(false);
+        this.sound.playCrash();
+        this.particles.burst(this.physics.pos, 32, 0x38e8ff, 14);
+        this.particles.burst(this.physics.pos, 16, 0xffffff, 10);
+        this._triggerCameraShake(0.14, 0.2);
+        this.hud.pushToast('ICE SHIELD SHATTERED!', 'cyan');
+      } else if (type === 'spinout') {
+        this.sound.playJump();
+        this.particles.burst(this.physics.pos, 22, 0xffffff, 10);
       } else if (type === 'land_soft') {
         this.particles.burst(this.physics.pos, 14, 0xeef8ff, 7);
         this._triggerCameraDip(0.28);
@@ -856,10 +869,22 @@ class AlpineSurfGame {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();
       }
+      if (e.code === 'Tab' && this.gameState === 'playing' && this.raceActive && !this.raceFinished) {
+        e.preventDefault();
+      }
 
       if (!this.keys.has(e.code)) {
         if (e.code === 'Space' && this.gameState === 'playing') {
           this.jumpQueued = true;
+        }
+        if (
+          (e.code === 'KeyC' || e.code === 'Enter' || e.code === 'Tab') &&
+          this.gameState === 'playing' &&
+          this.raceActive &&
+          !this.raceFinished &&
+          Date.now() >= this.raceStartAtMs
+        ) {
+          this._triggerRaceItem();
         }
         if (e.code === 'KeyR' && (this.gameState === 'playing' || this.gameState === 'crashed' || this.gameState === 'paused')) {
           if (this.raceActive) {
@@ -1011,6 +1036,18 @@ class AlpineSurfGame {
       });
     }
 
+    const btnRaceItem = document.getElementById('race-item-slot');
+    if (btnRaceItem) {
+      const stopTouch = (e) => e.stopPropagation();
+      btnRaceItem.addEventListener('pointerdown', stopTouch);
+      btnRaceItem.addEventListener('touchstart', stopTouch, { passive: true });
+      btnRaceItem.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.sound.init();
+        this._triggerRaceItem();
+      });
+    }
+
     this._bindMultiplayerUI();
   }
 
@@ -1108,6 +1145,37 @@ class AlpineSurfGame {
           if (this.raceFinished) {
             this.hud.renderMpFinish({ rankings, selfId: this.mp.selfId, isHost: this.mp.isHost });
           }
+        }
+      },
+      onItemEvent: (fromId, payload) => {
+        if (!this.raceActive || !this.itemSystem) return;
+        const sender =
+          this._remoteStates.get(fromId)?.name ||
+          this._mpPlayers.find((p) => p.id === fromId)?.name ||
+          'RIVAL';
+        this.itemSystem.spawnRemoteItemEvent(fromId, sender, payload);
+      },
+      onItemHit: (fromId, payload) => {
+        if (!this.raceActive || this.raceFinished) return;
+        const senderName =
+          payload?.senderName ||
+          this._remoteStates.get(fromId)?.name ||
+          this._mpPlayers.find((p) => p.id === fromId)?.name ||
+          'RIVAL';
+        if (this.itemSystem && this.itemSystem.breakShield()) {
+          this.physics.setShielded(false);
+          this.sound.playCrash();
+          this.particles.burst(this.physics.pos, 32, 0x38e8ff, 14);
+          this.particles.burst(this.physics.pos, 18, 0xffffff, 11);
+          this._triggerCameraShake(0.14, 0.2);
+          this.hud.pushToast('SHIELD BLOCKED!', 'cyan');
+        } else {
+          this.physics.applySpinout(0.95);
+          this.sound.playCrash();
+          this.particles.burst(this.physics.pos, 28, 0x8beeff, 13);
+          this._triggerCameraShake(0.18, 0.24);
+          const itemLabel = payload?.kind === 'slush' ? 'SLUSH' : 'SNOWBALL';
+          this.hud.pushToast(`HIT BY ${senderName}'S ${itemLabel}!`, 'coral');
         }
       },
       onPlayerLeft: (id, name) => {
@@ -1385,6 +1453,8 @@ class AlpineSurfGame {
     this._raceRespawnTimer = null;
     this._remoteStates.clear();
     this.remoteRiders.clear();
+    if (this.itemSystem) this.itemSystem.reset();
+    if (this.physics?.setShielded) this.physics.setShielded(false);
     this.course.setRaceConfig(null);
     this.hud.setRaceHudVisible(false);
   }
@@ -1417,12 +1487,14 @@ class AlpineSurfGame {
     this.terrain.reset();
     this.course.reset();
     this.particles.reset();
+    if (this.itemSystem) this.itemSystem.reset();
 
     // Update course BEFORE terrain so cliff chasms & finish arch align cleanly from frame 0!
     this.course.update(0, 0);
     this.terrain.update(0);
 
     this.physics.reset(this.selectedRider);
+    this.physics.setShielded(false);
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
@@ -1435,6 +1507,7 @@ class AlpineSurfGame {
     this.raceFinishZ = this.course.getFinishZ();
     this.raceRespawning = false;
     this._remoteStates.clear();
+    if (this.itemSystem) this.itemSystem.spawnBoxesForRace(seed, this.raceFinishZ);
 
     if (Array.isArray(players)) {
       this._mpPlayers = players;
@@ -1459,6 +1532,8 @@ class AlpineSurfGame {
     this.touch.setPlaying(true);
     this.hud.showScreen('playing');
     this.hud.setRaceHudVisible(true);
+    this.hud.setRaceItem(null, this.touch.isMobile);
+    this.hud.setRaceDrafting(false, 0);
     this.hud.updateRaceProgress(this._computeRaceRankings(), this.mp.selfId);
     this.hud.pushToast(`RACE · ${Number(totalStages) || 3} STAGES`, 'gold');
 
@@ -1515,6 +1590,107 @@ class AlpineSurfGame {
     return list;
   }
 
+  _buildRemoteRidersList() {
+    const list = [];
+    const selfId = this.mp?.selfId;
+    for (const p of this._mpPlayers) {
+      if (!p || p.id === selfId) continue;
+      const live = this._remoteStates.get(p.id);
+      if (!live) continue;
+      if (Number.isFinite(live.x) && Number.isFinite(live.y) && Number.isFinite(live.z)) {
+        list.push({
+          id: p.id,
+          name: live.name || p.name || 'RIVAL',
+          x: live.x,
+          y: live.y,
+          z: live.z,
+          color: live.color || p.color || '#38e8ff',
+          shielded: Boolean(live.shielded),
+        });
+      }
+    }
+    return list;
+  }
+
+  _buildRaceItemCallbacks(onDraftUpdate = null) {
+    return {
+      onPickup: (item) => {
+        this.sound.playSurfCatch(2);
+        this.particles.burst(this.physics.pos, 22, 0xffbe3b, 11);
+        this.hud.pushToast(`${item?.icon || '🎁'} ${item?.name || 'ITEM'}`, 'gold');
+        this.hud.setRaceItem(this.itemSystem.getHeldItem(), this.touch.isMobile);
+      },
+      onUse: (item) => {
+        if (item?.id === 'shield') {
+          this.sound.playSurfCatch(3);
+          this.particles.burst(this.physics.pos, 26, 0x38e8ff, 11);
+          this.hud.pushToast('🛡️ ICE SHIELD ACTIVE!', 'cyan');
+          this.physics.setShielded(true);
+        } else if (item?.id === 'snowball') {
+          this.sound.playJump();
+          this.particles.burst(this.physics.pos, 14, 0xdff8ff, 9);
+          this.hud.pushToast('❄️ SNOWBALL LAUNCHED!', 'cyan');
+        } else if (item?.id === 'slush') {
+          this.sound.playTrickPop();
+          this.particles.burst(this.physics.pos, 16, 0xa78bfa, 8);
+          this.hud.pushToast('💧 SLUSH DROPPED!', 'cyan');
+        }
+        this.hud.setRaceItem(this.itemSystem.getHeldItem(), this.touch.isMobile);
+      },
+      onHitHazard: (kind, ownerName) => {
+        this.physics.applySpinout(0.95);
+        this.sound.playCrash();
+        this.particles.burst(this.physics.pos, 28, kind === 'slush' ? 0xa78bfa : 0x8beeff, 13);
+        this._triggerCameraShake(0.18, 0.24);
+        const label =
+          kind === 'slush'
+            ? `SLIPPED IN ${ownerName ? `${ownerName}'S ` : ''}SLUSH!`
+            : `HIT BY ${ownerName ? `${ownerName}'S ` : ''}SNOWBALL!`;
+        this.hud.pushToast(label, 'coral');
+      },
+      onThrow: (payload) => {
+        if (this.mp?.sendItemEvent) {
+          this.mp.sendItemEvent(payload);
+        }
+      },
+      onDrafting: (active, strength) => {
+        if (onDraftUpdate) onDraftUpdate(Boolean(active), strength || 0);
+      },
+      onHitTarget: (targetId, kind) => {
+        if (this.mp?.sendItemHit) {
+          this.mp.sendItemHit(targetId, kind, this._mpName);
+        }
+        this.sound.playTrickPop();
+        this.hud.pushToast('❄️ DIRECT HIT!', 'mint');
+      },
+      onShieldBreak: () => {
+        this.sound.playCrash();
+        this.particles.burst(this.physics.pos, 32, 0x38e8ff, 14);
+        this.particles.burst(this.physics.pos, 18, 0xffffff, 11);
+        this._triggerCameraShake(0.14, 0.2);
+        this.physics.setShielded(false);
+        this.hud.pushToast('🛡️ SHIELD BLOCKED!', 'cyan');
+      },
+    };
+  }
+
+  _triggerRaceItem() {
+    if (!this.raceActive || this.raceFinished || this.gameState !== 'playing' || !this.itemSystem) return;
+    if (Date.now() < this.raceStartAtMs) return;
+    const remoteList = this._buildRemoteRidersList();
+    const res = this.itemSystem.useHeldItem(this.physics, remoteList, this._buildRaceItemCallbacks());
+    if (res && res.type === 'turbo') {
+      this.physics.applyTurboBoost(res.duration, res.strength);
+      this.sound.playRingBoost();
+      this.particles.burst(this.physics.pos, 32, 0xffbe3b, 14);
+      this.particles.burst(this.physics.pos, 18, 0xff5a1f, 12);
+      this._triggerCameraShake(0.16, 0.22);
+      this.hud.pushToast('🚀 TURBO BOOST!', 'gold');
+    }
+    this.physics.setShielded(this.itemSystem.isShielded());
+    this.hud.setRaceItem(this.itemSystem.getHeldItem(), this.touch.isMobile);
+  }
+
   _buildLocalSnapshot() {
     return {
       x: this.physics.pos.x,
@@ -1530,6 +1706,7 @@ class AlpineSurfGame {
       tuckAmount: this.physics.tuckAmount || 0,
       flipAngle: this.physics.trickFlipAngle || 0,
       isGrabbing: Boolean(this.physics.isGrabbing),
+      shielded: Boolean(this.itemSystem?.isShielded()),
       rider: this.selectedRider,
       color: this._mpColor,
       name: this._mpName,
@@ -1995,6 +2172,7 @@ class AlpineSurfGame {
           this.hud.setRaceRespawning(false);
           this.hud.updateRaceCountdown(null);
           this.mp.sendFinished(this.raceFinishTimeMs);
+          this.hud.setRaceDrafting(false, 0);
           this.sound.playTrickBanked(2.5);
           this.particles.burst(this.physics.pos, 42, 0xffbe3b, 15);
           this.particles.burst(this.physics.pos, 32, 0x4dffb8, 13);
@@ -2007,9 +2185,45 @@ class AlpineSurfGame {
           this.hud.showScreen('mp_finish');
         }
 
+        const rankings = this._computeRaceRankings();
+        if (!this.raceFinished && !countdownActive && this.itemSystem) {
+          const selfIdx = rankings.findIndex((p) => p.id === this.mp.selfId);
+          const myPlace = selfIdx >= 0 ? selfIdx + 1 : 1;
+          const totalRacers = Math.max(1, rankings.length);
+          const remoteList = this._buildRemoteRidersList();
+
+          let isDrafting = false;
+          let draftStrength = 0;
+          const itemCallbacks = this._buildRaceItemCallbacks((active, strength) => {
+            isDrafting = active;
+            draftStrength = strength;
+          });
+          this.itemSystem.update(frameDt, this.physics, remoteList, myPlace, totalRacers, itemCallbacks);
+
+          if (isDrafting) {
+            this.physics.applyDraftBoost(frameDt, draftStrength);
+          }
+          this.hud.setRaceDrafting(isDrafting, this.itemSystem.getDraftCharge());
+
+          // Mild Mario Kart catch-up boost when trailing leader by > 60m
+          if (myPlace > 1 && remoteList.length > 0) {
+            let leaderZ = this.physics.pos.z;
+            for (const r of remoteList) {
+              if (r.z < leaderZ) leaderZ = r.z;
+            }
+            const gap = this.physics.pos.z - leaderZ;
+            if (gap > 60) {
+              this.physics.applyDraftBoost(frameDt, Math.min(0.45, (gap - 60) / 360));
+            }
+          }
+
+          this.physics.setShielded(this.itemSystem.isShielded());
+          this.hud.setRaceItem(this.itemSystem.getHeldItem(), this.touch.isMobile);
+        }
+
         this.mp.sendState(this._buildLocalSnapshot());
         this.remoteRiders.update(frameDt);
-        this.hud.updateRaceProgress(this._computeRaceRankings(), this.mp.selfId);
+        this.hud.updateRaceProgress(rankings, this.mp.selfId);
       }
     } else {
       this.sound.updateContinuous(this.physics, false);

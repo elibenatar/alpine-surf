@@ -103,6 +103,7 @@ function clonePlayer(p) {
 
 /**
  * Zero-backend PeerJS WebRTC room manager (star topology: host relays lobby & ~20 Hz state).
+ * Supports optional callbacks: onItemEvent(fromId, payload), onItemHit(fromId, payload).
  */
 export class MultiplayerManager {
   constructor(callbacks = {}) {
@@ -419,6 +420,36 @@ export class MultiplayerManager {
         break;
       }
 
+      case 'item_event': {
+        const fromId = msg.fromId || peerId;
+        const payload = msg.payload ?? null;
+        this._broadcast({ type: 'item_event', fromId, payload }, peerId);
+        this.callbacks.onItemEvent?.(fromId, payload);
+        break;
+      }
+
+      case 'item_hit': {
+        const fromId = msg.fromId || peerId;
+        const payload = msg.payload ?? null;
+        const targetId = msg.targetId;
+        if (targetId === this.selfId) {
+          this.callbacks.onItemHit?.(fromId, payload);
+        } else {
+          const packet = { type: 'item_hit', fromId, targetId, payload };
+          const targetConn = targetId ? this.connections.get(targetId) : null;
+          if (targetConn && targetConn.open) {
+            try {
+              targetConn.send(packet);
+            } catch {
+              // Ignore transient send failures on closing channels
+            }
+          } else {
+            this._broadcast(packet, peerId);
+          }
+        }
+        break;
+      }
+
       default:
         break;
     }
@@ -667,6 +698,18 @@ export class MultiplayerManager {
         break;
       }
 
+      case 'item_event': {
+        if (msg.fromId && msg.fromId === this.selfId) return;
+        this.callbacks.onItemEvent?.(msg.fromId, msg.payload ?? null);
+        break;
+      }
+
+      case 'item_hit': {
+        if (msg.targetId && msg.targetId !== this.selfId) return;
+        this.callbacks.onItemHit?.(msg.fromId, msg.payload ?? null);
+        break;
+      }
+
       default:
         break;
     }
@@ -807,6 +850,51 @@ export class MultiplayerManager {
 
     this.callbacks.onPlayerFinished?.(this.selfId, { name, color, finishTimeMs: timeMs });
     this._emitLobby();
+  }
+
+  /**
+   * Broadcast a multiplayer item usage/world event (host broadcasts, guest sends to host).
+   */
+  sendItemEvent(payload) {
+    if (!this.inRoom) return;
+    const packet = { type: 'item_event', fromId: this.selfId, payload };
+    if (this.isHost) {
+      this._broadcast(packet);
+    } else {
+      this._sendToHost(packet);
+    }
+  }
+
+  /**
+   * Send a targeted item hit notification to another player.
+   */
+  sendItemHit(targetId, kind, senderName) {
+    if (!this.inRoom || !targetId) return;
+    const payload = { kind, senderName };
+    if (targetId === this.selfId) {
+      this.callbacks.onItemHit?.(this.selfId, payload);
+      return;
+    }
+    const packet = {
+      type: 'item_hit',
+      fromId: this.selfId,
+      targetId,
+      payload,
+    };
+    if (this.isHost) {
+      const targetConn = this.connections.get(targetId);
+      if (targetConn && targetConn.open) {
+        try {
+          targetConn.send(packet);
+        } catch {
+          // Ignore transient send failures on closing channels
+        }
+      } else {
+        this._broadcast(packet);
+      }
+    } else {
+      this._sendToHost(packet);
+    }
   }
 
   /**
