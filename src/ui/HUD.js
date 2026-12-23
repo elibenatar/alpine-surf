@@ -8,11 +8,14 @@ export class HUD {
     this.graphicsMode = 'enhanced';
     this.el = {
       hud: document.getElementById('hud'),
+      modeSelectOverlay: document.getElementById('mode-select-overlay'),
       menuOverlay: document.getElementById('menu-overlay'),
       pauseOverlay: document.getElementById('pause-overlay'),
       crashOverlay: document.getElementById('crash-overlay'),
       mpLobbyOverlay: document.getElementById('mp-lobby-overlay'),
       mpFinishOverlay: document.getElementById('mp-finish-overlay'),
+      avalancheIntroBanner: document.getElementById('avalanche-intro-banner'),
+      avalancheIntroSkip: document.getElementById('avalanche-intro-skip'),
       speedVignette: document.getElementById('speed-vignette'),
       speedLines: document.getElementById('speed-lines'),
 
@@ -83,6 +86,7 @@ export class HUD {
 
       menuBestScore: document.getElementById('menu-best-score'),
       menuTopSpeed: document.getElementById('menu-top-speed'),
+      modeBestScore: document.getElementById('mode-best-score'),
       btnRiderSnowboard: document.getElementById('btn-rider-snowboard'),
       btnRiderSkier: document.getElementById('btn-rider-skier'),
       btnGraphicsToggle: document.getElementById('btn-graphics-toggle'),
@@ -158,6 +162,10 @@ export class HUD {
     this.el.menuBestScore.textContent = Math.floor(rec.bestScore).toLocaleString();
     this.el.menuTopSpeed.textContent = `${Math.round(rec.topSpeedKmh)} km/h`;
     this.el.best.textContent = Math.floor(rec.bestScore).toLocaleString();
+    if (this.el.modeBestScore) {
+      const globalBest = Math.max(this.records.bestScore || 0, rec.bestScore || 0);
+      this.el.modeBestScore.textContent = Math.floor(globalBest).toLocaleString();
+    }
 
     for (const id of MAP_ORDER) {
       const span = document.querySelector(`[data-map-best="${id}"]`);
@@ -199,6 +207,9 @@ export class HUD {
   }
 
   showScreen(mode) {
+    if (this.el.modeSelectOverlay) {
+      this.el.modeSelectOverlay.classList.toggle('hidden', mode !== 'mode_select');
+    }
     this.el.menuOverlay.classList.toggle('hidden', mode !== 'menu');
     this.el.pauseOverlay.classList.toggle('hidden', mode !== 'paused');
     this.el.crashOverlay.classList.toggle('hidden', mode !== 'crashed');
@@ -208,13 +219,22 @@ export class HUD {
     if (this.el.mpFinishOverlay) {
       this.el.mpFinishOverlay.classList.toggle('hidden', mode !== 'mp_finish');
     }
-    const hideHud = mode === 'menu' || mode === 'mp_lobby';
+    const hideHud = mode === 'mode_select' || mode === 'menu' || mode === 'mp_lobby';
     this.el.hud.classList.toggle('hidden', hideHud);
 
     if (hideHud) {
       this.syncMenuRecords();
       this.el.speedVignette.style.opacity = '0';
       if (this.el.speedLines) this.el.speedLines.style.opacity = '0';
+    }
+  }
+
+  setAvalancheIntro(visible, { isMultiplayer = false } = {}) {
+    if (this.el.avalancheIntroBanner) {
+      this.el.avalancheIntroBanner.classList.toggle('hidden', !visible);
+    }
+    if (this.el.avalancheIntroSkip) {
+      this.el.avalancheIntroSkip.classList.toggle('hidden', Boolean(isMultiplayer));
     }
   }
 

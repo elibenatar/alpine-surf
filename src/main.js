@@ -23,6 +23,7 @@ import { MultiplayerManager } from './net/MultiplayerManager.js';
 import { RemoteRiders } from './entities/RemoteRiders.js';
 import { RaceItemSystem } from './items/RaceItemSystem.js';
 import { BotController } from './net/BotController.js';
+import { Avalanche } from './world/Avalanche.js';
 
 const GRAPHICS_STORAGE_KEY = 'alpine_surf_graphics_v1';
 const MP_NAME_STORAGE_KEY = 'alpine_surf_mp_name_v1';
@@ -146,7 +147,7 @@ function loadGraphicsMode() {
 class AlpineSurfGame {
   constructor() {
     this.canvas = document.getElementById('game-canvas');
-    this.gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'crashed'
+    this.gameState = 'mode_select'; // 'mode_select' | 'menu' | 'mp_lobby' | 'playing' | 'paused' | 'crashed' | 'mp_finish'
     this.selectedRider = 'snowboard';
     this.selectedMap = 'gauntlet';
     this.graphicsMode = loadGraphicsMode();
@@ -220,6 +221,11 @@ class AlpineSurfGame {
     this.remoteRiders = new RemoteRiders(this.scene);
     this.itemSystem = new RaceItemSystem(this.scene, this.terrain, this.course);
     this.botController = new BotController(this.terrain, this.course);
+    this.avalanche = new Avalanche(this.scene, this.terrain, this.course);
+    this.avalancheIntroTimer = 0;
+    this.avalancheIntroDuration = 0;
+    this.avalancheIntroIsMp = false;
+    this.avalancheProximity = 0;
 
     // Multiplayer Race state
     this.raceActive = false;
@@ -269,6 +275,7 @@ class AlpineSurfGame {
     if (this.terrain?.setGraphicsMode) this.terrain.setGraphicsMode(this.graphicsMode);
     if (this.course?.setGraphicsMode) this.course.setGraphicsMode(this.graphicsMode);
     if (this.particles?.setGraphicsMode) this.particles.setGraphicsMode(this.graphicsMode);
+    if (this.avalanche?.setGraphicsMode) this.avalanche.setGraphicsMode(this.graphicsMode);
     if (this.hud?.setGraphicsMode) this.hud.setGraphicsMode(this.graphicsMode);
     this._applyMapTheme(MAPS[this.selectedMap]);
     this.hud.setSelectedMap(this.selectedMap);
@@ -279,6 +286,11 @@ class AlpineSurfGame {
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
+    if (this.avalanche) {
+      this.avalanche.reset(this.physics.pos.z, 54);
+      this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: false });
+    }
+    this.hud.showScreen('mode_select');
 
     // Auto-open Race Room lobby if launched from ?room=CODE invite link
     this._checkInviteQueryParam();
@@ -881,6 +893,9 @@ class AlpineSurfGame {
     if (this.volumetrics && typeof this.volumetrics.setGraphicsMode === 'function') {
       this.volumetrics.setGraphicsMode(normalized);
     }
+    if (this.avalanche && typeof this.avalanche.setGraphicsMode === 'function') {
+      this.avalanche.setGraphicsMode(normalized);
+    }
     const useDesktopComposer = !this.touch.isMobile && isEnhanced;
     if (isEnhanced) {
       this._resetFpsGovernor();
@@ -1124,6 +1139,17 @@ class AlpineSurfGame {
       }
 
       if (!this.keys.has(e.code)) {
+        // Allow solo players to skip the avalanche look-back intro cleanly
+        if (
+          this.gameState === 'playing' &&
+          this.avalancheIntroTimer > 0 &&
+          !this.avalancheIntroIsMp &&
+          (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')
+        ) {
+          this._finishAvalancheIntro();
+          this.keys.add(e.code);
+          return;
+        }
         if (e.code === 'Space' && this.gameState === 'playing') {
           this.jumpQueued = true;
         }
@@ -1232,6 +1258,46 @@ class AlpineSurfGame {
 
     document.getElementById('btn-rider-snowboard').addEventListener('click', () => selectRider('snowboard'));
     document.getElementById('btn-rider-skier').addEventListener('click', () => selectRider('skier'));
+
+    const btnChooseSolo = document.getElementById('btn-choose-solo');
+    if (btnChooseSolo) {
+      btnChooseSolo.addEventListener('click', () => {
+        this.sound.init();
+        this.openSoloMenu();
+      });
+    }
+
+    const btnChooseMp = document.getElementById('btn-choose-mp');
+    if (btnChooseMp) {
+      btnChooseMp.addEventListener('click', () => {
+        this.sound.init();
+        this.openMpLobby();
+      });
+    }
+
+    const btnSoloBack = document.getElementById('btn-solo-back');
+    if (btnSoloBack) {
+      btnSoloBack.addEventListener('click', () => {
+        this.openModeSelect();
+      });
+    }
+
+    const btnMpToSolo = document.getElementById('btn-mp-to-solo');
+    if (btnMpToSolo) {
+      btnMpToSolo.addEventListener('click', () => {
+        if (this.mp?.inRoom) this._leaveMultiplayerRoom(false);
+        this.openSoloMenu();
+      });
+    }
+
+    const introBanner = document.getElementById('avalanche-intro-banner');
+    if (introBanner) {
+      introBanner.addEventListener('click', () => {
+        if (this.avalancheIntroTimer > 0 && !this.avalancheIntroIsMp) {
+          this._finishAvalancheIntro();
+        }
+      });
+    }
 
     document.getElementById('btn-play').addEventListener('click', () => {
       this.sound.init();
@@ -1800,8 +1866,7 @@ class AlpineSurfGame {
 
     if (btnClose) {
       btnClose.addEventListener('click', () => {
-        this.hud.showScreen('menu');
-        this.gameState = 'menu';
+        this.openModeSelect();
       });
     }
 
@@ -1934,6 +1999,36 @@ class AlpineSurfGame {
     }
   }
 
+  openModeSelect() {
+    this._exitPointerLock();
+    this._finishAvalancheIntro();
+    this.touch.setPlaying(false);
+    this.gameState = 'mode_select';
+    this.hud.showScreen('mode_select');
+  }
+
+  openSoloMenu() {
+    this._exitPointerLock();
+    this._finishAvalancheIntro();
+    this.touch.setPlaying(false);
+    this.gameState = 'menu';
+    this.hud.showScreen('menu');
+  }
+
+  _startAvalancheIntro(durationSec, isMultiplayer = false) {
+    this.avalancheIntroDuration = Math.max(0.8, durationSec || 2.1);
+    this.avalancheIntroTimer = this.avalancheIntroDuration;
+    this.avalancheIntroIsMp = Boolean(isMultiplayer);
+    this.hud.setAvalancheIntro(true, { isMultiplayer: this.avalancheIntroIsMp });
+  }
+
+  _finishAvalancheIntro() {
+    this.avalancheIntroTimer = 0;
+    this.avalancheIntroDuration = 0;
+    this.avalancheIntroIsMp = false;
+    this.hud.setAvalancheIntro(false);
+  }
+
   openMpLobby() {
     this._exitPointerLock();
     this.touch.setPlaying(false);
@@ -2040,7 +2135,14 @@ class AlpineSurfGame {
     this.remoteRiders.clear();
     this.remoteRiders.syncPlayers(this._mpPlayers, this.mp.selfId);
 
-    // Snap camera behind rider cleanly
+    // Reset roaring avalanche behind the start gate and play look-back intro inside the 3-2-1 countdown!
+    if (this.avalanche) {
+      this.avalanche.reset(this.physics.pos.z, 40);
+      this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: true });
+    }
+    this._startAvalancheIntro(3.05, true);
+
+    // Snap camera to initial look-back shot cleanly
     this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
     this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
     this.camRoll = 0;
@@ -2442,6 +2544,13 @@ class AlpineSurfGame {
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
 
+    // Reset roaring avalanche behind the rider & trigger dramatic look-back intro!
+    if (this.avalanche) {
+      this.avalanche.reset(this.physics.pos.z, 40);
+      this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: true });
+    }
+    this._startAvalancheIntro(2.2, false);
+
     // Snap camera behind rider cleanly
     this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
     this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
@@ -2499,6 +2608,7 @@ class AlpineSurfGame {
 
   returnToMenu() {
     this._exitPointerLock();
+    this._finishAvalancheIntro();
     this._clearRaceState();
     this.gameState = 'menu';
     this.touch.setPlaying(false);
@@ -2509,6 +2619,10 @@ class AlpineSurfGame {
     this.terrain.update(0);
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
+    if (this.avalanche) {
+      this.avalanche.reset(this.physics.pos.z, 54);
+      this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: false });
+    }
     this.camImpactDip = 0;
     this.camImpactVel = 0;
     this.camShakeTime = 0;
@@ -2556,7 +2670,7 @@ class AlpineSurfGame {
   }
 
   _updateCamera(dt) {
-    if (this.gameState === 'menu' || this.gameState === 'mp_lobby') {
+    if (this.gameState === 'mode_select' || this.gameState === 'menu' || this.gameState === 'mp_lobby') {
       // Cinematic slow orbit around the rider overlooking the alpine surf valley!
       this.menuOrbitAngle += dt * 0.22;
       const p = this.physics.pos;
@@ -2571,6 +2685,64 @@ class AlpineSurfGame {
 
     const p = this.physics.pos;
     const speed = this.physics.speed;
+
+    // Dramatic start-of-run look-back at the roaring avalanche, then 180° swing into chase cam!
+    if (this.gameState === 'playing' && this.avalancheIntroTimer > 0 && this.avalancheIntroDuration > 0) {
+      const progress = 1 - Math.max(0, this.avalancheIntroTimer) / this.avalancheIntroDuration;
+      const avPos = this.avalanche ? this.avalanche.getPosition() : null;
+      const backTargetX = avPos ? avPos.x : p.x;
+      const backTargetY = avPos ? avPos.y + 8.5 : p.y + 6.5;
+      const backTargetZ = avPos ? avPos.z : p.z + 42;
+
+      const frontX = p.x + 2.8;
+      const frontY = p.y + 3.4;
+      const frontZ = p.z - 12.2;
+      const chaseX = p.x;
+      const chaseY = p.y + 3.8;
+      const chaseZ = p.z + 9.2;
+
+      const lookDownX = p.x;
+      const lookDownY = p.y - 1.6;
+      const lookDownZ = p.z - 22;
+
+      if (progress < 0.56) {
+        const holdT = progress / 0.56;
+        // Subtle push-in while staring uphill at the massive approaching snow wall
+        this.camera.position.set(
+          frontX - holdT * 0.8,
+          frontY + Math.sin(holdT * Math.PI) * 0.7,
+          frontZ + holdT * 1.4
+        );
+        this.camPos.copy(this.camera.position);
+        this.camLookAt.set(backTargetX, backTargetY, backTargetZ);
+      } else {
+        const raw = Math.min(1, (progress - 0.56) / 0.44);
+        const ease = raw < 0.5 ? 4 * raw * raw * raw : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+        const arcSide = Math.sin(ease * Math.PI) * 8.2;
+        this.camPos.set(
+          frontX + (chaseX - frontX) * ease + arcSide,
+          frontY + (chaseY - frontY) * ease + Math.sin(ease * Math.PI) * 1.8,
+          frontZ + (chaseZ - frontZ) * ease
+        );
+        this.camera.position.copy(this.camPos);
+        this.camLookAt.set(
+          backTargetX + (lookDownX - backTargetX) * ease,
+          backTargetY + (lookDownY - backTargetY) * ease,
+          backTargetZ + (lookDownZ - backTargetZ) * ease
+        );
+      }
+      // Dramatic subtle avalanche rumble shake during intro
+      const shake = 0.08 + (1 - progress * 0.6) * 0.08;
+      this.camera.position.x += Math.sin(performance.now() * 0.051) * shake;
+      this.camera.position.y += Math.cos(performance.now() * 0.067) * shake * 0.75;
+      this.camera.lookAt(this.camLookAt);
+      const introFov = 68 - Math.min(4, progress * 4);
+      if (Math.abs(this.camera.fov - introFov) > 0.05) {
+        this.camera.fov = introFov;
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
 
     // Follow camera tracks CS-surf aim (yaw) tightly for authentic 1:1 Source surfing feel!
     const velYaw = Math.atan2(-this.physics.vel.x, -this.physics.vel.z);
@@ -2691,11 +2863,21 @@ class AlpineSurfGame {
       const input = this._readInput();
       const nowWall = this._raceNowMs();
       const countdownActive = this.raceActive && nowWall < this.raceStartAtMs;
+      const soloIntroActive = !this.raceActive && this.avalancheIntroTimer > 0;
 
-      if (countdownActive) {
-        const secsLeft = Math.ceil((this.raceStartAtMs - nowWall) / 1000);
-        const label = String(Math.max(1, Math.min(3, secsLeft)));
-        this.hud.updateRaceCountdown(label, label);
+      if (this.avalancheIntroTimer > 0) {
+        this.avalancheIntroTimer = Math.max(0, this.avalancheIntroTimer - frameDt);
+        if (this.avalancheIntroTimer <= 0) {
+          this._finishAvalancheIntro();
+        }
+      }
+
+      if (countdownActive || soloIntroActive) {
+        if (countdownActive) {
+          const secsLeft = Math.ceil((this.raceStartAtMs - nowWall) / 1000);
+          const label = String(Math.max(1, Math.min(3, secsLeft)));
+          this.hud.updateRaceCountdown(label, label);
+        }
         this.accumulator = 0;
       } else {
         if (this.raceActive) {
@@ -2752,8 +2934,21 @@ class AlpineSurfGame {
 
       this.rider.update(this.physics, frameDt);
       this.particles.update(this.physics, frameDt);
+      if (this.avalanche) {
+        const avInfo = this.avalanche.update(frameDt, this.physics.pos, this.physics.speed, {
+          isIntro: countdownActive || soloIntroActive,
+          isCrashed: this.physics.crashed,
+          isPaused: false,
+        });
+        this.avalancheProximity = avInfo ? avInfo.intensity : 0;
+        if (!countdownActive && !soloIntroActive && this.avalancheProximity > 0.62 && this.camShakeTime <= 0) {
+          this.camShakeMag = Math.max(this.camShakeMag, (this.avalancheProximity - 0.62) * 0.16);
+          this.camShakeTime = 0.08;
+          this.camShakeDuration = 0.08;
+        }
+      }
       this.hud.update(this.physics, input, this.course.getCurrentStageInfo(this.physics.pos.z));
-      this.sound.updateContinuous(this.physics, !countdownActive);
+      this.sound.updateContinuous(this.physics, !countdownActive && !soloIntroActive);
 
       if (this.raceActive) {
         if (this.raceFinishZ === null) {
@@ -2834,9 +3029,16 @@ class AlpineSurfGame {
       }
     } else {
       this.sound.updateContinuous(this.physics, false);
-      if (this.gameState === 'menu' || this.gameState === 'mp_lobby') {
+      if (this.gameState === 'mode_select' || this.gameState === 'menu' || this.gameState === 'mp_lobby') {
         this.rider.update(this.physics, frameDt);
         this.particles.update(this.physics, frameDt);
+        if (this.avalanche) {
+          this.avalanche.update(frameDt, this.physics.pos, 0, { isIntro: false, isPaused: false });
+        }
+      } else if (this.gameState === 'crashed') {
+        if (this.avalanche) {
+          this.avalanche.update(frameDt, this.physics.pos, 0, { isCrashed: true });
+        }
       } else if (this.gameState === 'mp_finish' && this.raceActive) {
         if (this.mp.isHost && this.botController && this.mp.botCount > 0) {
           this._tickHostBots(frameDt, this._raceNowMs());

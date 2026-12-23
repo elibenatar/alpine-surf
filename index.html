@@ -174,10 +174,53 @@
       </div>
     </div>
 
-    <!-- Main Menu Overlay -->
-    <div id="menu-overlay" class="overlay">
-      <div class="menu-panel">
+    <!-- Avalanche Intro Banner (outside #hud for pullback framing) -->
+    <div id="avalanche-intro-banner" class="avalanche-intro-banner hidden" role="status" aria-live="polite">
+      <div class="avalanche-intro-badge">⚠ AVALANCHE</div>
+      <div class="avalanche-intro-title">OUTRUN THE AVALANCHE</div>
+      <div id="avalanche-intro-skip" class="avalanche-intro-skip">PRESS SPACE OR CLICK TO SKIP</div>
+    </div>
+
+    <!-- Mode Select Landing Overlay -->
+    <div id="mode-select-overlay" class="overlay">
+      <div class="modal-card mode-select-card">
         <div class="brand-badge">FREERIDE × CS-SURF</div>
+        <h1 class="game-title mode-select-title">ALPINE <span>SURF</span></h1>
+        <p class="game-subtitle mode-select-subtitle">
+          Outrun the avalanche down alpine trails &amp; suspended CS-surf chasms.
+        </p>
+
+        <div class="mode-select-grid">
+          <button id="btn-choose-solo" class="mode-choice-btn is-solo" type="button">
+            <span class="mode-choice-icon" aria-hidden="true">🏂</span>
+            <span class="mode-choice-title">SINGLE PLAYER</span>
+            <span class="mode-choice-desc">Endless Alpine Gauntlet, rails, tricks &amp; chunk tester.</span>
+            <span class="mode-choice-cta">DROP IN →</span>
+          </button>
+
+          <button id="btn-choose-mp" class="mode-choice-btn is-mp" type="button">
+            <span class="mode-choice-icon" aria-hidden="true">🏁</span>
+            <span class="mode-choice-title">MULTIPLAYER</span>
+            <span class="mode-choice-desc">Peer-to-peer race rooms, AI bots &amp; Mario Kart items.</span>
+            <span class="mode-choice-cta">RACE ROOM →</span>
+          </button>
+        </div>
+
+        <div class="menu-footer mode-select-footer">
+          <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
+          <span class="mono" style="opacity:0.65">v1.39</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Menu Overlay -->
+    <div id="menu-overlay" class="overlay hidden">
+      <div class="menu-panel">
+        <div class="menu-top-row">
+          <button id="btn-solo-back" class="btn-solo-back" type="button">← MODES</button>
+          <div class="brand-badge">FREERIDE × CS-SURF</div>
+          <span class="menu-top-spacer" aria-hidden="true"></span>
+        </div>
         <h1 class="game-title">ALPINE <span>SURF</span></h1>
         <p class="game-subtitle">
           Carve flagged alpine trails through timber glades &amp; boulder runs, then launch off cliffs
@@ -266,7 +309,7 @@
 
         <div class="menu-actions">
           <button id="btn-play" class="btn-primary">DROP IN</button>
-          <button id="btn-mp-open" class="btn-mp" type="button">🏁 RACE ROOM</button>
+          <button id="btn-mp-open" class="btn-mp" type="button">⇄ MULTIPLAYER</button>
           <button id="btn-graphics-toggle" class="btn-secondary btn-gfx is-enhanced" title="Toggle Enhanced / Classic Graphics">✨ ENHANCED GFX</button>
           <button id="btn-mode-toggle" class="btn-secondary" title="Switch Touch / Desktop Controls">📱 TOUCH MODE</button>
           <button id="btn-sound-toggle" class="btn-secondary" title="Toggle Audio">🔊 AUDIO ON</button>
@@ -275,7 +318,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.38</span>
+          <span class="mono" style="opacity:0.65">v1.39</span>
         </div>
       </div>
     </div>
@@ -346,7 +389,10 @@
             <div class="brand-badge mp-badge">PEER-TO-PEER · NO DOWNLOAD</div>
             <h2>RACE ROOM</h2>
           </div>
-          <button id="btn-mp-close" class="icon-btn mp-close-btn" type="button" aria-label="Close Race Room">✕</button>
+          <div class="mp-header-actions">
+            <button id="btn-mp-to-solo" class="btn-mp-switch" type="button">⇄ SINGLE PLAYER</button>
+            <button id="btn-mp-close" class="icon-btn mp-close-btn" type="button" aria-label="Back to Mode Select">✕</button>
+          </div>
         </div>
 
         <div class="mp-profile-row">
