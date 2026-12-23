@@ -81,27 +81,37 @@ function shuffleIndices(len) {
   return arr;
 }
 
+function pickUniqueFromPool(count, fixedSlots) {
+  const counts = new Array(count).fill(0);
+  for (const val of fixedSlots) {
+    if (val !== null) counts[val % count]++;
+  }
+  const pool = shuffleIndices(count);
+  return fixedSlots.map((val) => {
+    if (val !== null) return val % count;
+    // Strictly prefer chunks not yet used anywhere in this race (count === 0).
+    // If a race ever exceeds the total pool size, pick from the least-used tier.
+    let bestCount = Infinity;
+    for (let i = 0; i < count; i++) {
+      if (counts[i] < bestCount) bestCount = counts[i];
+    }
+    const choice = pool.find((idx) => counts[idx] === bestCount) ?? 0;
+    counts[choice]++;
+    return choice;
+  });
+}
+
 function resolveRaceStageChunks(raw, totalStages) {
   const cfg = sanitizeStageChunks(raw, totalStages);
   const hillCount = Math.max(1, GAUNTLET_CHUNKS.downhill.length);
   const surfCount = Math.max(1, GAUNTLET_CHUNKS.surf.length);
 
-  const usedHills = new Set(cfg.map((c) => (c.downhill !== null ? c.downhill % hillCount : -1)).filter((v) => v >= 0));
-  const usedSurfs = new Set(cfg.map((c) => (c.surf !== null ? c.surf % surfCount : -1)).filter((v) => v >= 0));
-  const hillPool = [
-    ...shuffleIndices(hillCount).filter((i) => !usedHills.has(i)),
-    ...shuffleIndices(hillCount),
-  ];
-  const surfPool = [
-    ...shuffleIndices(surfCount).filter((i) => !usedSurfs.has(i)),
-    ...shuffleIndices(surfCount),
-  ];
-  let hi = 0;
-  let si = 0;
+  const hills = pickUniqueFromPool(hillCount, cfg.map((c) => c.downhill));
+  const surfs = pickUniqueFromPool(surfCount, cfg.map((c) => c.surf));
 
-  return cfg.map((c) => ({
-    downhill: c.downhill !== null ? c.downhill % hillCount : hillPool[hi++ % hillPool.length],
-    surf: c.surf !== null ? c.surf % surfCount : surfPool[si++ % surfPool.length],
+  return cfg.map((_, i) => ({
+    downhill: hills[i],
+    surf: surfs[i],
   }));
 }
 
