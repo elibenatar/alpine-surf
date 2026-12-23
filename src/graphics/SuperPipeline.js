@@ -641,9 +641,9 @@ class SuperSceneAtmospherePass extends Pass {
           }
           float contactFactor = 1.0 - contactHit * csFade * sunFacing;
 
-          // Apply cool alpine bounce tint to occluded crevices instead of muddy black
-          vec3 litCol = base.rgb * mix(vec3(0.76, 0.86, 1.0), vec3(1.0), aoFactor * contactFactor);
-          litCol *= mix(0.68, 1.0, aoFactor) * mix(0.72, 1.0, contactFactor);
+          // Apply crisp cool alpine bounce tint to occluded contact crevices
+          float shade = clamp(aoFactor * contactFactor, 0.35, 1.0);
+          vec3 litCol = base.rgb * mix(vec3(0.68, 0.80, 0.96), vec3(1.0), shade);
 
           // ---------------------------------------------------------------
           // 3. Depth-Based Linear HDR Atmospheric Perspective & Valley Haze
@@ -850,6 +850,7 @@ export class SuperPipeline {
 
     // Exact pre-Super restoration records
     this._savedMats = new Map(); // Material -> original fields snapshot
+    this._savedPointMats = new Map(); // PointsMaterial -> original color/opacity
     this._savedState = null;
 
     // Throttled scene material sync
@@ -1085,6 +1086,22 @@ export class SuperPipeline {
     this._lastChildCount = childCount;
 
     this.scene.traverse((obj) => {
+      // Lift unlit NormalBlending snow/spray PointsMaterials to match sunlit Linear HDR snow radiance
+      if (obj.isPoints && obj.material && obj.material.isPointsMaterial && obj.material.blending === THREE.NormalBlending) {
+        const pm = obj.material;
+        if (!this._savedPointMats.has(pm)) {
+          this._savedPointMats.set(pm, {
+            r: pm.color.r,
+            g: pm.color.g,
+            b: pm.color.b,
+            opacity: pm.opacity,
+          });
+        }
+        pm.color.setRGB(1.55, 1.60, 1.68);
+        pm.opacity = Math.min(pm.opacity, 0.82);
+        return;
+      }
+
       if (!obj.isMesh) return;
       if (obj.userData?.isContactShadow || obj.userData?.isRemoteFx || obj.userData?.isRemoteBeacon) {
         return;
@@ -1181,6 +1198,12 @@ export class SuperPipeline {
       mat.needsUpdate = true;
     }
     this._savedMats.clear();
+    for (const [pm, orig] of this._savedPointMats.entries()) {
+      if (!pm) continue;
+      pm.color.setRGB(orig.r, orig.g, orig.b);
+      pm.opacity = orig.opacity;
+    }
+    this._savedPointMats.clear();
     this._lastChildCount = -1;
   }
 
