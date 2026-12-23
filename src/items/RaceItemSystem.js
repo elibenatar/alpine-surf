@@ -3,7 +3,7 @@ import * as THREE from 'three';
 const BOX_SIZE = 2.15;
 const BOX_PICKUP_DIST = 3.6;
 const BOX_PICKUP_DIST_SQ = BOX_PICKUP_DIST * BOX_PICKUP_DIST;
-const BOX_RESPAWN_TIME = 2.8;
+const BOX_RESPAWN_TIME = 0.85;
 const BOX_ROW_STEP = 190;
 
 const GREEN_SNOWBALL_SPEED = 114.0;
@@ -507,8 +507,8 @@ export class RaceItemSystem {
     if (!Number.isFinite(finishZ) || finishZ >= -110) return;
 
     const racers = Math.max(1, Math.min(12, Math.floor(Number(racerCount) || 2)));
-    // Scale respawn speed down so trailing racers in bigger packs rarely see empty rows
-    this.boxRespawnTime = Math.max(1.4, 3.0 - Math.max(0, racers - 2) * 0.25);
+    // Very fast respawn so trailing racers right behind can almost always grab the same box!
+    this.boxRespawnTime = Math.max(0.55, 0.95 - Math.max(0, racers - 2) * 0.08);
     // Scale row frequency up slightly with racer count (195m @ 2 -> 129m @ 8)
     const rowStep = Math.max(125, Math.round(195 - Math.max(0, racers - 2) * 11));
     // Scale boxes per row (2-3 @ 1-2, 3-4 @ 3-4, 4-5 @ 5-6, 5-6 @ 7+)
