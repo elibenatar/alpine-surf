@@ -1597,18 +1597,27 @@ export class SurfCourse {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
         const splitEnv = Math.sin(((d - safeStart) / Math.max(1, playLen - 28 - safeStart)) * Math.PI);
-        const leftSpread = 15.5 + splitEnv * 7.5;
-        const rightSpread = 15.5 + splitEnv * (8.5 + diff * 3.0);
+        // Start merged near valley center so players drop cleanly off the start deck into a dramatic Y-fork!
+        const entryRamp = Math.min(1, Math.max(0, (d - safeStart) / 65));
+        const fork = Math.max(entryRamp * 0.45, splitEnv);
+        const leftSpread = 4.0 + fork * 18.0;
+        const rightSpread = 4.0 + fork * (19.0 + diff * 3.0);
 
-        const lx = this._canyonClampX(valleyX - leftSpread + Math.sin(d * 0.012 + rand(5) * 6) * 2.8, gz);
+        const lx = this._canyonClampX(valleyX - leftSpread + Math.sin(d * 0.012 + rand(5) * 6) * 2.8 * entryRamp, gz);
         const rx = this._canyonClampX(valleyX + rightSpread + chuteSwing(d) * splitEnv, gz);
         leftTrail.push({ x: lx, z: gz, halfWidth: gateHalfL });
         rightTrail.push({ x: rx, z: gz, halfWidth: gateHalfR });
         gateDefs.push({ gz, lx, rx });
       }
+      // Guarantee a 100% obstacle-free entry funnel off the start deck before the central rock ridge rises!
+      const entryFunnel = [
+        { x: this.terrain.getValleyCenterX(zStart), z: zStart, halfWidth: 11 },
+        { x: this.terrain.getValleyCenterX(zStart - 35), z: zStart - 35, halfWidth: 11 },
+        { x: this.terrain.getValleyCenterX(zStart - 72), z: zStart - 72, halfWidth: 10 },
+      ];
       this._addTrailRibbon(leftTrail);
       this._addTrailRibbon(rightTrail);
-      trailCorridors.push(leftTrail, rightTrail);
+      trailCorridors.push(entryFunnel, leftTrail, rightTrail);
 
       // 1. LEFT LINE — Signature "Boulder-Gap Kickers": smooth launch ramp -> soar over hero granite cluster -> clear landing!
       let gapIdx = 0;
