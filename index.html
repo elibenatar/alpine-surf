@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-C7z7SlO2.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-BdGODbi4.css">
+  <script type="module" crossorigin src="./assets/index-BPEIbsJi.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CfNVtZku.css">
 </head>
 <body>
   <div id="app">
@@ -209,7 +209,7 @@
 
         <div class="menu-footer mode-select-footer">
           <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
-          <span class="mono" style="opacity:0.65">v1.49</span>
+          <span class="mono" style="opacity:0.65">v1.50</span>
         </div>
       </div>
     </div>
@@ -319,7 +319,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.49</span>
+          <span class="mono" style="opacity:0.65">v1.50</span>
         </div>
       </div>
     </div>
@@ -465,6 +465,22 @@
               <button type="button" class="mp-stage-btn" data-bots="4">4</button>
               <button type="button" class="mp-stage-btn" data-bots="5">5</button>
             </div>
+          </div>
+
+          <div class="mp-room-meta mp-cfg-bar">
+            <span class="label">COURSE CHUNKS</span>
+            <button id="btn-mp-configure" class="btn-advanced mp-cfg-toggle" type="button">⚙ CONFIGURE</button>
+          </div>
+
+          <div id="mp-configure-panel" class="mp-configure-panel hidden">
+            <div class="mp-cfg-header">
+              <span id="mp-cfg-subtitle" class="label">3 STAGES · 6 CHUNKS</span>
+              <div class="mp-cfg-actions">
+                <button id="btn-mp-cfg-random" class="chunk-pill" type="button">🎲 RANDOM</button>
+                <button id="btn-mp-cfg-reset" class="chunk-pill" type="button">↺ DEFAULT</button>
+              </div>
+            </div>
+            <div id="mp-cfg-rows" class="mp-cfg-rows"></div>
           </div>
 
           <div class="mp-players-wrap">
