@@ -848,7 +848,7 @@ function buildAlpineStadium({ group, tracker, terrain, zFinish, seed, isEnhanced
   // Subtle approach lane stripes on outer edges (still ground flush)
   const edgeStripeMat = tracker.mat(new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.65, side: THREE.DoubleSide }));
   for (const side of [-1, 1]) {
-    const zS = zFinish + 190;
+    const zS = zFinish + 290;
     const zE = zFinish - 95;
     const geo = tracker.geo(new THREE.BufferGeometry());
     const segs = 28;
@@ -878,10 +878,10 @@ function buildAlpineStadium({ group, tracker, terrain, zFinish, seed, isEnhanced
   }
 
   // Sponsor A-frame fencing lining both edges (strictly >= 24.8m!)
-  buildEdgeFencing(group, tracker, terrain, zFinish + 194, zFinish - 104, 24.8, 10, steelMat, sponsorMat, 1.75);
+  buildEdgeFencing(group, tracker, terrain, zFinish + 294, zFinish - 104, 24.8, 10, steelMat, sponsorMat, 1.75);
 
   // Giant angled tiered stadium seating bowl on both sides (+/-27.5m..+/-46m)
-  const bayZs = [zFinish + 148, zFinish + 110, zFinish + 72, zFinish + 40, zFinish + 12, zFinish - 16, zFinish - 44, zFinish - 72];
+  const bayZs = [zFinish + 252, zFinish + 202, zFinish + 148, zFinish + 110, zFinish + 72, zFinish + 40, zFinish + 12, zFinish - 16, zFinish - 44, zFinish - 72];
   const tierCount = 5;
   const tierDepth = 3.2;
   const tierStepH = 2.05;
@@ -1120,10 +1120,10 @@ function buildGrandstandsArena({ group, tracker, terrain, zFinish, seed, isEnhan
   group.add(buildTerrainRibbon(tracker, terrain, zFinish - 6, zFinish - 92, 6.2, 8, 18, 0.14, runnerMat));
 
   // Crisp festival fencing (>= 25.0m clear lane)
-  buildEdgeFencing(group, tracker, terrain, zFinish + 194, zFinish - 105, 25.0, 10, whiteMat, sponsorMat, 1.6);
+  buildEdgeFencing(group, tracker, terrain, zFinish + 294, zFinish - 105, 25.0, 10, whiteMat, sponsorMat, 1.6);
 
   // Angled multi-row festival grandstands with red/white/gold striped awnings
-  const bayZs = [zFinish + 150, zFinish + 114, zFinish + 80, zFinish + 46, zFinish + 12, zFinish - 22, zFinish - 56];
+  const bayZs = [zFinish + 252, zFinish + 200, zFinish + 150, zFinish + 114, zFinish + 80, zFinish + 46, zFinish + 12, zFinish - 22, zFinish - 56];
   const bayLen = 27.5;
   const rows = 4;
 
@@ -1186,8 +1186,9 @@ function buildGrandstandsArena({ group, tracker, terrain, zFinish, seed, isEnhan
 
   // Inflatable-style sponsor approach arches leading into main finish gate
   const approachArchSpecs = [
-    { z: zFinish + 158, color: 0xf59e0b, label: '200M TO FINISH' },
-    { z: zFinish + 112, color: 0x0ea5e9, label: 'FINISH AHEAD' },
+    { z: zFinish + 258, color: 0xf59e0b, label: '300M TO FINISH' },
+    { z: zFinish + 192, color: 0x0ea5e9, label: '200M TO FINISH' },
+    { z: zFinish + 124, color: 0x8b5cf6, label: 'FINISH AHEAD' },
     { z: zFinish + 64, color: 0xdc2626, label: 'APPROACH' },
     { z: zFinish + 28, color: 0x0284c7, label: 'FINAL SPRINT' },
   ];
@@ -1350,10 +1351,12 @@ function buildSkiResortVillage({ group, tracker, terrain, zFinish, seed, isEnhan
   group.add(buildTerrainRibbon(tracker, terrain, zFinish + 4.5, zFinish - 4.5, 24.0, 22, 4, 0.18, carpetMat));
 
   // Crisp rustic timber post-and-rail fencing (+/-25.0m)
-  buildEdgeFencing(group, tracker, terrain, zFinish + 194, zFinish - 102, 25.0, 10, timberDarkMat, timberWarmMat, 1.45);
+  buildEdgeFencing(group, tracker, terrain, zFinish + 294, zFinish - 102, 25.0, 10, timberDarkMat, timberWarmMat, 1.45);
 
-  // 14 cozy pitched-roof wooden ski chalets lining both flanks (+/-30m..+/-46m)
+  // 18 cozy pitched-roof wooden ski chalets lining both flanks (+/-30m..+/-46m)
   const chaletSpecs = [
+    { z: zFinish + 258, dx: -36.5, w: 11.5, d: 11.0, h: 7.4 },
+    { z: zFinish + 210, dx: -36.5, w: 12.0, d: 11.0, h: 7.6 },
     { z: zFinish + 162, dx: -36.5, w: 11.5, d: 11.0, h: 7.4 },
     { z: zFinish + 124, dx: -36.5, w: 12.0, d: 11.0, h: 7.6 },
     { z: zFinish + 88, dx: -36.5, w: 11.5, d: 11.0, h: 7.2 },
@@ -1361,6 +1364,8 @@ function buildSkiResortVillage({ group, tracker, terrain, zFinish, seed, isEnhan
     { z: zFinish + 12, dx: -36.5, w: 14.0, d: 13.0, h: 9.2 },
     { z: zFinish - 30, dx: -37.0, w: 12.5, d: 12.0, h: 8.0 },
     { z: zFinish - 72, dx: -35.0, w: 11.5, d: 10.5, h: 7.0 },
+    { z: zFinish + 258, dx: 36.5, w: 11.5, d: 11.0, h: 7.4 },
+    { z: zFinish + 210, dx: 36.5, w: 12.0, d: 11.0, h: 7.6 },
     { z: zFinish + 162, dx: 36.5, w: 11.5, d: 11.0, h: 7.4 },
     { z: zFinish + 124, dx: 36.5, w: 12.0, d: 11.0, h: 7.6 },
     { z: zFinish + 90, dx: 36.5, w: 11.5, d: 11.0, h: 7.4 },
@@ -1609,10 +1614,10 @@ function buildWorldCupArena({ group, tracker, terrain, zFinish, seed, isEnhanced
   group.add(buildTerrainRibbon(tracker, terrain, zFinish + 4.8, zFinish - 4.8, 24.0, 22, 4, 0.18, carpetMat));
 
   // Glowing blue/gold perimeter barriers (+/-24.8m)
-  buildEdgeFencing(group, tracker, terrain, zFinish + 194, zFinish - 105, 24.8, 10, darkSteelMat, sponsorMat, 1.65);
+  buildEdgeFencing(group, tracker, terrain, zFinish + 294, zFinish - 105, 24.8, 10, darkSteelMat, sponsorMat, 1.65);
 
   // Dark pro bleachers packed with ~180 spectators + glowing cyan/gold trim
-  const bayZs = [zFinish + 148, zFinish + 110, zFinish + 74, zFinish + 42, zFinish + 10, zFinish - 22, zFinish - 54, zFinish - 84];
+  const bayZs = [zFinish + 252, zFinish + 200, zFinish + 148, zFinish + 110, zFinish + 74, zFinish + 42, zFinish + 10, zFinish - 22, zFinish - 54, zFinish - 84];
   const bayLen = 26.5;
   const rows = 4;
   for (const side of [-1, 1]) {

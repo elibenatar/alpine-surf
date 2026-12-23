@@ -602,7 +602,8 @@ export class RaceItemSystem {
 
     const rng = createRng(seed);
     const grade = (this.terrain.map && this.terrain.map.slopeGrade) || 0.215;
-    const minZ = finishZ + 90;
+    // Keep the entire 300m finish arena approach chunk free of item boxes
+    const minZ = finishZ + 300;
 
     let z = -110;
     let rowIdx = 0;

@@ -678,7 +678,7 @@ export class SurfCourse {
         // Pre-populate timeline well ahead of terrain chunks before spawning the starting gate!
         this._ensureTimelineToZ(this.raceConfig ? -7500 : -3400);
         if (this._debugFinishThemeIdx !== null) {
-          this.finishZ = -210;
+          this.finishZ = -310;
         } else if (this.raceConfig) {
           const finishChunkIdx = this.raceConfig.skiOnly
             ? this.raceConfig.totalStages - 1
@@ -686,7 +686,7 @@ export class SurfCourse {
           while (this.chunkTimeline.length <= finishChunkIdx) {
             this._ensureTimelineToZ(this.nextTimelineZ - 2200);
           }
-          this.finishZ = this.chunkTimeline[finishChunkIdx].zEnd - 200;
+          this.finishZ = this.chunkTimeline[finishChunkIdx].zEnd - 300;
         }
         this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
       }
@@ -908,7 +908,7 @@ export class SurfCourse {
 
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
-    if ((this.raceConfig || this._debugFinishThemeIdx !== null) && this.finishZ !== null && z < this.finishZ + 200) {
+    if ((this.raceConfig || this._debugFinishThemeIdx !== null) && this.finishZ !== null && z < this.finishZ + 300) {
       const totalStages = this.raceConfig ? this.raceConfig.totalStages : 1;
       const lastRaceIdx = this.raceConfig
         ? (this.raceConfig.skiOnly ? totalStages - 1 : totalStages * 2 - 1)
@@ -920,9 +920,9 @@ export class SurfCourse {
         stageIdx: totalStages,
         stageNum: totalStages,
         kind: 'downhill',
-        zStart: this.finishZ + 200,
+        zStart: this.finishZ + 300,
         zEnd: this.finishZ - 2000,
-        length: 2200,
+        length: 2300,
         diff: lastRaceCh ? lastRaceCh.diff : 0.5,
         downhillThemeIdx: 0,
         downhillTheme: arenaName,
@@ -953,7 +953,7 @@ export class SurfCourse {
     if (!found) {
       found = this.chunkTimeline[this.chunkTimeline.length - 1] || null;
     }
-    if (found && this.raceConfig && this.finishZ !== null && z < this.finishZ + 200) {
+    if (found && this.raceConfig && this.finishZ !== null && z < this.finishZ + 300) {
       const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
       return {
         ...found,
