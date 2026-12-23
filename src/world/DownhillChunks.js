@@ -160,10 +160,10 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
       // side = +1 (RIGHT wall) -> 'left_ramp' (sloped face points -X inward!)
       const addPipeWall = (z, side, {
         length = 68,
-        wallOffset = 23.5,
-        halfWidth = 10.5,
-        peakHeight = 11.2,
-        lipLift = 1.05,
+        wallOffset = 21.0,
+        halfWidth = 9.8,
+        peakHeight = 10.8,
+        lipLift = 1.15,
         ringFracs = [0.68],
       } = {}) => {
         const vx = T.getValleyCenterX(z);
@@ -172,8 +172,8 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
         const toeX = vx + side * (wallOffset - halfWidth);
         const toeY = T.getHeight(toeX, z);
         const wallY = T.getHeight(x, z);
-        // Anchor the inner ramp toe flush into the snow floor so entry is buttery smooth!
-        const elevOffset = (toeY - wallY) - 0.35;
+        // Anchor the inner ramp toe cleanly at the snow floor while keeping the full ice wall proud of the snow bank
+        const elevOffset = (toeY - wallY) + 0.12;
         const endZ = z - length;
 
         if (!placed.free(z, endZ, x, halfWidth, 18)) return false;
@@ -191,14 +191,14 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
         if (!ramp) return false;
         placed.add(z, endZ, x, halfWidth);
 
-        // Float aerial rings cleanly above the upper coping lip to reward big wall airs!
+        // Float aerial rings cleanly above the upper coping lip with zero clipping!
         for (let r = 0; r < ringFracs.length; r++) {
           const u = length * ringFracs[r];
-          const lx = -side * 1.4; // slightly inward from sheer coping edge for clean air catch
+          const lx = -side * 1.2;
           const rx = ramp.x + lx * ramp.cosY - u * ramp.sinY;
           const rz = ramp.z - lx * ramp.sinY - u * ramp.cosY;
           const lipY = course._evalRampSurfaceY(ramp, 0, u);
-          course._addRing(rx, lipY + 3.1, rz);
+          course._addRing(rx, lipY + 4.2, rz);
         }
         return true;
       };
