@@ -2261,13 +2261,13 @@ body.is-mobile .race-item-name {
 }
 
 /* =========================================================================
-   MINIMAL IN-GAME HUD REDESIGN (v1.35)
-   Clean borderless floating readouts, quiet center sky, zero clutter boxes.
-   Menu, lobby, pause, and podium overlays remain completely untouched.
+   BALANCED IN-GAME HUD (v1.36)
+   Middle ground: light frosted corner pills (readable over snow AND sky),
+   clean unobstructed center, and rail end-pop bar parked beside the rider!
    ========================================================================= */
 #hud {
-  padding: 14px 20px 16px;
-  text-shadow: 0 2px 10px rgba(3, 10, 20, 0.72), 0 1px 2px rgba(0, 0, 0, 0.85);
+  padding: 14px 18px 16px;
+  text-shadow: 0 1px 6px rgba(3, 10, 20, 0.55);
 }
 
 #hud .hud-top {
@@ -2275,290 +2275,347 @@ body.is-mobile .race-item-name {
   gap: 12px;
 }
 
-/* Strip boxy dark slabs & heavy blurs off top corners */
+/* Light, refined frosted glass pills — readable over bright snow without heavy slabs */
 #hud .hud-card {
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: none;
-  box-shadow: none;
-  border-radius: 0;
-  padding: 0;
-  min-width: 0;
+  background: rgba(8, 19, 34, 0.44);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  border: 1px solid rgba(155, 225, 255, 0.2);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  border-radius: 12px;
+  padding: 9px 14px;
+  min-width: 132px;
 }
 
 #hud .label,
 #hud .label-xs {
   font-size: 9px;
-  letter-spacing: 0.16em;
-  color: rgba(235, 246, 255, 0.68);
+  letter-spacing: 0.14em;
+  color: rgba(220, 238, 255, 0.72);
 }
 
 #hud .score-card .value {
-  font-size: 28px;
-  line-height: 1.02;
+  font-size: 26px;
+  line-height: 1.06;
   color: #fff;
-  text-shadow: 0 2px 14px rgba(3, 10, 20, 0.75);
+  text-shadow: 0 0 12px rgba(56, 232, 255, 0.28);
 }
 
 #hud .sub-row {
   margin-top: 2px;
-  gap: 5px;
+  gap: 6px;
   font-size: 10px;
-  color: rgba(235, 246, 255, 0.6);
+  color: rgba(220, 238, 255, 0.68);
 }
 
 #hud .sub-value {
-  color: rgba(255, 205, 92, 0.92);
+  color: var(--gold);
 }
 
 #hud .stats-card {
-  gap: 16px;
+  gap: 14px;
   align-items: flex-start;
+  min-width: auto;
 }
 
 #hud .stats-card .stat-item.desktop-only {
-  display: none;
+  display: flex;
+  opacity: 0.85;
 }
 
 #hud .value-sm {
-  font-size: 17px;
-  margin-top: 1px;
+  font-size: 16px;
+  margin-top: 2px;
   line-height: 1.1;
 }
 
-/* Quiet, compact center top bar leaving the mountain & rider unobstructed */
+/* Quiet, clean center top stack */
 #hud .hud-center-status {
   gap: 6px;
 }
 
 #hud .stage-pill {
-  padding: 3px 11px;
-  font-size: 9.5px;
-  letter-spacing: 0.14em;
-  background: rgba(7, 16, 30, 0.42);
-  border: 1px solid rgba(255, 205, 92, 0.32);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  padding: 4px 12px;
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  background: rgba(8, 19, 34, 0.56);
+  border: 1px solid rgba(255, 205, 92, 0.42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 #hud .stage-pill.is-surf {
-  border-color: rgba(56, 232, 255, 0.42);
-  box-shadow: none;
+  border-color: rgba(56, 232, 255, 0.55);
+  box-shadow: 0 0 12px rgba(56, 232, 255, 0.22);
 }
 
 #hud .status-pill {
-  padding: 4px 12px;
-  font-size: 10.5px;
+  padding: 5px 14px;
+  font-size: 11px;
   letter-spacing: 0.13em;
-  background: rgba(7, 22, 36, 0.56);
-  border: 1px solid rgba(56, 232, 255, 0.6);
-  box-shadow: 0 0 12px rgba(56, 232, 255, 0.25);
+  background: rgba(8, 26, 42, 0.68);
+  border: 1px solid rgba(56, 232, 255, 0.72);
+  box-shadow: 0 0 14px rgba(56, 232, 255, 0.3);
   animation: none;
 }
 
 #hud .status-pill .dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 #hud .trick-banner {
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: none;
-  padding: 2px 8px;
+  background: rgba(10, 22, 38, 0.56);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid rgba(255, 190, 59, 0.36);
+  border-radius: 12px;
+  padding: 5px 14px;
 }
 
 #hud .trick-points {
   font-size: 22px;
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.72), 0 0 12px rgba(255, 190, 59, 0.45);
+  text-shadow: 0 0 12px rgba(255, 190, 59, 0.42);
 }
 
 #hud .trick-names {
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.88);
-  margin-top: 0;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.92);
+  margin-top: 1px;
 }
 
-/* Sleeker End-of-Rail Pop Timing Bar */
+/* End-of-Rail Pop Timing Bar — parked right beside the rider for effortless peripheral reading! */
 #hud .rail-pop-meter {
-  margin-top: 4px;
-  min-width: 196px;
-  padding: 5px 10px;
-  border-radius: 10px;
-  background: rgba(7, 16, 30, 0.58);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  position: fixed;
+  left: calc(50% + 115px);
+  top: 52%;
+  transform: translateY(-50%);
+  margin-top: 0;
+  min-width: 212px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(7, 17, 32, 0.74);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  z-index: 15;
+}
+
+#hud .rail-pop-meter.in-good {
+  border-color: rgba(56, 232, 255, 0.8);
+  box-shadow: 0 0 18px rgba(56, 232, 255, 0.36);
 }
 
 #hud .rail-pop-meter.in-perfect {
-  transform: scale(1.04);
-  box-shadow: 0 0 18px rgba(77, 255, 184, 0.52);
+  transform: translateY(-50%) scale(1.07);
+  border-color: var(--mint);
+  box-shadow: 0 0 26px rgba(77, 255, 184, 0.65);
 }
 
 #hud .rail-pop-track {
-  height: 7px;
+  height: 10px;
 }
 
-/* Move floating toasts cleanly to upper-right edge so center sky stays clear! */
+/* Compact upper-right event feed (keeps center sky clear) */
 #hud .event-feed {
-  top: 72px;
+  top: 84px;
   left: auto;
-  right: 20px;
+  right: 18px;
   transform: none;
   align-items: flex-end;
-  gap: 4px;
+  gap: 5px;
 }
 
 #hud .event-toast {
-  font-size: 11px;
+  font-size: 11.5px;
   letter-spacing: 0.08em;
-  padding: 3px 10px;
-  background: rgba(7, 16, 30, 0.55);
+  padding: 4px 11px;
+  background: rgba(8, 19, 34, 0.64);
   border-width: 1px;
-  max-width: 280px;
+  max-width: 290px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Clean minimal bottom-right telemetry: hairline surf sync + borderless speedometer */
+/* Balanced bottom-right telemetry cluster: light frosted sync + mini keys + speed */
 #hud .telemetry-cluster {
-  flex-direction: column;
+  flex-direction: row;
   align-items: flex-end;
-  gap: 4px;
+  gap: 10px;
   margin-left: auto;
 }
 
 #hud .sync-widget {
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: none;
-  padding: 0;
-  min-width: 132px;
+  background: rgba(8, 19, 34, 0.44);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  border: 1px solid rgba(155, 225, 255, 0.2);
+  border-radius: 12px;
+  padding: 8px 11px;
+  min-width: 186px;
 }
 
 #hud .sync-header {
-  margin-bottom: 3px;
+  margin-bottom: 5px;
   gap: 8px;
 }
 
 #hud .sync-state {
-  font-size: 9.5px;
+  font-size: 10px;
   letter-spacing: 0.08em;
 }
 
 #hud .sync-bar-track {
-  height: 3px;
-  margin-bottom: 0;
-  background: rgba(255, 255, 255, 0.16);
+  height: 4px;
+  margin-bottom: 6px;
+  background: rgba(255, 255, 255, 0.14);
 }
 
-/* Hide noisy 7-key visual strip during gameplay (IDs preserved for JS) */
+/* Compact subtle live key visualizer */
 #hud .key-visual {
-  display: none;
+  display: flex;
+  gap: 3px;
+}
+
+#hud .kv {
+  font-size: 8.5px;
+  padding: 2px 0;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 #hud .speed-widget {
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: none;
-  padding: 0;
-  min-width: 132px;
+  background: rgba(8, 19, 34, 0.5);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  border: 1px solid rgba(155, 225, 255, 0.22);
+  border-radius: 12px;
+  padding: 8px 14px 10px;
+  min-width: 136px;
 }
 
 #hud .speed-number {
-  font-size: 40px;
-  line-height: 0.92;
-  text-shadow: 0 2px 16px rgba(3, 10, 20, 0.78);
+  font-size: 36px;
+  line-height: 0.94;
 }
 
 #hud .speed-unit {
   font-size: 10px;
-  color: rgba(235, 246, 255, 0.72);
+  color: rgba(220, 238, 255, 0.72);
 }
 
 #hud .speed-source {
-  display: none;
+  display: block;
+  font-size: 10.5px;
+  margin-top: 2px;
+  color: rgba(56, 232, 255, 0.85);
 }
 
 #hud .speed-bar-track {
-  height: 3px;
+  height: 4px;
   margin-top: 5px;
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.14);
 }
 
-/* Controls bar (still toggled with H) stays sleek & subtle when opened */
+/* Controls bar (toggleable with H) stays sleek when shown */
 #hud .controls-mini {
-  background: rgba(7, 16, 30, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  padding: 6px 11px;
+  background: rgba(8, 19, 34, 0.62);
+  border: 1px solid rgba(155, 225, 255, 0.18);
+  padding: 6px 12px;
   font-size: 11px;
   gap: 6px 11px;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
-/* Slimmer race progress bar & clean corner item slot */
+/* Race progress bar & corner item slot */
 #hud .race-progress-wrap {
-  padding: 3px 10px;
+  padding: 4px 11px;
   gap: 8px;
-  background: rgba(7, 16, 30, 0.5);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  box-shadow: none;
+  background: rgba(8, 19, 34, 0.56);
+  border: 1px solid rgba(155, 225, 255, 0.22);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 #hud .race-draft-pill {
-  padding: 2px 10px;
-  font-size: 10px;
-  background: rgba(8, 28, 42, 0.6);
+  padding: 3px 11px;
+  font-size: 10.5px;
+  background: rgba(8, 28, 42, 0.66);
 }
 
 #hud .race-item-slot {
-  left: 20px;
+  left: 18px;
   bottom: 18px;
-  min-width: 136px;
-  min-height: 50px;
-  padding: 6px 12px 6px 8px;
+  min-width: 146px;
+  min-height: 54px;
+  padding: 7px 13px 7px 9px;
   border-radius: 14px;
   border-width: 1.5px;
-  background: rgba(7, 16, 30, 0.62);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+  background: rgba(8, 19, 34, 0.64);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
 #hud .race-item-slot.is-empty {
-  opacity: 0.42;
+  opacity: 0.5;
+}
+
+@media (max-width: 900px) {
+  #hud .telemetry-cluster {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  #hud .sync-widget {
+    min-width: 152px;
+    padding: 6px 9px;
+  }
+  #hud .key-visual {
+    display: none;
+  }
+  #hud .rail-pop-meter {
+    left: 50%;
+    top: 68%;
+    transform: translate(-50%, -50%);
+    min-width: 204px;
+  }
+  #hud .rail-pop-meter.in-perfect {
+    transform: translate(-50%, -50%) scale(1.06);
+  }
 }
 
 @media (max-width: 720px) {
   #hud {
     padding: 10px 12px 12px;
   }
+  #hud .hud-card {
+    padding: 6px 10px;
+    min-width: 0;
+  }
   #hud .score-card .value {
-    font-size: 22px;
+    font-size: 21px;
   }
   #hud .value-sm {
     font-size: 14px;
   }
   #hud .speed-number {
-    font-size: 30px;
+    font-size: 28px;
+  }
+  #hud .speed-source {
+    display: none;
   }
   #hud .event-feed {
-    top: 56px;
+    top: 64px;
     right: 12px;
   }
   #hud .event-toast {
-    font-size: 10px;
-    max-width: 190px;
+    font-size: 10.5px;
+    max-width: 200px;
   }
   body.is-mobile #hud .race-item-slot {
     left: max(12px, env(safe-area-inset-left));
