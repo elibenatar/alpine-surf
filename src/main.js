@@ -13,8 +13,13 @@ import { SoundEngine } from './audio/SoundEngine.js';
 import { HUD } from './ui/HUD.js';
 import { TouchController } from './input/TouchController.js';
 import { createSkyEnvMap } from './graphics/ProceduralTextures.js';
+import { MultiplayerManager } from './net/MultiplayerManager.js';
+import { RemoteRiders } from './entities/RemoteRiders.js';
 
 const GRAPHICS_STORAGE_KEY = 'alpine_surf_graphics_v1';
+const MP_NAME_STORAGE_KEY = 'alpine_surf_mp_name_v1';
+const MP_COLOR_STORAGE_KEY = 'alpine_surf_mp_color_v1';
+const MP_COLORS = ['#38e8ff', '#ff4fd8', '#ffbe3b', '#4dffb8', '#ff6b4a', '#a78bfa'];
 
 // Dynamic time-of-day lighting moods for Alpine Gauntlet chunks in 'enhanced' mode
 const STAGE_MOODS = {
@@ -170,6 +175,25 @@ class AlpineSurfGame {
     this.particles = new ParticleSystem(this.scene);
     this.sound = new SoundEngine();
     this.hud = new HUD();
+    this.remoteRiders = new RemoteRiders(this.scene);
+
+    // Multiplayer Race state
+    this.raceActive = false;
+    this.raceStartAtMs = 0;
+    this.raceFinished = false;
+    this.raceFinishTimeMs = null;
+    this.raceFinishZ = null;
+    this.raceRespawning = false;
+    this._raceRespawnTimer = null;
+    this._goBannerUntilMs = 0;
+    this._lastFinishRenderMs = 0;
+    this._remoteStates = new Map();
+    this._mpPlayers = [];
+    this._mpHostStages = 3;
+    this._mpMeta = { roomCode: null, isHost: false, totalStages: 3, seed: null, racing: false };
+    this._mpName = this._loadMpName();
+    this._mpColor = this._loadMpColor();
+    this._initMultiplayer();
 
     // Input state
     this.keys = new Set();
@@ -209,6 +233,9 @@ class AlpineSurfGame {
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
+
+    // Auto-open Race Room lobby if launched from ?room=CODE invite link
+    this._checkInviteQueryParam();
 
     // Fixed-timestep loop
     this.lastTime = performance.now();
@@ -790,6 +817,23 @@ class AlpineSurfGame {
         this.sound.playCrash();
         this.particles.burst(this.physics.pos, 48, 0xffffff, 16);
         this.hud.pushToast(data.reason, 'coral');
+        if (this.raceActive) {
+          if (!this.raceFinished && !this.raceRespawning) {
+            this.raceRespawning = true;
+            this.hud.setRaceRespawning(true);
+            clearTimeout(this._raceRespawnTimer);
+            this._raceRespawnTimer = setTimeout(() => {
+              this._raceRespawnTimer = null;
+              if (!this.raceActive || this.raceFinished) return;
+              const safePt = this.course.getRaceRespawnPoint(this.physics.pos.z);
+              this.physics.respawnAt(safePt);
+              this.raceRespawning = false;
+              this.hud.setRaceRespawning(false);
+              this.particles.burst(this.physics.pos, 22, 0x38e8ff, 10);
+            }, 1100);
+          }
+          return;
+        }
         this._exitPointerLock();
         setTimeout(() => {
           if (this.physics.crashed && this.gameState === 'playing') {
@@ -804,6 +848,11 @@ class AlpineSurfGame {
 
   _bindInputs() {
     window.addEventListener('keydown', (e) => {
+      const target = e.target;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
         e.preventDefault();
       }
@@ -813,7 +862,18 @@ class AlpineSurfGame {
           this.jumpQueued = true;
         }
         if (e.code === 'KeyR' && (this.gameState === 'playing' || this.gameState === 'crashed' || this.gameState === 'paused')) {
-          this.startRun();
+          if (this.raceActive) {
+            if (!this.raceFinished && Date.now() >= this.raceStartAtMs) {
+              const safePt = this.course.getRaceRespawnPoint(this.physics.pos.z);
+              this.physics.respawnAt(safePt);
+              this.raceRespawning = false;
+              clearTimeout(this._raceRespawnTimer);
+              this.hud.setRaceRespawning(false);
+              this.particles.burst(this.physics.pos, 18, 0x38e8ff, 9);
+            }
+          } else {
+            this.startRun();
+          }
         }
         if ((e.code === 'KeyP' || e.code === 'Escape') && this.gameState === 'playing') {
           // If pointer lock was just released by Escape, don't force pause immediately unless P pressed or already unlocked
@@ -868,6 +928,9 @@ class AlpineSurfGame {
       this.hud.setSelectedRider(id);
       this.rider.setRiderType(id);
       this.physics.setProfile(id);
+      if (this.mp?.inRoom) {
+        this.mp.setLocalProfile({ name: this._mpName, rider: this.selectedRider, color: this._mpColor });
+      }
     };
 
     const selectMap = (mapId) => {
@@ -933,7 +996,549 @@ class AlpineSurfGame {
     const btnMobPause = document.getElementById('btn-mobile-pause');
     if (btnMobPause) btnMobPause.addEventListener('click', () => this.pauseGame());
     const btnMobRestart = document.getElementById('btn-mobile-restart');
-    if (btnMobRestart) btnMobRestart.addEventListener('click', () => this.startRun(false));
+    if (btnMobRestart) {
+      btnMobRestart.addEventListener('click', () => {
+        if (this.raceActive) {
+          if (!this.raceFinished && Date.now() >= this.raceStartAtMs) {
+            this.physics.respawnAt(this.course.getRaceRespawnPoint(this.physics.pos.z));
+            this.raceRespawning = false;
+            clearTimeout(this._raceRespawnTimer);
+            this.hud.setRaceRespawning(false);
+          }
+        } else {
+          this.startRun(false);
+        }
+      });
+    }
+
+    this._bindMultiplayerUI();
+  }
+
+  _loadMpName() {
+    try {
+      const saved = (localStorage.getItem(MP_NAME_STORAGE_KEY) || '').trim();
+      if (saved) return saved.slice(0, 16);
+    } catch {
+      // ignore storage errors
+    }
+    return `RIDER${Math.floor(10 + Math.random() * 89)}`;
+  }
+
+  _loadMpColor() {
+    try {
+      const saved = localStorage.getItem(MP_COLOR_STORAGE_KEY);
+      if (saved && MP_COLORS.includes(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return MP_COLORS[0];
+  }
+
+  _initMultiplayer() {
+    this.mp = new MultiplayerManager({
+      onStatus: (text, isError) => {
+        this.hud.setMpStatus(text, isError);
+      },
+      onLobbyUpdate: (players, meta) => {
+        this._mpPlayers = Array.isArray(players) ? players : [];
+        if (meta) this._mpMeta = { ...this._mpMeta, ...meta };
+        for (const p of this._mpPlayers) {
+          const prev = this._remoteStates.get(p.id) || {};
+          this._remoteStates.set(p.id, {
+            ...prev,
+            name: p.name,
+            rider: p.rider,
+            color: p.color,
+            progress: p.finished ? 1 : Math.max(prev.progress || 0, p.progress || 0),
+            distance: Math.max(prev.distance || 0, p.distance || 0),
+            finished: Boolean(prev.finished || p.finished),
+            finishTimeMs: p.finishTimeMs ?? prev.finishTimeMs ?? null,
+          });
+        }
+        this.remoteRiders.syncPlayers(this._mpPlayers, this.mp.selfId);
+        this.hud.renderMpLobby({
+          inRoom: this.mp.inRoom,
+          roomCode: this.mp.roomCode,
+          isHost: this.mp.isHost,
+          totalStages: this.mp.totalStages || this._mpMeta.totalStages || this._mpHostStages,
+          players: this._mpPlayers,
+          selfId: this.mp.selfId,
+        });
+        if (this.raceActive) {
+          const rankings = this._computeRaceRankings();
+          this.hud.updateRaceProgress(rankings, this.mp.selfId);
+          if (this.raceFinished) {
+            this.hud.renderMpFinish({ rankings, selfId: this.mp.selfId, isHost: this.mp.isHost });
+          }
+        }
+      },
+      onRaceStart: (payload) => {
+        this._startMultiplayerRace(payload);
+      },
+      onRemoteState: (id, snapshot) => {
+        if (!snapshot || id === this.mp.selfId) return;
+        const prev = this._remoteStates.get(id) || {};
+        this._remoteStates.set(id, {
+          ...prev,
+          ...snapshot,
+          finished: Boolean(prev.finished || snapshot.finished),
+          finishTimeMs: snapshot.finished ? (snapshot.finishTimeMs ?? prev.finishTimeMs) : prev.finishTimeMs,
+        });
+        this.remoteRiders.updateRemoteState(id, snapshot);
+      },
+      onPlayerFinished: (id, data) => {
+        const prev = this._remoteStates.get(id) || {};
+        this._remoteStates.set(id, {
+          ...prev,
+          name: data?.name || prev.name || 'RIDER',
+          color: data?.color || prev.color || '#38e8ff',
+          finished: true,
+          progress: 1,
+          finishTimeMs: data?.finishTimeMs ?? prev.finishTimeMs ?? 0,
+        });
+        if (id !== this.mp.selfId) {
+          this.hud.pushToast(
+            `🏁 ${data?.name || 'RACER'} FINISHED · ${this.hud.formatRaceTime(data?.finishTimeMs || 0)}`,
+            'gold'
+          );
+        }
+        if (this.raceActive) {
+          const rankings = this._computeRaceRankings();
+          this.hud.updateRaceProgress(rankings, this.mp.selfId);
+          if (this.raceFinished) {
+            this.hud.renderMpFinish({ rankings, selfId: this.mp.selfId, isHost: this.mp.isHost });
+          }
+        }
+      },
+      onPlayerLeft: (id, name) => {
+        this._remoteStates.delete(id);
+        this.hud.pushToast(`${name || 'A racer'} left the room`, 'coral');
+      },
+      onHostLeft: () => {
+        this.hud.pushToast('Host left the room', 'coral');
+        this.hud.setMpStatus('Host disconnected. Room closed.', true);
+        this._leaveMultiplayerRoom(true);
+      },
+    });
+  }
+
+  _bindMultiplayerUI() {
+    const btnOpen = document.getElementById('btn-mp-open');
+    const btnClose = document.getElementById('btn-mp-close');
+    const nameInput = document.getElementById('mp-name-input');
+    const colorPicker = document.getElementById('mp-color-picker');
+    const hostStages = document.getElementById('mp-host-stages');
+    const roomStages = document.getElementById('mp-room-stages');
+    const codeInput = document.getElementById('mp-code-input');
+    const btnHost = document.getElementById('btn-mp-host');
+    const btnJoin = document.getElementById('btn-mp-join');
+    const roomCodeBtn = document.getElementById('mp-room-code');
+    const btnCopyLink = document.getElementById('btn-mp-copy-link');
+    const btnStart = document.getElementById('btn-mp-start');
+    const btnLeave = document.getElementById('btn-mp-leave');
+    const btnRematch = document.getElementById('btn-mp-rematch');
+    const btnBackLobby = document.getElementById('btn-mp-back-lobby');
+    const btnFinishLeave = document.getElementById('btn-mp-finish-leave');
+
+    if (nameInput) {
+      nameInput.value = this._mpName;
+      nameInput.addEventListener('input', () => {
+        const cleaned = nameInput.value.trim().slice(0, 16);
+        this._mpName = cleaned || 'RIDER';
+        try {
+          localStorage.setItem(MP_NAME_STORAGE_KEY, this._mpName);
+        } catch {
+          // ignore
+        }
+        if (this.mp?.inRoom) {
+          this.mp.setLocalProfile({ name: this._mpName, rider: this.selectedRider, color: this._mpColor });
+        }
+      });
+    }
+
+    const syncSwatches = () => {
+      if (!colorPicker) return;
+      colorPicker.querySelectorAll('.mp-swatch').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.color === this._mpColor);
+      });
+    };
+    syncSwatches();
+
+    if (colorPicker) {
+      colorPicker.addEventListener('click', (e) => {
+        const btn = e.target.closest('.mp-swatch');
+        if (!btn) return;
+        const color = btn.dataset.color;
+        if (!color) return;
+        this._mpColor = color;
+        syncSwatches();
+        try {
+          localStorage.setItem(MP_COLOR_STORAGE_KEY, color);
+        } catch {
+          // ignore
+        }
+        if (this.mp?.inRoom) {
+          this.mp.setLocalProfile({ name: this._mpName, rider: this.selectedRider, color: this._mpColor });
+        }
+      });
+    }
+
+    if (hostStages) {
+      hostStages.addEventListener('click', (e) => {
+        const btn = e.target.closest('.mp-stage-btn');
+        if (!btn) return;
+        this._mpHostStages = Number(btn.dataset.stages) || 3;
+        hostStages.querySelectorAll('.mp-stage-btn').forEach((el) => {
+          el.classList.toggle('active', Number(el.dataset.stages) === this._mpHostStages);
+        });
+      });
+    }
+
+    if (roomStages) {
+      roomStages.addEventListener('click', (e) => {
+        const btn = e.target.closest('.mp-stage-btn');
+        if (!btn || !this.mp?.isHost) return;
+        const n = Number(btn.dataset.stages) || 3;
+        this._mpHostStages = n;
+        this.mp.setTotalStages(n);
+      });
+    }
+
+    if (codeInput) {
+      codeInput.addEventListener('input', () => {
+        codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+      });
+      codeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          btnJoin?.click();
+        }
+      });
+    }
+
+    if (btnOpen) {
+      btnOpen.addEventListener('click', () => {
+        this.sound.init();
+        this.openMpLobby();
+      });
+    }
+
+    if (btnClose) {
+      btnClose.addEventListener('click', () => {
+        this.hud.showScreen('menu');
+        this.gameState = 'menu';
+      });
+    }
+
+    if (btnHost) {
+      btnHost.addEventListener('click', async () => {
+        this.sound.init();
+        btnHost.disabled = true;
+        try {
+          this.hud.setMpStatus('Creating room...', false);
+          await this.mp.hostRoom({
+            name: this._mpName,
+            rider: this.selectedRider,
+            color: this._mpColor,
+            totalStages: this._mpHostStages,
+          });
+          this.hud.setMpStatus(`Room ${this.mp.roomCode} ready! Share the invite link.`, false);
+        } catch (err) {
+          this.hud.setMpStatus(err?.message || 'Failed to host room.', true);
+        } finally {
+          btnHost.disabled = false;
+        }
+      });
+    }
+
+    if (btnJoin) {
+      btnJoin.addEventListener('click', async () => {
+        this.sound.init();
+        const code = (codeInput?.value || '').trim().toUpperCase();
+        if (code.length !== 4) {
+          this.hud.setMpStatus('Enter a 4-character room code.', true);
+          return;
+        }
+        btnJoin.disabled = true;
+        try {
+          this.hud.setMpStatus(`Joining room ${code}...`, false);
+          await this.mp.joinRoom(code, {
+            name: this._mpName,
+            rider: this.selectedRider,
+            color: this._mpColor,
+          });
+          this.hud.setMpStatus(`Connected to room ${this.mp.roomCode}!`, false);
+        } catch (err) {
+          this.hud.setMpStatus(err?.message || 'Could not join room.', true);
+        } finally {
+          btnJoin.disabled = false;
+        }
+      });
+    }
+
+    const copyText = async (text, msg) => {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        this.hud.setMpStatus(msg, false);
+        this.hud.pushToast(msg, 'cyan');
+      } catch {
+        this.hud.setMpStatus(text, false);
+      }
+    };
+
+    if (roomCodeBtn) {
+      roomCodeBtn.addEventListener('click', () => {
+        if (this.mp?.roomCode) copyText(this.mp.roomCode, `Copied code ${this.mp.roomCode}`);
+      });
+    }
+
+    if (btnCopyLink) {
+      btnCopyLink.addEventListener('click', () => {
+        if (!this.mp?.roomCode) return;
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', this.mp.roomCode);
+        copyText(url.toString(), 'Invite link copied!');
+      });
+    }
+
+    if (btnStart) {
+      btnStart.addEventListener('click', () => {
+        if (this.mp?.isHost) {
+          this.sound.init();
+          this.mp.startRace();
+        }
+      });
+    }
+
+    if (btnLeave) {
+      btnLeave.addEventListener('click', () => this._leaveMultiplayerRoom(false));
+    }
+
+    if (btnRematch) {
+      btnRematch.addEventListener('click', () => {
+        if (this.mp?.isHost) {
+          this.sound.init();
+          this.mp.startRace();
+        }
+      });
+    }
+
+    if (btnBackLobby) {
+      btnBackLobby.addEventListener('click', () => {
+        this._clearRaceState();
+        this.openMpLobby();
+      });
+    }
+
+    if (btnFinishLeave) {
+      btnFinishLeave.addEventListener('click', () => this._leaveMultiplayerRoom(false));
+    }
+  }
+
+  _checkInviteQueryParam() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+      if (raw.length === 4) {
+        const codeInput = document.getElementById('mp-code-input');
+        if (codeInput) codeInput.value = raw;
+        this.openMpLobby();
+        this.hud.setMpStatus(`Invite detected for room ${raw}. Enter your name and tap JOIN!`, false);
+      }
+    } catch {
+      // ignore URL errors
+    }
+  }
+
+  openMpLobby() {
+    this._exitPointerLock();
+    this.touch.setPlaying(false);
+    this.gameState = 'mp_lobby';
+    this.hud.renderMpLobby({
+      inRoom: this.mp?.inRoom || false,
+      roomCode: this.mp?.roomCode || null,
+      isHost: this.mp?.isHost || false,
+      totalStages: this.mp?.totalStages || this._mpHostStages,
+      players: this._mpPlayers,
+      selfId: this.mp?.selfId || null,
+    });
+    this.hud.showScreen('mp_lobby');
+  }
+
+  _clearRaceState() {
+    this.raceActive = false;
+    this.raceStartAtMs = 0;
+    this.raceFinished = false;
+    this.raceFinishTimeMs = null;
+    this.raceFinishZ = null;
+    this.raceRespawning = false;
+    this._goBannerUntilMs = 0;
+    clearTimeout(this._raceRespawnTimer);
+    this._raceRespawnTimer = null;
+    this._remoteStates.clear();
+    this.remoteRiders.clear();
+    this.course.setRaceConfig(null);
+    this.hud.setRaceHudVisible(false);
+  }
+
+  _leaveMultiplayerRoom(stayInLobby = false) {
+    this._clearRaceState();
+    if (this.mp) this.mp.leave();
+    this._mpPlayers = [];
+    if (stayInLobby) {
+      this.openMpLobby();
+    } else {
+      this.returnToMenu();
+    }
+  }
+
+  _startMultiplayerRace({ seed, totalStages, startAtMs, players }) {
+    this.sound.init();
+    this.keys.clear();
+    this.mouseDeltaX = 0;
+    this.jumpQueued = false;
+    clearTimeout(this._raceRespawnTimer);
+    this._raceRespawnTimer = null;
+
+    this.selectedMap = 'gauntlet';
+    this.course.setChunkLock(null);
+    this._applyMapTheme(MAPS.gauntlet);
+    this.hud.setSelectedMap('gauntlet');
+    this.course.setRaceConfig({ totalStages: Number(totalStages) || 3, seed });
+
+    this.terrain.reset();
+    this.course.reset();
+    this.particles.reset();
+
+    // Update course BEFORE terrain so cliff chasms & finish arch align cleanly from frame 0!
+    this.course.update(0, 0);
+    this.terrain.update(0);
+
+    this.physics.reset(this.selectedRider);
+    this.rider.setRiderType(this.selectedRider);
+    this.rider.clearRingTrick();
+    this.rider.update(this.physics, 0.016);
+
+    this.raceActive = true;
+    this.raceStartAtMs = startAtMs || (Date.now() + 3400);
+    this._goBannerUntilMs = this.raceStartAtMs + 750;
+    this.raceFinished = false;
+    this.raceFinishTimeMs = null;
+    this.raceFinishZ = this.course.getFinishZ();
+    this.raceRespawning = false;
+    this._remoteStates.clear();
+
+    if (Array.isArray(players)) {
+      this._mpPlayers = players;
+    }
+    this.remoteRiders.clear();
+    this.remoteRiders.syncPlayers(this._mpPlayers, this.mp.selfId);
+
+    // Snap camera behind rider cleanly
+    this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
+    this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
+    this.camRoll = 0;
+    this.camImpactDip = 0;
+    this.camImpactVel = 0;
+    this.camShakeTime = 0;
+    this.camShakeMag = 0;
+    if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+      this._updateStageLighting(1, true);
+    }
+
+    this.gameState = 'playing';
+    this.touch.resetStick();
+    this.touch.setPlaying(true);
+    this.hud.showScreen('playing');
+    this.hud.setRaceHudVisible(true);
+    this.hud.updateRaceProgress(this._computeRaceRankings(), this.mp.selfId);
+    this.hud.pushToast(`RACE · ${Number(totalStages) || 3} STAGES`, 'gold');
+
+    if (!this.touch.isMobile) {
+      this._requestPointerLock();
+    }
+  }
+
+  _computeRaceProgress() {
+    if (!this.raceFinishZ || this.raceFinishZ >= 0) return 0;
+    if (this.raceFinished) return 1;
+    return Math.max(0, Math.min(1, this.physics.pos.z / this.raceFinishZ));
+  }
+
+  _computeRaceRankings() {
+    const map = new Map();
+    for (const p of this._mpPlayers) {
+      const live = this._remoteStates.get(p.id) || {};
+      map.set(p.id, {
+        id: p.id,
+        name: live.name || p.name || 'RIDER',
+        color: live.color || p.color || '#38e8ff',
+        rider: live.rider || p.rider || 'snowboard',
+        progress: live.finished || p.finished ? 1 : (live.progress ?? p.progress ?? 0),
+        distance: live.distance ?? p.distance ?? 0,
+        finished: Boolean(live.finished || p.finished),
+        finishTimeMs: (live.finished ? live.finishTimeMs : null) ?? p.finishTimeMs ?? null,
+      });
+    }
+
+    const selfId = this.mp?.selfId || 'self';
+    map.set(selfId, {
+      id: selfId,
+      name: this._mpName,
+      color: this._mpColor,
+      rider: this.selectedRider,
+      progress: this._computeRaceProgress(),
+      distance: this.physics.distance || 0,
+      finished: Boolean(this.raceFinished),
+      finishTimeMs: this.raceFinishTimeMs,
+    });
+
+    const list = Array.from(map.values());
+    list.sort((a, b) => {
+      if (a.finished && b.finished) {
+        return (a.finishTimeMs ?? 1e12) - (b.finishTimeMs ?? 1e12);
+      }
+      if (a.finished !== b.finished) return a.finished ? -1 : 1;
+      if (Math.abs((b.progress || 0) - (a.progress || 0)) > 0.0001) {
+        return (b.progress || 0) - (a.progress || 0);
+      }
+      return (b.distance || 0) - (a.distance || 0);
+    });
+    return list;
+  }
+
+  _buildLocalSnapshot() {
+    return {
+      x: this.physics.pos.x,
+      y: this.physics.pos.y,
+      z: this.physics.pos.z,
+      vx: this.physics.vel.x,
+      vy: this.physics.vel.y,
+      vz: this.physics.vel.z,
+      yaw: this.physics.yaw,
+      railYaw: this.physics.railYaw || 0,
+      state: this.physics.state,
+      carveLean: this.physics.carveLean || 0,
+      tuckAmount: this.physics.tuckAmount || 0,
+      flipAngle: this.physics.trickFlipAngle || 0,
+      isGrabbing: Boolean(this.physics.isGrabbing),
+      rider: this.selectedRider,
+      color: this._mpColor,
+      name: this._mpName,
+      crashed: Boolean(this.physics.crashed),
+      progress: this._computeRaceProgress(),
+      distance: this.physics.distance || 0,
+      finished: Boolean(this.raceFinished),
+      finishTimeMs: this.raceFinishTimeMs,
+    };
   }
 
   _bindAdvancedChunkSelector() {
@@ -1059,6 +1664,9 @@ class AlpineSurfGame {
     this.mouseDeltaX = 0;
     this.jumpQueued = false;
 
+    // Solo run always clears race configuration for 100% original endless behavior
+    this._clearRaceState();
+
     this.terrain.reset();
     this.course.reset();
     this.particles.reset();
@@ -1129,6 +1737,7 @@ class AlpineSurfGame {
 
   returnToMenu() {
     this._exitPointerLock();
+    this._clearRaceState();
     this.gameState = 'menu';
     this.touch.setPlaying(false);
     this.terrain.reset();
@@ -1185,7 +1794,7 @@ class AlpineSurfGame {
   }
 
   _updateCamera(dt) {
-    if (this.gameState === 'menu') {
+    if (this.gameState === 'menu' || this.gameState === 'mp_lobby') {
       // Cinematic slow orbit around the rider overlooking the alpine surf valley!
       this.menuOrbitAngle += dt * 0.22;
       const p = this.physics.pos;
@@ -1314,22 +1923,39 @@ class AlpineSurfGame {
 
     if (this.gameState === 'playing') {
       const input = this._readInput();
-      this.accumulator += frameDt;
+      const nowWall = Date.now();
+      const countdownActive = this.raceActive && nowWall < this.raceStartAtMs;
 
-      // Distribute mouseDeltaX cleanly across physics substeps
-      const steps = Math.max(1, Math.floor(this.accumulator / this.fixedDt));
-      const perStepMouse = input.mouseDeltaX / steps;
+      if (countdownActive) {
+        const secsLeft = Math.ceil((this.raceStartAtMs - nowWall) / 1000);
+        const label = String(Math.max(1, Math.min(3, secsLeft)));
+        this.hud.updateRaceCountdown(label, label);
+        this.accumulator = 0;
+      } else {
+        if (this.raceActive) {
+          if (nowWall < this._goBannerUntilMs) {
+            this.hud.updateRaceCountdown('GO!', 'GO!');
+          } else {
+            this.hud.updateRaceCountdown(null);
+          }
+        }
+        this.accumulator += frameDt;
 
-      let stepIdx = 0;
-      while (this.accumulator >= this.fixedDt) {
-        const subInput = {
-          ...input,
-          mouseDeltaX: perStepMouse,
-          jumpPressed: stepIdx === 0 && input.jumpPressed,
-        };
-        this.physics.step(this.fixedDt, subInput);
-        this.accumulator -= this.fixedDt;
-        stepIdx++;
+        // Distribute mouseDeltaX cleanly across physics substeps
+        const steps = Math.max(1, Math.floor(this.accumulator / this.fixedDt));
+        const perStepMouse = input.mouseDeltaX / steps;
+
+        let stepIdx = 0;
+        while (this.accumulator >= this.fixedDt) {
+          const subInput = {
+            ...input,
+            mouseDeltaX: perStepMouse,
+            jumpPressed: stepIdx === 0 && input.jumpPressed,
+          };
+          this.physics.step(this.fixedDt, subInput);
+          this.accumulator -= this.fixedDt;
+          stepIdx++;
+        }
       }
 
       // Update course timeline BEFORE terrain streaming so variable-length chasms align cleanly!
@@ -1348,12 +1974,57 @@ class AlpineSurfGame {
       this.rider.update(this.physics, frameDt);
       this.particles.update(this.physics, frameDt);
       this.hud.update(this.physics, input, this.course.getCurrentStageInfo(this.physics.pos.z));
-      this.sound.updateContinuous(this.physics, true);
+      this.sound.updateContinuous(this.physics, !countdownActive);
+
+      if (this.raceActive) {
+        if (this.raceFinishZ === null) {
+          this.raceFinishZ = this.course.getFinishZ();
+        }
+        // Finish line detection!
+        if (
+          !this.raceFinished &&
+          !countdownActive &&
+          this.raceFinishZ !== null &&
+          this.physics.pos.z <= this.raceFinishZ
+        ) {
+          this.raceFinished = true;
+          this.raceFinishTimeMs = Math.max(0, nowWall - this.raceStartAtMs);
+          this.raceRespawning = false;
+          clearTimeout(this._raceRespawnTimer);
+          this._raceRespawnTimer = null;
+          this.hud.setRaceRespawning(false);
+          this.hud.updateRaceCountdown(null);
+          this.mp.sendFinished(this.raceFinishTimeMs);
+          this.sound.playTrickBanked(2.5);
+          this.particles.burst(this.physics.pos, 42, 0xffbe3b, 15);
+          this.particles.burst(this.physics.pos, 32, 0x4dffb8, 13);
+          this._exitPointerLock();
+          this.touch.setPlaying(false);
+          this.gameState = 'mp_finish';
+          const rankings = this._computeRaceRankings();
+          this.hud.updateRaceProgress(rankings, this.mp.selfId);
+          this.hud.renderMpFinish({ rankings, selfId: this.mp.selfId, isHost: this.mp.isHost });
+          this.hud.showScreen('mp_finish');
+        }
+
+        this.mp.sendState(this._buildLocalSnapshot());
+        this.remoteRiders.update(frameDt);
+        this.hud.updateRaceProgress(this._computeRaceRankings(), this.mp.selfId);
+      }
     } else {
       this.sound.updateContinuous(this.physics, false);
-      if (this.gameState === 'menu') {
+      if (this.gameState === 'menu' || this.gameState === 'mp_lobby') {
         this.rider.update(this.physics, frameDt);
         this.particles.update(this.physics, frameDt);
+      } else if (this.gameState === 'mp_finish' && this.raceActive) {
+        this.mp.sendState(this._buildLocalSnapshot());
+        this.remoteRiders.update(frameDt);
+        const rankings = this._computeRaceRankings();
+        this.hud.updateRaceProgress(rankings, this.mp.selfId);
+        if (now - this._lastFinishRenderMs > 250) {
+          this._lastFinishRenderMs = now;
+          this.hud.renderMpFinish({ rankings, selfId: this.mp.selfId, isHost: this.mp.isHost });
+        }
       }
     }
 

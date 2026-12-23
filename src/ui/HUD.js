@@ -11,8 +11,31 @@ export class HUD {
       menuOverlay: document.getElementById('menu-overlay'),
       pauseOverlay: document.getElementById('pause-overlay'),
       crashOverlay: document.getElementById('crash-overlay'),
+      mpLobbyOverlay: document.getElementById('mp-lobby-overlay'),
+      mpFinishOverlay: document.getElementById('mp-finish-overlay'),
       speedVignette: document.getElementById('speed-vignette'),
       speedLines: document.getElementById('speed-lines'),
+
+      raceProgressWrap: document.getElementById('race-progress-wrap'),
+      racePlaceBadge: document.getElementById('race-place-badge'),
+      raceProgressBar: document.getElementById('race-progress-bar'),
+      raceCountdown: document.getElementById('race-countdown'),
+      raceRespawnPill: document.getElementById('race-respawn-pill'),
+
+      mpJoinView: document.getElementById('mp-join-view'),
+      mpRoomView: document.getElementById('mp-room-view'),
+      mpRoomCode: document.getElementById('mp-room-code'),
+      mpPlayerList: document.getElementById('mp-player-list'),
+      mpPlayerCount: document.getElementById('mp-player-count'),
+      mpRoomStages: document.getElementById('mp-room-stages'),
+      btnMpStart: document.getElementById('btn-mp-start'),
+      mpWaitHost: document.getElementById('mp-wait-host'),
+      mpStatus: document.getElementById('mp-status'),
+
+      mpFinishHeadline: document.getElementById('mp-finish-headline'),
+      mpFinishSub: document.getElementById('mp-finish-sub'),
+      mpFinishList: document.getElementById('mp-finish-list'),
+      btnMpRematch: document.getElementById('btn-mp-rematch'),
 
       score: document.getElementById('hud-score'),
       best: document.getElementById('hud-best'),
@@ -67,6 +90,8 @@ export class HUD {
     };
 
     this.records = this._loadRecords();
+    this._progressDots = new Map();
+    this._lastCountdownKey = null;
     this.syncMenuRecords();
   }
 
@@ -169,13 +194,225 @@ export class HUD {
     this.el.menuOverlay.classList.toggle('hidden', mode !== 'menu');
     this.el.pauseOverlay.classList.toggle('hidden', mode !== 'paused');
     this.el.crashOverlay.classList.toggle('hidden', mode !== 'crashed');
-    this.el.hud.classList.toggle('hidden', mode === 'menu');
+    if (this.el.mpLobbyOverlay) {
+      this.el.mpLobbyOverlay.classList.toggle('hidden', mode !== 'mp_lobby');
+    }
+    if (this.el.mpFinishOverlay) {
+      this.el.mpFinishOverlay.classList.toggle('hidden', mode !== 'mp_finish');
+    }
+    const hideHud = mode === 'menu' || mode === 'mp_lobby';
+    this.el.hud.classList.toggle('hidden', hideHud);
 
-    if (mode === 'menu') {
+    if (hideHud) {
       this.syncMenuRecords();
       this.el.speedVignette.style.opacity = '0';
       if (this.el.speedLines) this.el.speedLines.style.opacity = '0';
     }
+  }
+
+  formatOrdinal(n) {
+    const mod100 = n % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${n}TH`;
+    switch (n % 10) {
+      case 1: return `${n}ST`;
+      case 2: return `${n}ND`;
+      case 3: return `${n}RD`;
+      default: return `${n}TH`;
+    }
+  }
+
+  formatRaceTime(ms) {
+    const safe = Math.max(0, Math.round(ms || 0));
+    const mins = Math.floor(safe / 60000);
+    const secs = Math.floor((safe % 60000) / 1000);
+    const millis = safe % 1000;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
+  }
+
+  setRaceHudVisible(visible) {
+    if (this.el.raceProgressWrap) {
+      this.el.raceProgressWrap.classList.toggle('hidden', !visible);
+    }
+    if (!visible) {
+      this.updateRaceCountdown(null);
+      this.setRaceRespawning(false);
+      this._progressDots.forEach((dot) => dot.remove());
+      this._progressDots.clear();
+    }
+  }
+
+  updateRaceCountdown(text, popKey = text) {
+    const el = this.el.raceCountdown;
+    if (!el) return;
+    if (!text) {
+      el.classList.add('hidden');
+      this._lastCountdownKey = null;
+      return;
+    }
+    el.classList.remove('hidden');
+    el.classList.toggle('is-go', text === 'GO!');
+    if (this._lastCountdownKey !== popKey) {
+      this._lastCountdownKey = popKey;
+      el.textContent = text;
+      el.style.animation = 'none';
+      // Force reflow so each step replays the pop animation crisply
+      void el.offsetWidth;
+      el.style.animation = '';
+    }
+  }
+
+  setRaceRespawning(visible) {
+    if (this.el.raceRespawnPill) {
+      this.el.raceRespawnPill.classList.toggle('hidden', !visible);
+    }
+  }
+
+  updateRaceProgress(rankings, selfId) {
+    if (!this.el.raceProgressWrap || !this.el.raceProgressBar || !this.el.racePlaceBadge) return;
+    const total = Math.max(1, rankings.length);
+    const selfIdx = rankings.findIndex((p) => p.id === selfId);
+    const place = selfIdx >= 0 ? selfIdx + 1 : 1;
+    this.el.racePlaceBadge.textContent = `${this.formatOrdinal(place)} / ${total}`;
+
+    const aliveIds = new Set();
+    for (const p of rankings) {
+      aliveIds.add(p.id);
+      let dot = this._progressDots.get(p.id);
+      if (!dot) {
+        dot = document.createElement('div');
+        dot.className = 'race-progress-dot';
+        dot.title = p.name || 'RIDER';
+        this.el.raceProgressBar.appendChild(dot);
+        this._progressDots.set(p.id, dot);
+      }
+      const pct = Math.max(0, Math.min(100, (p.finished ? 1 : p.progress || 0) * 100));
+      dot.style.left = `${pct.toFixed(1)}%`;
+      dot.style.setProperty('--dot-color', p.color || '#38e8ff');
+      dot.classList.toggle('is-self', p.id === selfId);
+      dot.classList.toggle('is-finished', Boolean(p.finished));
+    }
+
+    for (const [id, dot] of this._progressDots.entries()) {
+      if (!aliveIds.has(id)) {
+        dot.remove();
+        this._progressDots.delete(id);
+      }
+    }
+  }
+
+  setMpStatus(text, isError = false) {
+    if (!this.el.mpStatus) return;
+    this.el.mpStatus.textContent = text || '';
+    this.el.mpStatus.classList.toggle('is-error', Boolean(isError));
+  }
+
+  renderMpLobby({ inRoom, roomCode, isHost, totalStages, players = [], selfId = null }) {
+    if (this.el.mpJoinView) this.el.mpJoinView.classList.toggle('hidden', Boolean(inRoom));
+    if (this.el.mpRoomView) this.el.mpRoomView.classList.toggle('hidden', !inRoom);
+    if (!inRoom) return;
+
+    if (this.el.mpRoomCode) {
+      this.el.mpRoomCode.textContent = roomCode || '----';
+    }
+    if (this.el.mpPlayerCount) {
+      this.el.mpPlayerCount.textContent = `${players.length} ONLINE`;
+    }
+    if (this.el.mpRoomStages) {
+      this.el.mpRoomStages.querySelectorAll('.mp-stage-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.stages) === Number(totalStages));
+        btn.disabled = !isHost;
+      });
+    }
+    if (this.el.btnMpStart) {
+      this.el.btnMpStart.classList.toggle('hidden', !isHost);
+    }
+    if (this.el.mpWaitHost) {
+      this.el.mpWaitHost.classList.toggle('hidden', Boolean(isHost));
+    }
+    if (this.el.mpPlayerList) {
+      this.el.mpPlayerList.innerHTML = '';
+      for (const p of players) {
+        const row = document.createElement('div');
+        row.className = `mp-player-row${p.id === selfId ? ' is-self' : ''}`;
+
+        const dot = document.createElement('span');
+        dot.className = 'mp-color-dot';
+        dot.style.setProperty('--dot-color', p.color || '#38e8ff');
+
+        const name = document.createElement('span');
+        name.className = 'mp-player-name';
+        name.textContent = p.name || 'RIDER';
+
+        const riderTag = document.createElement('span');
+        riderTag.className = 'mp-tag';
+        riderTag.textContent = p.rider === 'skier' ? 'SKIER' : 'BOARD';
+
+        row.appendChild(dot);
+        row.appendChild(name);
+        row.appendChild(riderTag);
+
+        if (p.isHost) {
+          const hostTag = document.createElement('span');
+          hostTag.className = 'mp-tag host';
+          hostTag.textContent = 'HOST';
+          row.appendChild(hostTag);
+        }
+        if (p.id === selfId) {
+          const youTag = document.createElement('span');
+          youTag.className = 'mp-tag you';
+          youTag.textContent = 'YOU';
+          row.appendChild(youTag);
+        }
+        this.el.mpPlayerList.appendChild(row);
+      }
+    }
+  }
+
+  renderMpFinish({ rankings = [], selfId = null, isHost = false }) {
+    if (!this.el.mpFinishList) return;
+    const selfIdx = rankings.findIndex((p) => p.id === selfId);
+    const place = selfIdx >= 0 ? selfIdx + 1 : 1;
+    const finishedCount = rankings.filter((p) => p.finished).length;
+
+    if (this.el.mpFinishHeadline) {
+      this.el.mpFinishHeadline.textContent = `${this.formatOrdinal(place)} PLACE!`;
+    }
+    if (this.el.mpFinishSub) {
+      this.el.mpFinishSub.textContent = `${finishedCount} / ${Math.max(1, rankings.length)} FINISHED`;
+    }
+    if (this.el.btnMpRematch) {
+      this.el.btnMpRematch.classList.toggle('hidden', !isHost);
+    }
+
+    this.el.mpFinishList.innerHTML = '';
+    rankings.forEach((p, idx) => {
+      const row = document.createElement('div');
+      row.className = 'mp-finish-row';
+      if (idx === 0 && p.finished) row.classList.add('is-first');
+      if (p.id === selfId) row.classList.add('is-self');
+
+      const rank = document.createElement('span');
+      rank.className = 'mp-finish-rank mono';
+      rank.textContent = this.formatOrdinal(idx + 1);
+
+      const dot = document.createElement('span');
+      dot.className = 'mp-color-dot';
+      dot.style.setProperty('--dot-color', p.color || '#38e8ff');
+
+      const name = document.createElement('span');
+      name.className = 'mp-finish-name';
+      name.textContent = `${p.name || 'RIDER'}${p.id === selfId ? ' (YOU)' : ''}`;
+
+      const time = document.createElement('span');
+      time.className = `mp-finish-time mono${p.finished ? '' : ' is-racing'}`;
+      time.textContent = p.finished ? this.formatRaceTime(p.finishTimeMs) : 'RACING...';
+
+      row.appendChild(rank);
+      row.appendChild(dot);
+      row.appendChild(name);
+      row.appendChild(time);
+      this.el.mpFinishList.appendChild(row);
+    });
   }
 
   setPointerLocked(locked) {

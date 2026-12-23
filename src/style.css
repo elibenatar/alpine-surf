@@ -1473,3 +1473,606 @@ body.is-mobile .telemetry-cluster {
     font-size: 30px;
   }
 }
+
+/* =========================
+   Multiplayer Race Mode UI
+   ========================= */
+.btn-mp {
+  background: linear-gradient(135deg, rgba(255, 190, 59, 0.24), rgba(255, 107, 74, 0.22));
+  color: #fff4d6;
+  border: 1.5px solid rgba(255, 190, 59, 0.65);
+  border-radius: 12px;
+  padding: 13px 24px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  box-shadow: 0 6px 22px rgba(255, 190, 59, 0.22);
+  transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
+}
+
+.btn-mp:hover {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+  box-shadow: 0 10px 28px rgba(255, 190, 59, 0.38);
+}
+
+/* In-Race Progress Bar & Placement Badge */
+.race-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(8, 19, 34, 0.78);
+  border: 1px solid rgba(130, 220, 255, 0.34);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3);
+  min-width: 240px;
+  max-width: 420px;
+  width: 100%;
+}
+
+.race-place-badge {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  white-space: nowrap;
+  letter-spacing: 0.08em;
+}
+
+.race-progress-bar {
+  position: relative;
+  flex: 1;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  margin-right: 4px;
+}
+
+.race-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.race-progress-finish {
+  position: absolute;
+  right: -2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6px;
+  height: 14px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    0deg,
+    #fff 0px,
+    #fff 3px,
+    #111 3px,
+    #111 6px
+  );
+  border: 1px solid rgba(255, 190, 59, 0.8);
+}
+
+.race-progress-dot {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--dot-color, var(--cyan));
+  transform: translate(-50%, -50%);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 8px var(--dot-color, var(--cyan));
+  transition: left 0.12s linear;
+  z-index: 2;
+}
+
+.race-progress-dot.is-self {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 12px var(--dot-color, var(--cyan)), 0 0 4px #fff;
+  z-index: 4;
+}
+
+.race-progress-dot.is-finished {
+  border-color: var(--gold);
+  box-shadow: 0 0 12px var(--gold);
+}
+
+.race-respawn-pill {
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  background: rgba(255, 93, 108, 0.22);
+  border: 1px solid var(--coral);
+  color: #ffd7db;
+  backdrop-filter: blur(8px);
+  animation: pulseGlow 0.65s ease-in-out infinite;
+}
+
+/* Race Start Countdown */
+.race-countdown {
+  position: fixed;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 116px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow:
+    0 0 28px rgba(56, 232, 255, 0.85),
+    0 0 60px rgba(56, 232, 255, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  z-index: 15;
+  animation: countdownPop 0.62s cubic-bezier(0.22, 1.35, 0.36, 1) forwards;
+}
+
+.race-countdown.is-go {
+  color: var(--mint);
+  text-shadow:
+    0 0 32px rgba(77, 255, 184, 0.9),
+    0 0 64px rgba(255, 190, 59, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes countdownPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(1.65); }
+  22% { opacity: 1; transform: translate(-50%, -50%) scale(0.96); }
+  75% { opacity: 1; transform: translate(-50%, -50%) scale(1.0); }
+  100% { opacity: 0.92; transform: translate(-50%, -50%) scale(0.92); }
+}
+
+/* Lobby Overlay */
+.mp-modal-card {
+  max-width: 620px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  text-align: left;
+  padding: 22px 24px;
+}
+
+.mp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.mp-header h2 {
+  margin-bottom: 0;
+  font-size: 28px;
+}
+
+.mp-badge {
+  margin-bottom: 6px;
+  font-size: 10px;
+  padding: 3px 10px;
+}
+
+.mp-close-btn {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.mp-profile-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 14px;
+  align-items: end;
+  background: rgba(4, 12, 24, 0.56);
+  border: 1px solid rgba(130, 220, 255, 0.16);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+}
+
+.mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mp-input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(130, 220, 255, 0.28);
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: #fff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.mp-input:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px rgba(56, 232, 255, 0.22);
+}
+
+.mp-color-picker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  height: 38px;
+}
+
+.mp-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--swatch);
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
+}
+
+.mp-swatch:hover {
+  transform: scale(1.1);
+}
+
+.mp-swatch.active {
+  border-color: #fff;
+  transform: scale(1.16);
+  box-shadow: 0 0 14px var(--swatch);
+}
+
+.mp-split-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.mp-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(130, 220, 255, 0.18);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mp-box-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+}
+
+.mp-stage-pills {
+  display: flex;
+  gap: 6px;
+}
+
+.mp-stage-btn {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 9px;
+  padding: 7px 6px;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: all 0.12s;
+  white-space: nowrap;
+}
+
+.mp-stage-btn:hover:not(:disabled) {
+  border-color: var(--gold);
+  color: #fff;
+}
+
+.mp-stage-btn.active {
+  background: rgba(255, 190, 59, 0.22);
+  border-color: var(--gold);
+  color: var(--gold);
+  box-shadow: 0 0 12px rgba(255, 190, 59, 0.22);
+}
+
+.mp-stage-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.mp-full-btn {
+  width: 100%;
+  padding: 11px 16px;
+  font-size: 14px;
+}
+
+.mp-join-row {
+  display: flex;
+  gap: 8px;
+}
+
+.mp-code-input {
+  text-transform: uppercase;
+  text-align: center;
+  letter-spacing: 0.26em;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.mp-join-btn {
+  padding: 9px 18px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.mp-hint {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.35;
+}
+
+.mp-room-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mp-room-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: linear-gradient(135deg, rgba(56, 232, 255, 0.12), rgba(255, 190, 59, 0.08));
+  border: 1px solid rgba(56, 232, 255, 0.35);
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+
+.mp-room-code {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.22em;
+  cursor: pointer;
+  line-height: 1.1;
+  text-shadow: 0 0 18px rgba(56, 232, 255, 0.45);
+}
+
+.mp-copy-btn {
+  padding: 10px 14px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.mp-room-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mp-room-meta .mp-stage-pills {
+  width: 260px;
+  max-width: 65%;
+}
+
+.mp-players-wrap {
+  background: rgba(4, 12, 24, 0.56);
+  border: 1px solid rgba(130, 220, 255, 0.16);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.mp-players-header {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.mp-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.mp-player-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.mp-player-row.is-self {
+  border-color: rgba(56, 232, 255, 0.45);
+  background: rgba(56, 232, 255, 0.1);
+}
+
+.mp-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--dot-color, var(--cyan));
+  box-shadow: 0 0 8px var(--dot-color, var(--cyan));
+  flex-shrink: 0;
+}
+
+.mp-player-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-dim);
+}
+
+.mp-tag.host {
+  background: rgba(255, 190, 59, 0.22);
+  color: var(--gold);
+}
+
+.mp-tag.you {
+  background: rgba(56, 232, 255, 0.2);
+  color: var(--cyan);
+}
+
+.mp-room-actions {
+  align-items: center;
+}
+
+.mp-wait-host {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-dim);
+  padding: 0 10px;
+}
+
+.mp-status {
+  margin-top: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-align: center;
+  min-height: 18px;
+}
+
+.mp-status.is-error {
+  color: var(--coral);
+}
+
+/* Finish Podium Overlay */
+.mp-finish-card {
+  max-width: 520px;
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.mp-finish-badge {
+  color: var(--gold);
+  border-color: rgba(255, 190, 59, 0.55);
+  background: rgba(255, 190, 59, 0.14);
+}
+
+.mp-finish-sub {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-dim);
+  margin-top: -10px;
+  margin-bottom: 14px;
+}
+
+.mp-finish-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  text-align: left;
+}
+
+.mp-finish-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.mp-finish-row.is-first {
+  background: linear-gradient(135deg, rgba(255, 190, 59, 0.22), rgba(255, 190, 59, 0.06));
+  border-color: rgba(255, 190, 59, 0.65);
+}
+
+.mp-finish-row.is-self {
+  box-shadow: inset 0 0 0 1px rgba(56, 232, 255, 0.65);
+}
+
+.mp-finish-rank {
+  width: 42px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.mp-finish-name {
+  flex: 1;
+  font-weight: 800;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-finish-time {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mint);
+}
+
+.mp-finish-time.is-racing {
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+@media (max-width: 700px) {
+  .mp-modal-card {
+    padding: 16px;
+  }
+  .mp-profile-row,
+  .mp-split-grid {
+    grid-template-columns: 1fr;
+  }
+  .mp-room-banner {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .mp-room-meta {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mp-room-meta .mp-stage-pills {
+    width: 100%;
+    max-width: 100%;
+  }
+  .race-progress-wrap {
+    min-width: 210px;
+    max-width: 88vw;
+    padding: 4px 10px;
+    gap: 8px;
+  }
+  .race-countdown {
+    font-size: 86px;
+  }
+}

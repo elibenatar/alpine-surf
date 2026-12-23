@@ -34,6 +34,14 @@
 
         <div class="hud-center-status">
           <div id="stage-pill" class="stage-pill hidden">🌲 STAGE 1 · DOWNHILL</div>
+          <div id="race-progress-wrap" class="race-progress-wrap hidden">
+            <div id="race-place-badge" class="race-place-badge mono">1ST / 1</div>
+            <div id="race-progress-bar" class="race-progress-bar" aria-label="Race progress">
+              <div class="race-progress-track"></div>
+              <div class="race-progress-finish" title="Finish"></div>
+            </div>
+          </div>
+          <div id="race-respawn-pill" class="race-respawn-pill hidden">↻ RESPAWNING...</div>
           <div id="surf-badge" class="status-pill surf-pill hidden">
             <span class="dot"></span>
             <span id="surf-badge-text">SURF LOCK</span>
@@ -79,6 +87,9 @@
 
       <!-- Floating Event Feed (Clean Catch, Ring Boost, Air Sync) -->
       <div id="event-feed" class="event-feed"></div>
+
+      <!-- Race Start Countdown -->
+      <div id="race-countdown" class="race-countdown hidden" aria-live="assertive">3</div>
 
       <!-- Floating Single-Touch Joystick Visual & Mobile Action Pills -->
       <div id="touch-pad-visual" class="touch-pad-visual hidden">
@@ -242,6 +253,7 @@
 
         <div class="menu-actions">
           <button id="btn-play" class="btn-primary">DROP IN</button>
+          <button id="btn-mp-open" class="btn-mp" type="button">🏁 RACE ROOM</button>
           <button id="btn-graphics-toggle" class="btn-secondary btn-gfx is-enhanced" title="Toggle Enhanced / Classic Graphics">✨ ENHANCED GFX</button>
           <button id="btn-mode-toggle" class="btn-secondary" title="Switch Touch / Desktop Controls">📱 TOUCH MODE</button>
           <button id="btn-sound-toggle" class="btn-secondary" title="Toggle Audio">🔊 AUDIO ON</button>
@@ -250,7 +262,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.30</span>
+          <span class="mono" style="opacity:0.65">v1.31</span>
         </div>
       </div>
     </div>
@@ -309,6 +321,110 @@
         <div class="modal-actions">
           <button id="btn-retry" class="btn-primary">RIDE AGAIN (R)</button>
           <button id="btn-crash-menu" class="btn-secondary">CHANGE RIDER</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Multiplayer Race Room Lobby Overlay -->
+    <div id="mp-lobby-overlay" class="overlay hidden">
+      <div class="modal-card mp-modal-card">
+        <div class="mp-header">
+          <div>
+            <div class="brand-badge mp-badge">PEER-TO-PEER · NO DOWNLOAD</div>
+            <h2>RACE ROOM</h2>
+          </div>
+          <button id="btn-mp-close" class="icon-btn mp-close-btn" type="button" aria-label="Close Race Room">✕</button>
+        </div>
+
+        <div class="mp-profile-row">
+          <div class="mp-field">
+            <label class="label" for="mp-name-input">RACER NAME</label>
+            <input id="mp-name-input" class="mp-input" type="text" maxlength="16" placeholder="RIDER" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="mp-field">
+            <span class="label">JACKET COLOR</span>
+            <div id="mp-color-picker" class="mp-color-picker" role="radiogroup" aria-label="Racer color">
+              <button type="button" class="mp-swatch active" data-color="#38e8ff" style="--swatch:#38e8ff" aria-label="Cyan"></button>
+              <button type="button" class="mp-swatch" data-color="#ff4fd8" style="--swatch:#ff4fd8" aria-label="Magenta"></button>
+              <button type="button" class="mp-swatch" data-color="#ffbe3b" style="--swatch:#ffbe3b" aria-label="Gold"></button>
+              <button type="button" class="mp-swatch" data-color="#4dffb8" style="--swatch:#4dffb8" aria-label="Mint"></button>
+              <button type="button" class="mp-swatch" data-color="#ff6b4a" style="--swatch:#ff6b4a" aria-label="Coral"></button>
+              <button type="button" class="mp-swatch" data-color="#a78bfa" style="--swatch:#a78bfa" aria-label="Violet"></button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Not In Room View -->
+        <div id="mp-join-view" class="mp-split-grid">
+          <div class="mp-box">
+            <div class="mp-box-title">HOST A NEW RACE</div>
+            <div class="mp-stage-pills" id="mp-host-stages">
+              <button type="button" class="mp-stage-btn" data-stages="2">2 STAGES</button>
+              <button type="button" class="mp-stage-btn active" data-stages="3">3 STAGES</button>
+              <button type="button" class="mp-stage-btn" data-stages="4">4 STAGES</button>
+            </div>
+            <button id="btn-mp-host" class="btn-primary mp-full-btn" type="button">HOST ROOM</button>
+          </div>
+
+          <div class="mp-box">
+            <div class="mp-box-title">JOIN WITH CODE</div>
+            <div class="mp-join-row">
+              <input id="mp-code-input" class="mp-input mp-code-input mono" type="text" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false" autocapitalize="characters" />
+              <button id="btn-mp-join" class="btn-primary mp-join-btn" type="button">JOIN</button>
+            </div>
+            <div class="mp-hint">Paste an invite link or enter the 4-char room code.</div>
+          </div>
+        </div>
+
+        <!-- In Room View -->
+        <div id="mp-room-view" class="mp-room-view hidden">
+          <div class="mp-room-banner">
+            <div>
+              <div class="label">ROOM CODE</div>
+              <button id="mp-room-code" class="mp-room-code mono" type="button" title="Click to copy code">----</button>
+            </div>
+            <button id="btn-mp-copy-link" class="btn-secondary mp-copy-btn" type="button">📋 COPY INVITE LINK</button>
+          </div>
+
+          <div class="mp-room-meta">
+            <span class="label">RACE LENGTH</span>
+            <div class="mp-stage-pills" id="mp-room-stages">
+              <button type="button" class="mp-stage-btn" data-stages="2">2 STAGES</button>
+              <button type="button" class="mp-stage-btn active" data-stages="3">3 STAGES</button>
+              <button type="button" class="mp-stage-btn" data-stages="4">4 STAGES</button>
+            </div>
+          </div>
+
+          <div class="mp-players-wrap">
+            <div class="mp-players-header">
+              <span class="label">RACERS IN LOBBY</span>
+              <span id="mp-player-count" class="label mono">0</span>
+            </div>
+            <div id="mp-player-list" class="mp-player-list"></div>
+          </div>
+
+          <div class="modal-actions mp-room-actions">
+            <button id="btn-mp-start" class="btn-primary hidden" type="button">START RACE</button>
+            <span id="mp-wait-host" class="mp-wait-host hidden">Waiting for host to start...</span>
+            <button id="btn-mp-leave" class="btn-secondary" type="button">LEAVE</button>
+          </div>
+        </div>
+
+        <div id="mp-status" class="mp-status">Ready to host or join a race room.</div>
+      </div>
+    </div>
+
+    <!-- Multiplayer Finish Podium Overlay -->
+    <div id="mp-finish-overlay" class="overlay hidden">
+      <div class="modal-card mp-finish-card">
+        <div class="brand-badge mp-finish-badge">🏁 FINISH LINE</div>
+        <h2 id="mp-finish-headline">RACE COMPLETE!</h2>
+        <div id="mp-finish-sub" class="mp-finish-sub mono">LIVE STANDINGS</div>
+        <div id="mp-finish-list" class="mp-finish-list"></div>
+        <div class="modal-actions">
+          <button id="btn-mp-rematch" class="btn-primary hidden" type="button">RACE AGAIN</button>
+          <button id="btn-mp-back-lobby" class="btn-secondary" type="button">BACK TO LOBBY</button>
+          <button id="btn-mp-finish-leave" class="btn-secondary" type="button">LEAVE ROOM</button>
         </div>
       </div>
     </div>

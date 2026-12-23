@@ -86,6 +86,7 @@ export class SurfPhysics {
     this.bestCombo = 0;
     this.crashed = false;
     this.crashReason = '';
+    this.respawnInvuln = 0;
 
     this.onEvent = null;
 
@@ -147,6 +148,45 @@ export class SurfPhysics {
     this.bestCombo = 0;
     this.crashed = false;
     this.crashReason = '';
+    this.respawnInvuln = 0;
+  }
+
+  respawnAt(spawnVec) {
+    this.crashed = false;
+    this.crashReason = '';
+    this.pos.copy(spawnVec);
+    this.vel.set(0, -1.0, -20.0);
+    this.surfaceNormal.set(0, 1, 0);
+    this.yaw = 0;
+    this.activeRail = null;
+    this.railType = null;
+    this.railShape = null;
+    this.railLabel = '';
+    this.railPointsMult = 1.0;
+    this.railProgress = 0;
+    this.railCooldown = 0;
+    this.grindTime = 0;
+    this.grindPoints = 0;
+    this.trickFlipAngle = 0;
+    this.trickFlipsDone = 0;
+    this.trickFlipDir = 0;
+    this.trickSpinAccum = 0;
+    this.isGrabbing = false;
+    this.activeGrabName = '';
+    this.grabDuration = 0;
+    this.pendingTrickPoints = 0;
+    this.pendingTrickLabels = [];
+    this.state = 'AIRBORNE';
+    this.prevState = 'AIRBORNE';
+    this.airTime = 0;
+    this.surfTime = 0;
+    this.respawnInvuln = 2.2;
+    this.coyoteTimer = 0.2;
+    this.prevOnKicker = false;
+    this.kickerCooldown = 0.15;
+    this.onStartDeck = false;
+    this.speed = this.vel.length();
+    this.horizSpeed = Math.hypot(this.vel.x, this.vel.z);
   }
 
   _resetAirTricks() {
@@ -197,6 +237,9 @@ export class SurfPhysics {
     }
     if (this.kickerCooldown > 0) {
       this.kickerCooldown = Math.max(0, this.kickerCooldown - dt);
+    }
+    if (this.respawnInvuln > 0) {
+      this.respawnInvuln = Math.max(0, this.respawnInvuln - dt);
     }
 
     // 1. Update View Yaw: 1:1 Mouse Look + Classic CS-Surf Turnbinds (Q/+left, E/+right, Arrows)
@@ -568,16 +611,18 @@ export class SurfPhysics {
       return;
     }
 
-    const hitObs = this.course.checkObstacleCollision(this.pos, 0.62);
-    if (hitObs) {
-      const reason =
-        hitObs.type === 'tree'
-          ? 'CLIPPED A PINE TREE'
-          : hitObs.type === 'crystal'
-          ? 'SHATTERED A CRYSTAL SPIRE'
-          : 'SMASHED A BOULDER';
-      this._triggerCrash(reason);
-      return;
+    if (this.respawnInvuln <= 0) {
+      const hitObs = this.course.checkObstacleCollision(this.pos, 0.62);
+      if (hitObs) {
+        const reason =
+          hitObs.type === 'tree'
+            ? 'CLIPPED A PINE TREE'
+            : hitObs.type === 'crystal'
+            ? 'SHATTERED A CRYSTAL SPIRE'
+            : 'SMASHED A BOULDER';
+        this._triggerCrash(reason);
+        return;
+      }
     }
 
     // 8. Telemetry, Distance, Scoring & Combo Decay

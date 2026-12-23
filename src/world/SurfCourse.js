@@ -48,6 +48,10 @@ export class SurfCourse {
     this.patternIndex = 0;
     this.patternBag = [];
     this.runSeed = Math.random() * 10000;
+    this.forcedSeed = null;
+    this.raceConfig = null;
+    this.finishZ = null;
+    this._finishArchBuilt = false;
     this.graphicsMode = 'enhanced';
 
     // Reusable scratch vectors for slope-aligning contact shadows (zero per-prop allocs)
@@ -74,6 +78,83 @@ export class SurfCourse {
 
   setChunkLock(lock) {
     this.chunkLock = lock || null;
+  }
+
+  setForcedSeed(seed) {
+    this.forcedSeed = typeof seed === 'number' && Number.isFinite(seed) ? seed : null;
+  }
+
+  setRaceConfig(cfg) {
+    this.raceConfig = cfg ? { ...cfg } : null;
+    this.setForcedSeed(cfg && typeof cfg.seed === 'number' ? cfg.seed : null);
+    this.finishZ = null;
+    this._finishArchBuilt = false;
+  }
+
+  getFinishZ() {
+    return this.finishZ;
+  }
+
+  getRaceRespawnPoint(z) {
+    const ch = this.getChunkAtZ(z);
+    if (ch && ch.kind === 'surf') {
+      // Find the nearest non-kicker surf ramp within +-45m of z
+      let bestRamp = null;
+      let bestDist = Infinity;
+      for (let i = 0; i < this.ramps.length; i++) {
+        const r = this.ramps[i];
+        if (r.type === 'kicker') continue;
+        if (r.z >= z - 45 && r.endZ <= z + 45) {
+          const midZ = (r.z + r.endZ) * 0.5;
+          const dist = Math.abs(midZ - z);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestRamp = r;
+          }
+        }
+      }
+
+      if (bestRamp) {
+        const r = bestRamp;
+        const entryU = Math.min(6, r.length * 0.25);
+        const midLx =
+          r.type === 'left_ramp'
+            ? -r.halfWidth * 0.35
+            : r.type === 'right_ramp'
+            ? r.halfWidth * 0.35
+            : 0;
+        const sx = r.x + midLx * r.cosY - entryU * r.sinY;
+        const sz = r.z - 6;
+        const sy = Math.max(
+          r.y + Math.max(4, r.peakHeight * 0.72) + 1.8,
+          this._evalRampSurfaceY(r, midLx, entryU) + 1.8
+        );
+        return new THREE.Vector3(sx, sy, sz);
+      }
+
+      // No nearby surf ramp: safely place on launch apron before chasm or exit apron after chasm
+      const midChZ = (ch.zStart + ch.zEnd) * 0.5;
+      const apronZ = z >= midChZ ? Math.min(0, ch.zStart + 8) : ch.zEnd - 12;
+      const ax = this.terrain.getValleyCenterX(apronZ);
+      const ay = this.terrain.getHeight(ax, apronZ) + 2.2;
+      return new THREE.Vector3(ax, ay, apronZ);
+    }
+
+    // Downhill chunk or fallback: center of valley well above snow, clear of obstacles
+    let rz = z;
+    let vx = this.terrain.getValleyCenterX(rz);
+    let vy = this.terrain.getHeight(vx, rz) + 2.2;
+    const spawn = new THREE.Vector3(vx, vy, rz);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      if (!this.checkObstacleCollision(spawn, 1.4)) break;
+      rz -= 10;
+      const nextCh = this.getChunkAtZ(rz);
+      if (nextCh && nextCh.kind === 'surf') break;
+      vx = this.terrain.getValleyCenterX(rz);
+      vy = this.terrain.getHeight(vx, rz) + 2.2;
+      spawn.set(vx, vy, rz);
+    }
+    return spawn;
   }
 
   setGraphicsMode(mode) {
@@ -547,7 +628,9 @@ export class SurfCourse {
     this.nextStageIdx = 0;
     this.patternIndex = 0;
     this.patternBag = [];
-    this.runSeed = Math.floor(Math.random() * 100000);
+    this.runSeed = this.forcedSeed !== null ? this.forcedSeed : Math.floor(Math.random() * 100000);
+    this.finishZ = null;
+    this._finishArchBuilt = false;
     // Fresh warped mountain every run (must precede any portal/chunk spawning)
     if (this.terrain && typeof this.terrain.setSeed === 'function') {
       this.terrain.setSeed(this.runSeed);
@@ -579,7 +662,14 @@ export class SurfCourse {
         this._addStagePortal(this.terrain.getValleyCenterX(-48), -48, 'surf');
       } else {
         // Pre-populate timeline well ahead of terrain chunks before spawning the starting gate!
-        this._ensureTimelineToZ(-3400);
+        this._ensureTimelineToZ(this.raceConfig ? -7500 : -3400);
+        if (this.raceConfig) {
+          const finishChunkIdx = this.raceConfig.totalStages * 2 - 1;
+          while (this.chunkTimeline.length <= finishChunkIdx) {
+            this._ensureTimelineToZ(this.nextTimelineZ - 2200);
+          }
+          this.finishZ = this.chunkTimeline[finishChunkIdx].zEnd - 28;
+        }
         this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
       }
     } else {
@@ -778,6 +868,25 @@ export class SurfCourse {
 
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
+    if (this.raceConfig && this.finishZ !== null && z < this.finishZ + 28) {
+      const lastRaceIdx = this.raceConfig.totalStages * 2 - 1;
+      const lastRaceCh = this.chunkTimeline[lastRaceIdx];
+      return {
+        index: lastRaceIdx + 1,
+        stageIdx: this.raceConfig.totalStages,
+        stageNum: this.raceConfig.totalStages,
+        kind: 'downhill',
+        zStart: this.finishZ + 28,
+        zEnd: this.finishZ - 2000,
+        length: 2028,
+        diff: lastRaceCh ? lastRaceCh.diff : 0.5,
+        downhillThemeIdx: 0,
+        downhillTheme: 'FINISH FLAT',
+        surfThemeIdx: 0,
+        surfTheme: 'FINISH FLAT',
+        weather: 'clear',
+      };
+    }
     if (z > 0) {
       this._ensureTimelineToZ(-2400);
       return this.chunkTimeline[0] && z <= this.chunkTimeline[0].zStart
@@ -946,12 +1055,24 @@ export class SurfCourse {
         this.nextSpawnChunkIdx < this.chunkTimeline.length &&
         this.chunkTimeline[this.nextSpawnChunkIdx].zStart > spawnHorizon
       ) {
+        if (this.raceConfig && this.nextSpawnChunkIdx >= this.raceConfig.totalStages * 2) {
+          break;
+        }
         const ch = this.chunkTimeline[this.nextSpawnChunkIdx++];
         if (ch.kind === 'downhill') {
           this._buildDownhillChunk(ch);
         } else {
           this._buildSurfChunk(ch);
         }
+      }
+      if (
+        this.raceConfig &&
+        this.finishZ !== null &&
+        !this._finishArchBuilt &&
+        this.finishZ > spawnHorizon
+      ) {
+        this._finishArchBuilt = true;
+        this._buildFinishArch(this.finishZ);
       }
     } else {
       while (this.nextSpawnZ > spawnHorizon) {
@@ -2505,6 +2626,164 @@ export class SurfCourse {
     const topBar = new THREE.Mesh(new THREE.BoxGeometry(halfSpan * 2 + 1.2, 1.1, 1.1), accentMat);
     topBar.position.set(x, y + height, z);
     group.add(topBar);
+
+    this.scene.add(group);
+    this.decorations.push({ z, mesh: group });
+  }
+
+  /**
+   * Builds a giant checkered black/white + glowing gold FINISH LINE ARCH straddling the race finish apron.
+   */
+  _buildFinishArch(z) {
+    const x = this.terrain.getValleyCenterX(z);
+    const y = this.terrain.getHeight(x, z);
+    const group = new THREE.Group();
+    const halfSpan = 22;
+    const height = 15.5;
+
+    // Checkered banner canvas texture (black/white grid + bold FINISH lettering)
+    const bannerCanvas = document.createElement('canvas');
+    bannerCanvas.width = 1024;
+    bannerCanvas.height = 192;
+    const bctx = bannerCanvas.getContext('2d');
+    const sq = 32;
+    for (let cy = 0; cy < bannerCanvas.height; cy += sq) {
+      for (let cx = 0; cx < bannerCanvas.width; cx += sq) {
+        const isBlack = ((cx / sq + cy / sq) & 1) === 0;
+        bctx.fillStyle = isBlack ? '#0b111a' : '#f8fafc';
+        bctx.fillRect(cx, cy, sq, sq);
+      }
+    }
+    // Dark translucent center ribbon behind bold gold FINISH lettering for crisp readability
+    bctx.fillStyle = 'rgba(11, 17, 26, 0.86)';
+    bctx.fillRect(282, 42, 460, 108);
+    bctx.strokeStyle = '#ffcf40';
+    bctx.lineWidth = 6;
+    bctx.strokeRect(282, 42, 460, 108);
+    bctx.fillStyle = '#ffcf40';
+    bctx.font = '900 84px system-ui, -apple-system, sans-serif';
+    bctx.textAlign = 'center';
+    bctx.textBaseline = 'middle';
+    bctx.fillText('FINISH', 512, 99);
+
+    const bannerTex = new THREE.CanvasTexture(bannerCanvas);
+    const bannerMat = new THREE.MeshBasicMaterial({ map: bannerTex });
+
+    // Pure checkered canvas texture for flanking vertical banners & ground finish strip
+    const chkCanvas = document.createElement('canvas');
+    chkCanvas.width = 256;
+    chkCanvas.height = 256;
+    const cctx = chkCanvas.getContext('2d');
+    for (let cy = 0; cy < 256; cy += 32) {
+      for (let cx = 0; cx < 256; cx += 32) {
+        cctx.fillStyle = ((cx / 32 + cy / 32) & 1) === 0 ? '#0b111a' : '#f8fafc';
+        cctx.fillRect(cx, cy, 32, 32);
+      }
+    }
+    const chkTex = new THREE.CanvasTexture(chkCanvas);
+    chkTex.wrapS = THREE.RepeatWrapping;
+    chkTex.wrapT = THREE.RepeatWrapping;
+    chkTex.repeat.set(1, 3);
+    const chkMat = new THREE.MeshStandardMaterial({
+      map: chkTex,
+      roughness: 0.45,
+      metalness: 0.1,
+    });
+
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xffd24c,
+      emissive: 0xffa800,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+      metalness: 0.55,
+    });
+
+    const postGeo = new THREE.BoxGeometry(1.45, height + 7, 1.45);
+    for (const s of [-1, 1]) {
+      const px = x + s * halfSpan;
+      const py = this.terrain.getHeight(px, z);
+
+      const post = new THREE.Mesh(postGeo, this.deckFrameMat);
+      post.position.set(px, py + height * 0.5 - 2.0, z);
+      group.add(post);
+
+      const goldStrip = new THREE.Mesh(new THREE.BoxGeometry(0.45, height + 2, 1.6), goldMat);
+      goldStrip.position.set(px - s * 0.55, py + height * 0.5, z);
+      group.add(goldStrip);
+
+      // Vertical checkered side pennant banner
+      const sideBanner = new THREE.Mesh(new THREE.BoxGeometry(0.28, 7.5, 2.2), chkMat);
+      sideBanner.position.set(px - s * 1.4, py + height - 5.2, z);
+      group.add(sideBanner);
+
+      // Outer gold beacon finial atop each pillar
+      const finial = new THREE.Mesh(new THREE.OctahedronGeometry(1.3, 0), goldMat);
+      finial.position.set(px, py + height + 2.4, z);
+      group.add(finial);
+    }
+
+    // Main overhead gantry frame + double-sided FINISH checkered banner
+    const spanW = halfSpan * 2 + 2.2;
+    const gantryFrame = new THREE.Mesh(new THREE.BoxGeometry(spanW, 3.6, 1.4), this.deckFrameMat);
+    gantryFrame.position.set(x, y + height - 0.2, z);
+    group.add(gantryFrame);
+
+    const bannerGeo = new THREE.PlaneGeometry(spanW - 1.0, 3.2);
+    const frontBanner = new THREE.Mesh(bannerGeo, bannerMat);
+    frontBanner.position.set(x, y + height - 0.2, z + 0.74);
+    group.add(frontBanner);
+
+    const backBanner = new THREE.Mesh(bannerGeo, bannerMat);
+    backBanner.position.set(x, y + height - 0.2, z - 0.74);
+    backBanner.rotation.y = Math.PI;
+    group.add(backBanner);
+
+    // Top & bottom glowing gold trim bars framing the gantry
+    for (const dy of [-1.95, 1.55]) {
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(spanW + 0.8, 0.48, 1.65), goldMat);
+      trim.position.set(x, y + height + dy, z);
+      group.add(trim);
+    }
+
+    // Checkered snow-hugging finish line strip across the valley floor
+    const stripTex = new THREE.CanvasTexture(chkCanvas);
+    stripTex.wrapS = THREE.RepeatWrapping;
+    stripTex.wrapT = THREE.RepeatWrapping;
+    stripTex.repeat.set(12, 1);
+    const stripMat = new THREE.MeshBasicMaterial({
+      map: stripTex,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const segs = 24;
+    const stripDepth = 3.2;
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const sx = x - halfSpan + u * halfSpan * 2;
+      const syFront = this.terrain.getHeight(sx, z + stripDepth * 0.5) + 0.16;
+      const syBack = this.terrain.getHeight(sx, z - stripDepth * 0.5) + 0.16;
+      positions.push(sx, syFront, z + stripDepth * 0.5);
+      positions.push(sx, syBack, z - stripDepth * 0.5);
+      uvs.push(u, 0, u, 1);
+    }
+    for (let i = 0; i < segs; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+    const stripGeo = new THREE.BufferGeometry();
+    stripGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    stripGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    stripGeo.setIndex(indices);
+    stripGeo.computeVertexNormals();
+    const stripMesh = new THREE.Mesh(stripGeo, stripMat);
+    group.add(stripMesh);
 
     this.scene.add(group);
     this.decorations.push({ z, mesh: group });
