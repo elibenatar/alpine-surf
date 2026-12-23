@@ -9,6 +9,7 @@ import {
 } from '../graphics/ProceduralTextures.js';
 import { buildExtraDownhillChunk } from './DownhillChunks.js';
 import { buildExtraSurfChunk } from './SurfChunks.js';
+import { PropFactory } from './PropFactory.js';
 
 /**
  * Generates and manages map-themed CS-Surf courses:
@@ -56,6 +57,7 @@ export class SurfCourse {
 
     this._initMaterials();
     this._initSharedGeometries();
+    this._initProps();
     this._applyMapMaterials();
 
     // Register chunk provider directly with Terrain so cliff chasms match variable-length surf chunks exactly!
@@ -81,6 +83,9 @@ export class SurfCourse {
 
     this._applyGraphicsModeMaterials();
     this._updatePineAltColor();
+    if (this.props) {
+      this.props.setGraphicsMode(nextMode);
+    }
 
     // Update live abyss chasm floor meshes and boulder AO shadow discs immediately
     for (let i = 0; i < this.decorations.length; i++) {
@@ -479,6 +484,20 @@ export class SurfCourse {
     this.shadowDiscGeo.rotateX(-Math.PI / 2);
   }
 
+  _initProps() {
+    this.props = new PropFactory({
+      trunkMat: this.trunkMat,
+      pineMat: this.pineMat,
+      pineMatAlt: this.pineMatAlt,
+      pineSnowMat: this.pineSnowMat,
+      rockMat: this.rockMat,
+      crystalMat: this.crystalMat,
+      iceCrystalMat: this.iceCrystalMat,
+      contactShadowMat: this.contactShadowMat,
+      shadowDiscGeo: this.shadowDiscGeo,
+    });
+  }
+
   reset() {
     if (this.startPlatform) {
       this.scene.remove(this.startPlatform.mesh);
@@ -569,6 +588,7 @@ export class SurfCourse {
   }
 
   _isSharedGeo(geo) {
+    if (this.props && this.props.isSharedGeo(geo)) return true;
     return (
       geo === this.ringGeo ||
       geo === this.trunkGeo ||
@@ -2684,14 +2704,14 @@ export class SurfCourse {
     return best - Math.min(2.6, curv * 3.2);
   }
 
-  /** Lightweight spatial hash (cell = 8m) enforcing Poisson-like minimum obstacle spacing. */
+  /** Lightweight spatial hash (cell = 10m) enforcing Poisson-like minimum obstacle spacing. */
   _makeSpacingGrid() {
-    const cell = 8;
+    const cell = 10;
     const cells = new Map();
-    const minD = (a, b) => (a === 'rock' && b === 'rock' ? 6.8 : a === 'rock' || b === 'rock' ? 6.0 : 5.6);
+    const minD = (a, b) => (a === 'rock' && b === 'rock' ? 5.4 : a === 'rock' || b === 'rock' ? 4.8 : 4.4);
     const keyOf = (i, j) => i * 100003 + j;
     return {
-      canPlace(x, z, kind) {
+      canPlace(x, z, kind, radius = 0) {
         const cx = Math.floor(x / cell);
         const cz = Math.floor(z / cell);
         for (let i = -1; i <= 1; i++) {
@@ -2699,7 +2719,8 @@ export class SurfCourse {
             const list = cells.get(keyOf(cx + i, cz + j));
             if (!list) continue;
             for (const o of list) {
-              const d = minD(kind, o.kind);
+              const extraBuf = Math.min(2.8, (radius + (o.radius || 0)) * 0.22);
+              const d = minD(kind, o.kind) + extraBuf;
               const dx = o.x - x;
               const dz = o.z - z;
               if (dx * dx + dz * dz < d * d) return false;
@@ -2708,12 +2729,194 @@ export class SurfCourse {
         }
         return true;
       },
-      add(x, z, kind) {
+      add(x, z, kind, radius = 0) {
         const key = keyOf(Math.floor(x / cell), Math.floor(z / cell));
         let list = cells.get(key);
         if (!list) cells.set(key, (list = []));
-        list.push({ x, z, kind });
+        list.push({ x, z, kind, radius });
       },
+    };
+  }
+
+  _pickWeighted(roll, table) {
+    let acc = 0;
+    for (let i = 0; i < table.length; i++) {
+      acc += table[i][1];
+      if (roll <= acc) return table[i][0];
+    }
+    return table[table.length - 1][0];
+  }
+
+  _rollTreeScale(roll, kind) {
+    if (kind === 'pine_stump' || kind === 'mountain_juniper') {
+      return 0.8 + roll * 0.65;
+    }
+    if (roll < 0.24) return 0.55 + (roll / 0.24) * 0.30; // saplings 0.55–0.85x
+    if (roll < 0.78) return 0.95 + ((roll - 0.24) / 0.54) * 0.50; // regular 0.95–1.45x
+    return 1.75 + ((roll - 0.78) / 0.22) * 0.70; // heroic giant old-growth 1.75–2.45x
+  }
+
+  _rollRockScale(roll, isBoulderField) {
+    if (isBoulderField) {
+      if (roll < 0.26) return 0.85 + (roll / 0.26) * 0.55; // small scree 0.85–1.4x
+      if (roll < 0.72) return 1.5 + ((roll - 0.26) / 0.46) * 1.1; // medium 1.5–2.6x
+      return 2.9 + ((roll - 0.72) / 0.28) * 1.5; // monumental landmarks 2.9–4.4x
+    }
+    if (roll < 0.36) return 0.75 + (roll / 0.36) * 0.55; // small scree 0.75–1.3x
+    if (roll < 0.84) return 1.4 + ((roll - 0.36) / 0.48) * 1.1; // medium 1.4–2.5x
+    return 2.8 + ((roll - 0.84) / 0.16) * 1.3; // landmark boulders 2.8–4.1x
+  }
+
+  _getBiomeScatterProfile(mode, themeIdx) {
+    // 9: BIRCH RUN — lush golden autumn birch grove (~50% birch, ~20% conifers, ~10% dead/stump, ~20% rock)
+    if (themeIdx === 9) {
+      return {
+        rockChance: 0.20,
+        isBoulderField: false,
+        trees: [
+          ['alpine_birch', 0.625],
+          ['snow_hemlock', 0.14],
+          ['tall_spruce', 0.11],
+          ['dead_snag', 0.065],
+          ['pine_stump', 0.06],
+        ],
+        rocks: [
+          ['boulder_cluster', 0.40],
+          ['granite_boulder', 0.35],
+          ['slate_slab', 0.25],
+        ],
+        ambient: [
+          ['trail_marker_cairn', 0.24],
+          ['powder_drift', 0.46],
+          ['mountain_juniper', 0.30],
+        ],
+      };
+    }
+
+    // 2: BOULDER RUN — dramatic granite avalanche field + cairns
+    if (themeIdx === 2 || mode === 'boulder_field') {
+      return {
+        rockChance: 0.74,
+        isBoulderField: true,
+        trees: [
+          ['dead_snag', 0.46],
+          ['snow_hemlock', 0.38],
+          ['mountain_juniper', 0.16],
+        ],
+        rocks: [
+          ['boulder_cluster', 0.26],
+          ['slate_slab', 0.22],
+          ['jagged_spire', 0.20],
+          ['granite_boulder', 0.18],
+          ['snow_drift_rock', 0.14],
+        ],
+        ambient: [
+          ['trail_marker_cairn', 0.40],
+          ['powder_drift', 0.44],
+          ['mountain_juniper', 0.16],
+        ],
+      };
+    }
+
+    // 7: GLACIER MOGULS — icy alpine erratics & glowing ice shard clusters
+    if (themeIdx === 7) {
+      return {
+        rockChance: 0.56,
+        isBoulderField: true,
+        trees: [
+          ['snow_hemlock', 0.56],
+          ['tall_spruce', 0.44],
+        ],
+        rocks: [
+          ['glacial_erratic', 0.38],
+          ['jagged_spire', 0.30],
+          ['snow_drift_rock', 0.32],
+        ],
+        ambient: [
+          ['ice_shard_cluster', 0.52],
+          ['powder_drift', 0.48],
+        ],
+      };
+    }
+
+    // 4: CHUTE SLALOM & 10: NIGHT SLALOM — dense soaring alpine wall framing
+    if (themeIdx === 4 || themeIdx === 10 || mode === 'chute_slalom') {
+      return {
+        rockChance: 0.18,
+        isBoulderField: false,
+        trees: [
+          ['tall_spruce', 0.38],
+          ['broad_fir', 0.26],
+          ['snow_hemlock', 0.26],
+          ['dead_snag', 0.10],
+        ],
+        rocks: [
+          ['jagged_spire', 0.52],
+          ['slate_slab', 0.48],
+        ],
+        ambient: [
+          ['powder_drift', 0.58],
+          ['mountain_juniper', 0.24],
+          ['trail_marker_cairn', 0.18],
+        ],
+      };
+    }
+
+    // 3: POWDER BOWL & parks (1, 5, 6, 8) — lush varied outer-rim framing
+    if (
+      themeIdx === 3 ||
+      themeIdx === 1 ||
+      themeIdx === 5 ||
+      themeIdx === 6 ||
+      themeIdx === 8 ||
+      mode === 'powder_bowl'
+    ) {
+      return {
+        rockChance: 0.26,
+        isBoulderField: false,
+        trees: [
+          ['tall_spruce', 0.28],
+          ['broad_fir', 0.26],
+          ['snow_hemlock', 0.28],
+          ['alpine_birch', 0.18],
+        ],
+        rocks: [
+          ['boulder_cluster', 0.36],
+          ['jagged_spire', 0.34],
+          ['glacial_erratic', 0.30],
+        ],
+        ambient: [
+          ['powder_drift', 0.62],
+          ['ice_shard_cluster', 0.18],
+          ['mountain_juniper', 0.20],
+        ],
+      };
+    }
+
+    // 0: TIMBERLINE GLADES & default dense_timber — rich old-growth mix
+    return {
+      rockChance: 0.16,
+      isBoulderField: false,
+      trees: [
+        ['tall_spruce', 0.29],
+        ['broad_fir', 0.24],
+        ['snow_hemlock', 0.21],
+        ['alpine_birch', 0.08],
+        ['dead_snag', 0.07],
+        ['mountain_juniper', 0.06],
+        ['pine_stump', 0.05],
+      ],
+      rocks: [
+        ['granite_boulder', 0.30],
+        ['boulder_cluster', 0.28],
+        ['slate_slab', 0.22],
+        ['snow_drift_rock', 0.20],
+      ],
+      ambient: [
+        ['powder_drift', 0.44],
+        ['mountain_juniper', 0.36],
+        ['trail_marker_cairn', 0.20],
+      ],
     };
   }
 
@@ -2732,108 +2935,161 @@ export class SurfCourse {
   }
 
   /**
-   * Populates 4 distinct downhill terrain archetypes while carving clear playable corridors
-   * along every flagged ski trail!
+   * Populates biome-specific downhill terrain archetypes with lush multi-species forests,
+   * dramatic rock fields, and non-blocking ambient accents while preserving carved corridors!
    */
   _scatterTerrainStage(zStart, zEnd, trailCorridors, cfg) {
     const { mode, stageIdx, diff = 0 } = cfg;
-    // Linear difficulty scaling: Stage 1 starts breezy & open, thickening smoothly as stageIdx climbs!
+    const chunk = this.getChunkAtZ ? this.getChunkAtZ((zStart + zEnd) * 0.5) : null;
+    const themeIdx =
+      typeof cfg.themeIdx === 'number'
+        ? cfg.themeIdx
+        : chunk && typeof chunk.downhillThemeIdx === 'number'
+        ? chunk.downhillThemeIdx
+        : typeof stageIdx === 'number'
+        ? stageIdx % GAUNTLET_CHUNKS.downhill.length
+        : -1;
+    const profile = this._getBiomeScatterProfile(mode, themeIdx);
+    const isEnhanced = this.graphicsMode === 'enhanced';
+
+    // ~60-75% denser staging while Poisson grid keeps trunks separated and trails clean!
     const stepZ =
-      mode === 'dense_timber' || mode === 'chute_slalom'
-        ? Math.max(6.2, 11.0 - diff * 4.2)
-        : Math.max(7.8, 12.2 - diff * 3.6);
+      mode === 'dense_timber' || mode === 'chute_slalom' || themeIdx === 9 || themeIdx === 10
+        ? Math.max(4.8, 8.6 - diff * 3.4)
+        : Math.max(6.0, 9.8 - diff * 3.2);
     const perRow =
-      mode === 'dense_timber'
-        ? Math.min(14, Math.round(6 + diff * 7.5))
-        : mode === 'chute_slalom'
-        ? Math.min(13, Math.round(6 + diff * 6.5))
-        : mode === 'boulder_field'
-        ? Math.min(10, Math.round(5 + diff * 5.0))
-        : Math.round(5 + diff * 3.0);
+      mode === 'dense_timber' || themeIdx === 9
+        ? Math.min(22, Math.round(10 + diff * 11.0))
+        : mode === 'chute_slalom' || themeIdx === 10
+        ? Math.min(20, Math.round(10 + diff * 9.5))
+        : mode === 'boulder_field' || themeIdx === 2 || themeIdx === 7
+        ? Math.min(17, Math.round(8 + diff * 8.0))
+        : Math.min(15, Math.round(9 + diff * 5.5));
+    const ambientPerRow = mode === 'boulder_field' || themeIdx === 7 || themeIdx === 9 ? 4 : 3;
     const spacing = this._makeSpacingGrid();
+    const hash = (a, b, c) => {
+      const s = Math.sin(this.runSeed + a * 17.31 + b * 83.7 + c * 41.9) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const isInCorridor = (x, zOff, pad) => {
+      for (const tr of trailCorridors) {
+        if (zOff > tr[0].z + 8 || zOff < tr[tr.length - 1].z - 10) continue;
+        if (this._minDistToTrail(tr, x, zOff) < pad) return true;
+      }
+      return false;
+    };
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
+      const basePad = mode === 'chute_slalom' ? 7.8 : mode === 'dense_timber' ? 9.4 : 9.6;
+      const pad = Math.max(5.6, basePad - diff * 2.8);
 
       for (let i = 0; i < perRow; i++) {
-        const s1 = Math.sin(this.runSeed + z * 17.31 + i * 83.7) * 43758.5453;
-        const r1 = s1 - Math.floor(s1);
-        const s2 = Math.sin(this.runSeed + z * 31.19 + i * 127.3) * 43758.5453;
-        const r2 = s2 - Math.floor(s2);
+        const r1 = hash(z, i, 1);
+        const r2 = hash(z, i, 2);
+        const r3 = hash(z, i, 3);
+        const r4 = hash(z, i, 4);
+        const r5 = hash(z, i, 5);
 
-        let offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.9);
+        let offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.92);
         if (mode === 'powder_bowl') {
           const side = r1 > 0.5 ? 1 : -1;
           offsetX = side * (Math.max(15, 25 - diff * 8) + r2 * (WORLD.CANYON_HALF_WIDTH - 16));
         }
 
         const x = valleyX + offsetX;
-        const zOff = z + (r2 - 0.5) * 6.5;
+        const zOff = z + (r2 - 0.5) * stepZ * 0.92;
 
-        // Carved trail corridor linearly tightens from generous 9.6m -> crisp technical 5.8m!
-        let inCorridor = false;
-        const basePad = mode === 'chute_slalom' ? 7.8 : mode === 'dense_timber' ? 9.4 : 9.6;
-        const pad = Math.max(5.6, basePad - diff * 2.8);
-        for (const tr of trailCorridors) {
-          // Guard short side-spur corridors so they don't carve outside their own Z span!
-          if (zOff > tr[0].z + 8 || zOff < tr[tr.length - 1].z - 10) continue;
-          const dEff = this._minDistToTrail(tr, x, zOff);
-          if (dEff < pad) {
-            inCorridor = true;
-            break;
-          }
-        }
-        if (inCorridor) continue;
+        const isRock = r3 < profile.rockChance;
+        const propKind = isRock
+          ? this._pickWeighted(r4, profile.rocks)
+          : this._pickWeighted(r4, profile.trees);
+        const scale = isRock
+          ? this._rollRockScale(r5, profile.isBoulderField)
+          : this._rollTreeScale(r5, propKind);
+        const approxRadius = isRock ? scale * 0.85 : Math.min(2.0, 0.75 + scale * 0.32);
+
+        // Guard large landmark boulders & old-growth trees slightly further from trail centerline
+        const extraPad = Math.min(2.6, Math.max(0, approxRadius - 1.1) * 0.9);
+        if (isInCorridor(x, zOff, pad + extraPad)) continue;
         if (this._isNearAnyRamp(x, zOff, 10.0)) continue;
 
-        const rockChance =
-          mode === 'boulder_field' ? 0.68 : mode === 'dense_timber' ? 0.14 : 0.24;
-        const isRock = r2 < rockChance;
-        if (!spacing.canPlace(x, zOff, isRock ? 'rock' : 'tree')) continue;
-        spacing.add(x, zOff, isRock ? 'rock' : 'tree');
+        if (!spacing.canPlace(x, zOff, isRock ? 'rock' : 'tree', approxRadius)) continue;
 
         const y = this.terrain.getHeight(x, zOff);
+        const yaw = hash(z, i, 6) * Math.PI * 2;
 
         if (isRock) {
-          const scale =
-            mode === 'boulder_field' ? 1.8 + r1 * 2.8 : 1.4 + r1 * 1.9;
-          const mesh = new THREE.Mesh(this.rockGeo, this.rockMat);
-          mesh.position.set(x, y + scale * 0.45, zOff);
-          mesh.scale.set(scale * 1.25, scale * 0.95, scale);
-          mesh.rotation.set(r1 * 3, r2 * 6, r1 * 2);
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          this.scene.add(mesh);
-
-          if (this.graphicsMode === 'enhanced') {
-            this._addContactShadow(x, y, zOff, scale * 1.45);
-          }
+          const rock = this.props.createRock(propKind, scale, r1, r2, isEnhanced);
+          rock.mesh.position.set(x, y, zOff);
+          rock.mesh.rotation.y = yaw;
+          this.scene.add(rock.mesh);
+          spacing.add(x, zOff, 'rock', rock.radius);
 
           this.obstacles.push({
             type: 'rock',
             x,
             y,
             z: zOff,
-            radius: scale * 0.88,
-            height: scale * 1.15,
-            mesh,
+            radius: rock.radius,
+            height: rock.height,
+            mesh: rock.mesh,
           });
         } else {
-          const treeScale = 0.95 + r1 * 0.85;
-          const tree = this._createPineTree(treeScale, x, zOff);
-          tree.position.set(x, y - 1.15, zOff);
-          this.scene.add(tree);
+          const tree = this.props.createTree(propKind, scale, r1, r2, isEnhanced);
+          tree.mesh.position.set(x, y, zOff);
+          tree.mesh.rotation.order = 'YXZ';
+          tree.mesh.rotation.y = yaw;
+          const tiltScale = propKind === 'pine_stump' || propKind === 'mountain_juniper' ? 0.35 : 1.0;
+          tree.mesh.rotation.x = (hash(z, i, 7) - 0.5) * 0.11 * tiltScale;
+          tree.mesh.rotation.z = (hash(z, i, 8) - 0.5) * 0.11 * tiltScale;
+          this.scene.add(tree.mesh);
+          spacing.add(x, zOff, 'tree', tree.radius);
 
           this.obstacles.push({
             type: 'tree',
             x,
             y,
             z: zOff,
-            radius: 0.95,
-            height: 7.5 * treeScale,
-            mesh: tree,
+            radius: tree.radius,
+            height: tree.height,
+            mesh: tree.mesh,
           });
         }
+      }
+
+      // Non-blocking scenic ambient accents (drifts, ice shards, cairns, tiny juniper tufts)
+      for (let a = 0; a < ambientPerRow; a++) {
+        const ra1 = hash(z, a, 21);
+        const ra2 = hash(z, a, 22);
+        const ra3 = hash(z, a, 23);
+        const ra4 = hash(z, a, 24);
+        const offsetX = (ra1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.85);
+        const x = valleyX + offsetX;
+        const zOff = z + (ra2 - 0.5) * stepZ;
+
+        if (isInCorridor(x, zOff, pad + 0.5)) continue;
+        if (this._isNearAnyRamp(x, zOff, 10.5)) continue;
+
+        const ambKind = this._pickWeighted(ra3, profile.ambient);
+        const y = this.terrain.getHeight(x, zOff);
+        let mesh;
+        if (ambKind === 'mountain_juniper') {
+          const tuft = this.props.createTree('mountain_juniper', 0.42 + ra4 * 0.28, ra1, ra2, isEnhanced);
+          mesh = tuft.mesh;
+        } else {
+          const ambScale =
+            ambKind === 'powder_drift'
+              ? 0.9 + ra4 * 1.15
+              : ambKind === 'ice_shard_cluster'
+              ? 0.8 + ra4 * 0.95
+              : 0.85 + ra4 * 0.55;
+          mesh = this.props.createAmbientProp(ambKind, ambScale, ra1, ra2);
+        }
+        mesh.position.set(x, y, zOff);
+        mesh.rotation.y = ra4 * Math.PI * 2;
+        this.scene.add(mesh);
+        this.decorations.push({ z: zOff, mesh });
       }
     }
   }
@@ -3797,12 +4053,56 @@ export class SurfCourse {
 
   _scatterForest(zStart, zEnd) {
     const diff = this.getDifficultyAtZ((zStart + zEnd) * 0.5);
-    const stepZ = Math.max(9.5, 16.5 - diff * 5.5); // Starts spacious, gets progressively denser!
+    const stepZ = Math.max(7.6, 13.5 - diff * 4.5); // Starts spacious, gets progressively denser!
     const baseCount = this.map.treeDensity ?? 4;
-    const count = Math.min(10, Math.round(Math.max(2, baseCount - 1) + diff * 4.5));
+    const count = Math.min(14, Math.round(Math.max(3, baseCount) + diff * 6.0));
     const theme = this.map.obstacleTheme || 'alpine';
     const rampPad = Math.max(9.5, 14.0 - diff * 3.5);
     const spacing = this._makeSpacingGrid();
+    const isEnhanced = this.graphicsMode === 'enhanced';
+
+    const rockTable =
+      theme === 'canyon'
+        ? [
+            ['jagged_spire', 0.34],
+            ['slate_slab', 0.34],
+            ['boulder_cluster', 0.32],
+          ]
+        : theme === 'arctic'
+        ? [
+            ['glacial_erratic', 0.40],
+            ['jagged_spire', 0.25],
+            ['snow_drift_rock', 0.35],
+          ]
+        : [
+            ['granite_boulder', 0.30],
+            ['boulder_cluster', 0.28],
+            ['slate_slab', 0.22],
+            ['snow_drift_rock', 0.20],
+          ];
+    const treeTable =
+      theme === 'canyon'
+        ? [
+            ['tall_spruce', 0.26],
+            ['dead_snag', 0.26],
+            ['broad_fir', 0.24],
+            ['pine_stump', 0.12],
+            ['mountain_juniper', 0.12],
+          ]
+        : theme === 'arctic'
+        ? [
+            ['snow_hemlock', 0.44],
+            ['tall_spruce', 0.36],
+            ['dead_snag', 0.20],
+          ]
+        : [
+            ['tall_spruce', 0.30],
+            ['broad_fir', 0.24],
+            ['snow_hemlock', 0.22],
+            ['alpine_birch', 0.10],
+            ['dead_snag', 0.07],
+            ['pine_stump', 0.07],
+          ];
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
@@ -3812,6 +4112,10 @@ export class SurfCourse {
         const r1 = s1 - Math.floor(s1);
         const s2 = Math.sin(this.runSeed + z * 29.73 + i * 113.9) * 43758.5453;
         const r2 = s2 - Math.floor(s2);
+        const s3 = Math.sin(this.runSeed + z * 41.29 + i * 149.7) * 43758.5453;
+        const r3 = s3 - Math.floor(s3);
+        const s4 = Math.sin(this.runSeed + z * 53.17 + i * 197.3) * 43758.5453;
+        const r4 = s4 - Math.floor(s4);
 
         const offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.9);
         const x = valleyX + offsetX;
@@ -3822,7 +4126,6 @@ export class SurfCourse {
 
         const isRock = r2 > 0.76;
         if (!spacing.canPlace(x, zOff, isRock ? 'rock' : 'tree')) continue;
-        spacing.add(x, zOff, isRock ? 'rock' : 'tree');
 
         const y = this.terrain.getHeight(x, zOff);
 
@@ -3835,6 +4138,7 @@ export class SurfCourse {
           spire.rotation.y = r2 * Math.PI;
           spire.castShadow = true;
           this.scene.add(spire);
+          spacing.add(x, zOff, 'tree', 1.05 * scale);
 
           this.obstacles.push({
             type: 'crystal',
@@ -3854,6 +4158,7 @@ export class SurfCourse {
           spire.rotation.y = r2 * Math.PI;
           spire.castShadow = true;
           this.scene.add(spire);
+          spacing.add(x, zOff, 'tree', 1.0 * scale);
 
           this.obstacles.push({
             type: 'crystal',
@@ -3865,42 +4170,44 @@ export class SurfCourse {
             mesh: spire,
           });
         } else if (isRock) {
-          const scale = 1.4 + r1 * 1.9;
-          const mesh = new THREE.Mesh(this.rockGeo, this.rockMat);
-          mesh.position.set(x, y + scale * 0.45, zOff);
-          mesh.scale.set(scale * 1.2, scale * (theme === 'canyon' ? 1.4 : 0.85), scale);
-          mesh.rotation.set(r1 * 3, r2 * 6, r1 * 2);
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          this.scene.add(mesh);
-
-          if (this.graphicsMode === 'enhanced') {
-            this._addContactShadow(x, y, zOff, scale * 1.4);
-          }
+          const rockKind = this._pickWeighted(r3, rockTable);
+          const scale = this._rollRockScale(r4, theme === 'canyon');
+          const rock = this.props.createRock(rockKind, scale, r1, r2, isEnhanced);
+          rock.mesh.position.set(x, y, zOff);
+          rock.mesh.rotation.y = r3 * Math.PI * 2;
+          this.scene.add(rock.mesh);
+          spacing.add(x, zOff, 'rock', rock.radius);
 
           this.obstacles.push({
             type: 'rock',
             x,
             y,
             z: zOff,
-            radius: scale * 0.9,
-            height: scale * (theme === 'canyon' ? 1.6 : 1.1),
-            mesh,
+            radius: rock.radius,
+            height: rock.height,
+            mesh: rock.mesh,
           });
         } else {
-          const treeScale = 0.85 + r1 * 0.65;
-          const tree = this._createPineTree(treeScale, x, zOff);
-          tree.position.set(x, y - 1.15, zOff);
-          this.scene.add(tree);
+          const treeKind = this._pickWeighted(r3, treeTable);
+          const treeScale = this._rollTreeScale(r4, treeKind);
+          const tree = this.props.createTree(treeKind, treeScale, r1, r2, isEnhanced);
+          tree.mesh.position.set(x, y, zOff);
+          tree.mesh.rotation.order = 'YXZ';
+          tree.mesh.rotation.y = r3 * Math.PI * 2;
+          const tiltScale = treeKind === 'pine_stump' || treeKind === 'mountain_juniper' ? 0.35 : 1.0;
+          tree.mesh.rotation.x = (r1 - 0.5) * 0.11 * tiltScale;
+          tree.mesh.rotation.z = (r4 - 0.5) * 0.11 * tiltScale;
+          this.scene.add(tree.mesh);
+          spacing.add(x, zOff, 'tree', tree.radius);
 
           this.obstacles.push({
             type: 'tree',
             x,
             y,
             z: zOff,
-            radius: 0.95,
-            height: 7.5 * treeScale,
-            mesh: tree,
+            radius: tree.radius,
+            height: tree.height,
+            mesh: tree.mesh,
           });
         }
       }
