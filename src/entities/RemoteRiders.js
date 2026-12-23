@@ -542,9 +542,17 @@ export class RemoteRiders {
     entry.spinout = nextSpinout;
 
     const fp = entry.fakePhysics;
-    fp.state = typeof snapshot.state === 'string' ? snapshot.state : 'RIDING';
+    const rawState = typeof snapshot.state === 'string' ? snapshot.state : 'RIDING';
+    // Normalize legacy 'AIR' state name to 'AIRBORNE' so RiderMesh animates properly
+    fp.state = rawState === 'AIR' ? 'AIRBORNE' : rawState;
     fp.crashed = Boolean(snapshot.crashed);
-    fp.isGrabbing = Boolean(snapshot.isGrabbing);
+    // Only allow aerial grab/flip poses while genuinely airborne
+    const isAirborne = fp.state === 'AIRBORNE';
+    fp.isGrabbing = isAirborne && Boolean(snapshot.isGrabbing);
+    if (!isAirborne) {
+      entry.targetFlipAngle = 0;
+      fp.trickFlipAngle = 0;
+    }
 
     // Snap cleanly on first packet or large respawn jump
     if (!entry.hasState || fp.pos.distanceToSquared(entry.targetPos) > SNAP_DISTANCE_SQ) {
@@ -553,7 +561,9 @@ export class RemoteRiders {
       fp.railYaw = entry.targetRailYaw;
       fp.carveLean = entry.targetCarveLean;
       fp.tuckAmount = entry.targetTuckAmount;
-      fp.trickFlipAngle = entry.targetFlipAngle;
+      fp.trickFlipAngle = isAirborne ? entry.targetFlipAngle : 0;
+      entry.spinoutAngle = 0;
+      entry.riderMesh.root.rotation.set(0, 0, 0);
       entry.hasState = true;
       entry.riderMesh.root.visible = true;
       entry.nameplate.visible = true;
@@ -586,6 +596,24 @@ export class RemoteRiders {
         fp.pos.lerp(this._extrapolatedPos, posAlpha);
       }
 
+      // Safety decay on stale packets (> 0.45s without update) so lagging rivals never freeze mid-trick
+      if (entry.timeSincePacket > 0.45) {
+        fp.isGrabbing = false;
+        entry.targetFlipAngle = 0;
+        entry.targetCarveLean *= Math.exp(-6 * safeDt);
+        entry.targetTuckAmount *= Math.exp(-6 * safeDt);
+        if (entry.timeSincePacket > 0.9) {
+          entry.spinout = false;
+          entry.spinoutAngle = 0;
+        }
+      }
+
+      if (fp.state !== 'AIRBORNE') {
+        entry.targetFlipAngle = 0;
+        fp.trickFlipAngle = 0;
+        fp.isGrabbing = false;
+      }
+
       fp.yaw = lerpAngle(fp.yaw, entry.targetYaw, rotAlpha);
       fp.railYaw = lerpAngle(fp.railYaw, entry.targetRailYaw, rotAlpha);
       fp.carveLean += (entry.targetCarveLean - fp.carveLean) * rotAlpha;
@@ -600,11 +628,17 @@ export class RemoteRiders {
 
       entry.riderMesh.update(fp, safeDt);
 
-      // Spinout wobble layered visually on root yaw without corrupting interpolated fp.yaw
+      // Spinout wobble layered cleanly on root rotation (NEVER accumulate with +=, always reset when done!)
       if (entry.spinout) {
-        entry.spinoutAngle += safeDt * 18;
-        entry.riderMesh.root.rotation.y += entry.spinoutAngle;
-        entry.riderMesh.root.rotation.z += Math.sin(t * 22 + entry.fxPhase) * 0.24;
+        entry.spinoutAngle = (entry.spinoutAngle + safeDt * 14) % (Math.PI * 2);
+        entry.riderMesh.root.rotation.set(0, entry.spinoutAngle, Math.sin(t * 22 + entry.fxPhase) * 0.24);
+      } else if (
+        entry.riderMesh.root.rotation.x !== 0 ||
+        entry.riderMesh.root.rotation.y !== 0 ||
+        entry.riderMesh.root.rotation.z !== 0
+      ) {
+        entry.spinoutAngle = 0;
+        entry.riderMesh.root.rotation.set(0, 0, 0);
       }
 
       // Ice Shield bubble FX

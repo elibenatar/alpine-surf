@@ -421,9 +421,10 @@ export class RiderMesh {
     // 4. Articulated limbs: crouch compression, speed tuck, surf balance, dedicated RAIL GRIND pose, & aerial grabs!
     const { body, torsoGroup, armL, armR, skiL, skiR, boardGroup, headGroup } = this.parts;
 
+    const isGrabbing = Boolean(physics.isGrabbing && physics.state === 'AIRBORNE');
     const grindCrouch = isGrinding ? 0.18 + Math.sin(this._grindTime * 11) * 0.025 : 0;
     const tuckCrouch = Math.max(0, physics.tuckAmount || 0) * 0.24;
-    const crouch = physics.crouchBounce * 0.22 + (physics.isGrabbing ? 0.26 : 0) + grindCrouch + tuckCrouch;
+    const crouch = physics.crouchBounce * 0.22 + (isGrabbing ? 0.26 : 0) + grindCrouch + tuckCrouch;
     body.position.y = -crouch;
 
     // Dynamic balance wobble + player A/D counter-balance sway on upper torso during rail grinds
@@ -437,7 +438,7 @@ export class RiderMesh {
       torsoGroup.rotation.x = -0.14 + balanceSway * 0.85;
       torsoGroup.rotation.z = grindSide * 0.08 + Math.sin(this._grindTime * 7.5) * 0.07;
     } else {
-      torsoGroup.rotation.x = tuckPitch - (physics.isGrabbing ? 0.45 : 0) - (isGrinding ? 0.16 : 0);
+      torsoGroup.rotation.x = tuckPitch - (isGrabbing ? 0.45 : 0) - (isGrinding ? 0.16 : 0);
       torsoGroup.rotation.z = balanceSway;
     }
 
@@ -461,7 +462,7 @@ export class RiderMesh {
         // Note: armL hangs from -X shoulder so negative Z raises OUT left; armR positive Z raises OUT right.
         armL.rotation.set(0.18 + balanceSway * 0.5, 0, -1.32 + balanceSway * 1.1);
         armR.rotation.set(-0.18 - balanceSway * 0.5, 0, 1.32 + balanceSway * 1.1);
-      } else if (physics.isGrabbing) {
+      } else if (isGrabbing) {
         // Reach down to grab board edge!
         armL.rotation.set(0.7, 0, -0.35);
         armR.rotation.set(0.9, 0, 0.45);
@@ -483,7 +484,7 @@ export class RiderMesh {
         skiR.rotation.set(0, 0, 0);
         armL.rotation.set(0.14 + balanceSway * 0.55, 0, -1.28 + balanceSway * 1.1);
         armR.rotation.set(-0.14 - balanceSway * 0.55, 0, 1.28 + balanceSway * 1.1);
-      } else if (physics.isGrabbing) {
+      } else if (isGrabbing) {
         // Crossed twin-tips or Spread Eagle grab!
         const isSpread = physics.activeGrabName === 'SPREAD EAGLE';
         if (isSpread) {

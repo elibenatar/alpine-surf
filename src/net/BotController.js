@@ -503,14 +503,9 @@ export class BotController {
           const t = 1 - Math.max(0, bot.jumpTimer / bot.jumpDuration);
           const arc = 4 * t * (1 - t); // Smooth parabola 0 -> 1 -> 0
           baseY += arc * bot.jumpHeight;
-          bot.state = 'AIR';
-          if (bot.willFlip) {
-            bot.flipAngle = t * Math.PI * 2;
-            bot.isGrabbing = t > 0.2 && t < 0.78;
-          } else {
-            bot.flipAngle = 0;
-            bot.isGrabbing = t > 0.25 && t < 0.75;
-          }
+          bot.state = 'AIRBORNE';
+          bot.flipAngle = 0;
+          bot.isGrabbing = t > 0.25 && t < 0.72;
           if (bot.jumpTimer <= 0) {
             bot.jumpTimer = 0;
             bot.flipAngle = 0;
@@ -526,7 +521,7 @@ export class BotController {
             bot.jumpDuration = 0.85 + this._rng() * 0.45;
             bot.jumpTimer = bot.jumpDuration;
             bot.jumpHeight = 3.2 + this._rng() * 2.8;
-            bot.willFlip = this._rng() < 0.55;
+            bot.willFlip = false;
           }
         }
       } else {
@@ -539,7 +534,9 @@ export class BotController {
       if (bot.rocketTimer > 0) {
         const easeOut = Math.min(1, bot.rocketTimer / 0.65);
         baseY += 2.0 + easeOut * 5.2;
-        bot.state = 'AIR';
+        bot.state = 'AIRBORNE';
+        bot.flipAngle = 0;
+        bot.isGrabbing = false;
       }
       bot.y = baseY;
 
