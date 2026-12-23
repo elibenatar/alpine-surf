@@ -225,6 +225,14 @@ vec3 _spkHash33( vec3 p3 ) {
     if (theme === 1) {
       rollMul = 1 - 0.7 * ss(16, 6, ad);
       add = ss(14, 26, ad) * 2.4 * ss(hw, 22, ad);
+    } else if (theme === 2) {
+      // BOULDER RUN: Raised central granite spine ridge dividing twin carved backcountry chutes + stepped ledges
+      const spine = Math.exp(-Math.pow(ad / 9.2, 2)) * 4.2;
+      const chute = -Math.exp(-Math.pow((ad - 20.5) / 8.5, 2)) * 1.9;
+      const outerBank = ss(28, 44, ad) * 3.2 * ss(hw * 0.96, 46, ad);
+      const terrace = Math.sin(z * 0.042) * 0.78 + Math.cos(z * 0.019 + dx * 0.03) * 0.48;
+      add = spine + chute + outerBank + terrace;
+      rollMul = 0.62;
     } else if (theme === 3) {
       // Sculpted Olympic Superpipe cross-section:
       // Glassy flat bottom trough (|dx| <= 10.5m) -> steep U-curve transition (10.5..28.5m) -> elevated flat deck (>28.5m)

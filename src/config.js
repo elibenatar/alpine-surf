@@ -208,7 +208,7 @@ export const GAUNTLET_CHUNKS = {
   downhill: [
     { idx: 0, id: 'timberline', name: 'TIMBERLINE GLADES', icon: '🌲', desc: 'Dense pines, flagged trail & side-path logs' },
     { idx: 1, id: 'terrain_park', name: 'TERRAIN PARK', icon: '🏂', desc: 'All 8 rail shapes, twin & staggered combos & kickers' },
-    { idx: 2, id: 'boulder_run', name: 'BOULDER RUN', icon: '🪨', desc: 'Avalanche boulders & split dual lines' },
+    { idx: 2, id: 'boulder_run', name: 'BOULDER RUN', icon: '🪨', desc: 'Sculpted rock ridge, boulder-gap jumps, chute berms & avalanche logs' },
     { idx: 3, id: 'halfpipe_canyon', name: 'HALFPIPE CANYON', icon: '🛹', desc: 'Sculpted superpipe, twin surf walls, lip rings & coping rails' },
     { idx: 4, id: 'glacier_moguls', name: 'GLACIER MOGULS', icon: '🧊', desc: 'Icy mogul rollers, bump kickers & ice shards' },
     { idx: 5, id: 'mega_airline', name: 'MEGA AIRLINE', icon: '🚀', desc: 'Championship big-air jump line & stacked rings' },

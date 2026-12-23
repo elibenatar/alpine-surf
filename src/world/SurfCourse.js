@@ -1562,76 +1562,238 @@ export class SurfCourse {
         diff,
       });
     } else if (downhillThemeIdx === 2) {
-      // 2: BOULDER RUN — Granite avalanche field + split dual flagged trails + timber logs!
+      // 2: BOULDER RUN — Sculpted central granite spine, Left Big-Air Boulder Gaps vs Right Technical Rockslide Chute!
+      const isEnhanced = this.graphicsMode === 'enhanced';
+      const chordRot = (z, len) => {
+        const vx0 = this.terrain.getValleyCenterX(z);
+        const vx1 = this.terrain.getValleyCenterX(z - len);
+        return Math.atan2(-(vx1 - vx0), len);
+      };
+
+      const placed = [];
+      const isFree = (startZ, endZ, x, halfW, zGap = 14) => {
+        for (let i = 0; i < placed.length; i++) {
+          const p = placed[i];
+          if (startZ + zGap > p.endZ && endZ - zGap < p.startZ && Math.abs(x - p.x) < halfW + p.halfW + 3) {
+            return false;
+          }
+        }
+        return true;
+      };
+      const reserve = (startZ, endZ, x, halfW) => placed.push({ startZ, endZ, x, halfW });
+
+      // Build asymmetric dual trails around the sculpted central granite spine:
+      // LEFT ("Boulder Gap Line"): faster, straighter high line built for soaring over rockslide clusters
+      // RIGHT ("Rockslide Chute"): tighter sweeping S-carve chute with banked berms & avalanche timber logs
       const leftTrail = [];
       const rightTrail = [];
-      const gateStep = Math.round(46 - diff * 8);
-      const gateHalfL = Math.max(4.8, 7.0 - diff * 1.8);
-      const gateHalfR = Math.max(5.2, 7.6 - diff * 1.9);
-      const swing = this._makeSwing(rand, 11, 5 + diff * 4, 0.009);
-      for (let d = safeStart; d <= playLen - 24; d += gateStep + Math.round((rand(d + 61) - 0.5) * gateStep * 0.35)) {
+      const gateStep = Math.round(54 - diff * 8);
+      const gateHalfL = Math.max(5.6, 7.6 - diff * 1.4);
+      const gateHalfR = Math.max(4.8, 6.4 - diff * 1.5);
+      const chuteSwing = this._makeSwing(rand, 6.2, 3.2 + diff * 2.5, 0.015);
+      const gateDefs = [];
+
+      for (let d = safeStart; d <= playLen - 28; d += gateStep) {
         const gz = zStart - d;
         const valleyX = this.terrain.getValleyCenterX(gz);
-        const splitEnv = Math.sin(((d - safeStart) / Math.max(1, playLen - 24 - safeStart)) * Math.PI);
-        const spread = 11 + splitEnv * (11 + diff * 6);
-        const sw = swing(d);
-        const lx = this._canyonClampX(valleyX - spread + sw + (rand(d + 2) - 0.5) * 4, gz);
-        const rx = this._canyonClampX(valleyX + spread + sw + (rand(d + 7) - 0.5) * 4, gz);
+        const splitEnv = Math.sin(((d - safeStart) / Math.max(1, playLen - 28 - safeStart)) * Math.PI);
+        const leftSpread = 15.5 + splitEnv * 7.5;
+        const rightSpread = 15.5 + splitEnv * (8.5 + diff * 3.0);
+
+        const lx = this._canyonClampX(valleyX - leftSpread + Math.sin(d * 0.012 + rand(5) * 6) * 2.8, gz);
+        const rx = this._canyonClampX(valleyX + rightSpread + chuteSwing(d) * splitEnv, gz);
         leftTrail.push({ x: lx, z: gz, halfWidth: gateHalfL });
         rightTrail.push({ x: rx, z: gz, halfWidth: gateHalfR });
-        this._addSlalomGate(lx, gz, true, gateHalfL);
-        this._addSlalomGate(rx, gz, false, gateHalfR);
+        gateDefs.push({ gz, lx, rx });
       }
       this._addTrailRibbon(leftTrail);
       this._addTrailRibbon(rightTrail);
       trailCorridors.push(leftTrail, rightTrail);
 
-      let bIdx = 0;
-      for (let d = 140; d <= playLen - 95; d += 185) {
+      // 1. LEFT LINE — Signature "Boulder-Gap Kickers": smooth launch ramp -> soar over hero granite cluster -> clear landing!
+      let gapIdx = 0;
+      for (let d = 96; d <= playLen - 115; d += 150 + Math.floor(rand(d + 11) * 24)) {
         const kz = zStart - d;
-        const rot = -this.terrain.getValleySlopeX(kz) * 0.72;
-        if (bIdx % 2 === 0) {
-          const kx = this._sampleTrailX(leftTrail, kz);
+        const kx = this._sampleTrailX(leftTrail, kz);
+        const len = 20;
+        const hw = Math.max(5.6, 6.8 - diff * 0.9);
+        const rot = chordRot(kz, len + 26);
+        const sinR = Math.sin(rot);
+        const cosR = Math.cos(rot);
+
+        if (isFree(kz, kz - len - 32, kx, hw, 18)) {
           this._addRamp({
             type: 'kicker',
             x: kx,
             z: kz,
-            length: 18,
-            halfWidth: Math.max(5.2, 6.6 - diff * 1.2),
-            peakHeight: 5.4,
+            length: len,
+            halfWidth: hw,
+            peakHeight: 5.9 + (gapIdx % 2) * 0.5,
             elevOffset: -0.3,
             rotY: rot,
-            lipLift: 0,
+            lipLift: 0.55,
           });
-          this._addRing(kx, this.terrain.getHeight(kx, kz - 24) + 9.5, kz - 24);
-        } else {
-          const rx = this._sampleTrailX(rightTrail, kz);
-          const pick = rand(d + 29);
-          if (pick > 0.68) {
-            this._addRail({
-              type: 'steel',
-              shape: pick > 0.84 ? 'battleship' : 'rainbow',
-              colorVariant: pick > 0.84 ? 'mint' : 'magenta',
-              x: rx,
-              z: kz,
-              length: 26 + Math.round(rand(d + 13) * 8),
-              height: 1.15,
-              rotY: rot,
-            });
-          } else {
+          reserve(kz + 6, kz - len - 36, kx, hw + 2);
+
+          // 2 stacked golden rings aligned along the EXACT rotated flight arc over the boulder gap!
+          for (let r = 0; r < 2; r++) {
+            const dist = len + 8 + r * 9;
+            const ringX = kx - sinR * dist;
+            const ringZ = kz - cosR * dist;
+            const ringY = this.terrain.getHeight(ringX, ringZ) + 10.2 + r * 2.2;
+            this._addRing(ringX, ringY, ringZ);
+          }
+
+          // Hero visual granite boulder cluster nestled cleanly in the jump dead-zone beneath your flight arc!
+          const gapDist = len + 10.5;
+          const bx = kx - sinR * gapDist;
+          const bz = kz - cosR * gapDist;
+          const by = this.terrain.getHeight(bx, bz);
+          const gapRock = this.props.createRock(
+            gapIdx % 2 === 0 ? 'boulder_cluster' : 'granite_boulder',
+            1.75 + rand(d + 33) * 0.45,
+            rand(d + 3),
+            rand(d + 9),
+            isEnhanced
+          );
+          gapRock.mesh.position.set(bx, by - 0.15, bz);
+          gapRock.mesh.rotation.y = rand(d + 17) * Math.PI * 2;
+          gapRock.mesh.updateMatrix();
+          gapRock.mesh.matrixAutoUpdate = false;
+          this.scene.add(gapRock.mesh);
+          this.decorations.push({ z: bz, mesh: gapRock.mesh });
+        }
+        gapIdx++;
+      }
+
+      // 2. RIGHT LINE — Technical Rockslide Chute: alternating Avalanche Timber Log Bridges & Banked Rock-Side Surf Berms!
+      let chuteIdx = 0;
+      for (let d = 124; d <= playLen - 110; d += 148 + Math.floor(rand(d + 27) * 26)) {
+        const rz = zStart - d;
+        const rx = this._sampleTrailX(rightTrail, rz);
+
+        if (chuteIdx % 2 === 0) {
+          // Avalanche-felled weathered timber log wedged cleanly along the rockslide chute
+          const logLen = 20 + Math.round(rand(d + 5) * 10);
+          const rot = chordRot(rz, logLen);
+          if (isFree(rz, rz - logLen, rx, 5.5, 16)) {
             this._addRail({
               type: 'log',
-              shape: pick > 0.34 ? 'c_rail' : 'straight',
+              shape: rand(d + 29) > 0.42 ? 'c_rail' : 'straight',
               curveDir: rand(d + 19) > 0.5 ? 1 : -1,
               x: rx,
-              z: kz,
-              length: 16 + Math.round(rand(d + 5) * 14),
+              z: rz,
+              length: logLen,
               height: 1.05,
               rotY: rot,
             });
+            reserve(rz + 8, rz - logLen - 14, rx, 6.0);
+
+            // Frame the log's outer rockslide shoulder with a decorative flanking boulder (well off the rail!)
+            const flankX = rx + 6.4;
+            const flankZ = rz - logLen * 0.45;
+            const flankRock = this.props.createRock('slate_slab', 1.55, rand(d + 41), rand(d + 43), isEnhanced);
+            flankRock.mesh.position.set(flankX, this.terrain.getHeight(flankX, flankZ), flankZ);
+            flankRock.mesh.rotation.y = rot + 0.5;
+            flankRock.mesh.updateMatrix();
+            flankRock.mesh.matrixAutoUpdate = false;
+            this.scene.add(flankRock.mesh);
+            this.decorations.push({ z: flankZ, mesh: flankRock.mesh });
+          }
+        } else {
+          // Natural Rock-Side Banked Surf Berm hugging the right outer rim (inward-facing 'left_ramp'!)
+          const bermLen = 44 + Math.floor(rand(d + 47) * 12);
+          const bermHalfW = 8.2;
+          const bx = this._canyonClampX(rx + 10.5, rz);
+          const rot = chordRot(rz, bermLen);
+          const toeY = this.terrain.getHeight(bx - bermHalfW, rz);
+          const wallY = this.terrain.getHeight(bx, rz);
+          const elevOffset = (toeY - wallY) + 0.05;
+          if (isFree(rz, rz - bermLen, bx, bermHalfW, 18)) {
+            const ramp = this._addRamp({
+              type: 'left_ramp',
+              x: bx,
+              z: rz,
+              length: bermLen,
+              halfWidth: bermHalfW,
+              peakHeight: 8.4,
+              elevOffset,
+              rotY: rot,
+              lipLift: 0.95,
+            });
+            if (ramp) {
+              reserve(rz, rz - bermLen, bx, bermHalfW);
+              const uRing = bermLen * 0.65;
+              const ringX = ramp.x - 1.2 * ramp.cosY - uRing * ramp.sinY;
+              const ringZ = ramp.z + 1.2 * ramp.sinY - uRing * ramp.cosY;
+              const lipY = this._evalRampSurfaceY(ramp, 0, uRing);
+              this._addRing(ringX, lipY + 4.0, ringZ);
+            }
           }
         }
-        bIdx++;
+        chuteIdx++;
+      }
+
+      // Place slalom gates ONLY where they don't collide with a kicker, log, or boulder gap!
+      for (let i = 0; i < gateDefs.length; i++) {
+        const g = gateDefs[i];
+        const leftClear = isFree(g.gz + 6, g.gz - 6, g.lx, gateHalfL * 0.7, 6);
+        const rightClear = isFree(g.gz + 6, g.gz - 6, g.rx, gateHalfR * 0.7, 6);
+        if (leftClear) this._addSlalomGate(g.lx, g.gz, true, gateHalfL);
+        if (rightClear) this._addSlalomGate(g.rx, g.gz, false, gateHalfR);
+      }
+
+      // 3. Signature Central Granite Spine Monoliths (sculpted divider between Left Gap Line & Right Chute!)
+      const spineKinds = ['boulder_cluster', 'jagged_spire', 'granite_boulder', 'slate_slab'];
+      for (let d = 78; d <= playLen - 72; d += 36 + Math.floor(rand(d + 71) * 14)) {
+        const sz = zStart - d;
+        const splitEnv = Math.sin(((d - safeStart) / Math.max(1, playLen - 28 - safeStart)) * Math.PI);
+        if (splitEnv < 0.28) continue;
+        const svx = this.terrain.getValleyCenterX(sz) + (rand(d + 73) - 0.5) * 4.5;
+        // Never intrude into either trail corridor or ramp!
+        if (
+          this._minDistToTrail(leftTrail, svx, sz) < 10.5 ||
+          this._minDistToTrail(rightTrail, svx, sz) < 10.5 ||
+          this._isNearAnyRamp(svx, sz, 9.0)
+        ) {
+          continue;
+        }
+        const kind = spineKinds[Math.floor(rand(d + 79) * spineKinds.length)];
+        const sc = 1.9 + rand(d + 83) * 0.75;
+        const monolith = this.props.createRock(kind, sc, rand(d + 89), rand(d + 97), isEnhanced);
+        const sy = this.terrain.getHeight(svx, sz);
+        monolith.mesh.position.set(svx, sy, sz);
+        monolith.mesh.rotation.y = rand(d + 101) * Math.PI * 2;
+        monolith.mesh.updateMatrix();
+        monolith.mesh.matrixAutoUpdate = false;
+        this.scene.add(monolith.mesh);
+        this.obstacles.push({
+          type: 'rock',
+          x: svx,
+          y: sy,
+          z: sz,
+          radius: monolith.radius,
+          height: monolith.height,
+          mesh: monolith.mesh,
+        });
+      }
+
+      // 4. Iconic Monumental Leaning Rock Gateway Spires framing the canyon at 2 scenic landmarks (wide outer clearance!)
+      for (const frac of [0.18, 0.60]) {
+        const gz = zStart - Math.round(playLen * frac);
+        const gvx = this.terrain.getValleyCenterX(gz);
+        for (const side of [-1, 1]) {
+          const px = gvx + side * 34.5;
+          if (this._isNearAnyRamp(px, gz, 10.0)) continue;
+          const spire = this.props.createRock('jagged_spire', 3.1, rand(gz + side), rand(gz + 7), isEnhanced);
+          const py = this.terrain.getHeight(px, gz);
+          spire.mesh.position.set(px, py - 0.4, gz);
+          spire.mesh.rotation.set(0, side > 0 ? 0.6 : -0.6, side * 0.24); // lean dramatically inward like a rock arch!
+          spire.mesh.updateMatrix();
+          spire.mesh.matrixAutoUpdate = false;
+          this.scene.add(spire.mesh);
+          this.decorations.push({ z: gz, mesh: spire.mesh });
+        }
       }
 
       this._scatterTerrainStage(zStart - 16, zPlayEnd, trailCorridors, {
