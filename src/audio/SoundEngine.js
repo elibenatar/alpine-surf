@@ -3,6 +3,7 @@
  * - Dynamic wind rush scaling with speed
  * - Snow carving edge hiss
  * - Crystalline ice-glide harmonic shimmer while CS-surfing a ramp
+ * - Layered avalanche sub-bass rumble & churning powder roar
  * - Musical trick chimes, surf catch cues, ring boosts, and crash thud
  */
 export class SoundEngine {
@@ -18,6 +19,20 @@ export class SoundEngine {
     this.surfGain = null;
     this.surfOsc1 = null;
     this.surfOsc2 = null;
+
+    this.avalancheRumbleGain = null;
+    this.avalancheRumbleFilter = null;
+    this.avalancheSubGain = null;
+    this.avalancheSubOsc = null;
+    this.avalancheRoarGain = null;
+    this.avalancheRoarFilter = null;
+    this.avalancheLfoFreq = null;
+    this.avalancheLfoGain = null;
+    this.avalancheLfoRoar = null;
+    this.avalancheLfoFreqDepth = null;
+    this.avalancheLfoGainDepth = null;
+    this.avalancheLfoRoarDepth = null;
+    this.avalancheLfoRoarFreqDepth = null;
   }
 
   init() {
@@ -96,6 +111,141 @@ export class SoundEngine {
     this.surfOsc1.start();
     this.surfOsc2.start();
 
+    // Reusable 4-second seamless brown noise buffer for avalanche rumble & roar
+    const brownLen = this.ctx.sampleRate * 4;
+    const fadeLen = Math.min(Math.floor(this.ctx.sampleRate * 0.18), Math.floor(brownLen / 4));
+    const rawBrown = new Float32Array(brownLen + fadeLen);
+    let lastOut = 0.0;
+    for (let i = 0; i < rawBrown.length; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.028 * white) / 1.028;
+      rawBrown[i] = lastOut;
+    }
+
+    const brownBuf = this.ctx.createBuffer(1, brownLen, this.ctx.sampleRate);
+    const bData = brownBuf.getChannelData(0);
+    let mean = 0;
+    for (let i = 0; i < brownLen; i++) {
+      if (i < fadeLen) {
+        const t = i / fadeLen;
+        bData[i] = rawBrown[i] * t + rawBrown[brownLen + i] * (1 - t);
+      } else {
+        bData[i] = rawBrown[i];
+      }
+      mean += bData[i];
+    }
+    mean /= brownLen;
+    let maxAbs = 0;
+    for (let i = 0; i < brownLen; i++) {
+      bData[i] -= mean;
+      const a = Math.abs(bData[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+    const norm = maxAbs > 0 ? 0.85 / maxAbs : 1;
+    for (let i = 0; i < brownLen; i++) {
+      bData[i] *= norm;
+    }
+
+    // 4. Avalanche Layer A — Sub-Bass Rumble (lowpass brown noise + deep 46 Hz sub)
+    const rumbleSrc = this.ctx.createBufferSource();
+    rumbleSrc.buffer = brownBuf;
+    rumbleSrc.loop = true;
+
+    this.avalancheRumbleFilter = this.ctx.createBiquadFilter();
+    this.avalancheRumbleFilter.type = 'lowpass';
+    this.avalancheRumbleFilter.frequency.value = 70;
+    this.avalancheRumbleFilter.Q.value = 0.85;
+
+    const rumbleModGain = this.ctx.createGain();
+    rumbleModGain.gain.value = 1.0;
+
+    this.avalancheRumbleGain = this.ctx.createGain();
+    this.avalancheRumbleGain.gain.value = 0.0;
+
+    rumbleSrc.connect(this.avalancheRumbleFilter);
+    this.avalancheRumbleFilter.connect(rumbleModGain);
+    rumbleModGain.connect(this.avalancheRumbleGain);
+    this.avalancheRumbleGain.connect(this.masterGain);
+
+    this.avalancheSubOsc = this.ctx.createOscillator();
+    this.avalancheSubOsc.type = 'sine';
+    this.avalancheSubOsc.frequency.value = 46;
+
+    this.avalancheSubGain = this.ctx.createGain();
+    this.avalancheSubGain.gain.value = 0.0;
+
+    this.avalancheSubOsc.connect(this.avalancheSubGain);
+    this.avalancheSubGain.connect(this.masterGain);
+
+    // 5. Avalanche Layer B — Churning Powder Roar (bandpass brown + hint of white grit)
+    const roarBrownSrc = this.ctx.createBufferSource();
+    roarBrownSrc.buffer = brownBuf;
+    roarBrownSrc.loop = true;
+    const roarBrownMix = this.ctx.createGain();
+    roarBrownMix.gain.value = 0.85;
+
+    const roarWhiteSrc = this.ctx.createBufferSource();
+    roarWhiteSrc.buffer = noiseBuf;
+    roarWhiteSrc.loop = true;
+    const roarWhiteMix = this.ctx.createGain();
+    roarWhiteMix.gain.value = 0.22;
+
+    this.avalancheRoarFilter = this.ctx.createBiquadFilter();
+    this.avalancheRoarFilter.type = 'bandpass';
+    this.avalancheRoarFilter.frequency.value = 340;
+    this.avalancheRoarFilter.Q.value = 0.7;
+
+    const roarModGain = this.ctx.createGain();
+    roarModGain.gain.value = 1.0;
+
+    this.avalancheRoarGain = this.ctx.createGain();
+    this.avalancheRoarGain.gain.value = 0.0;
+
+    roarBrownSrc.connect(roarBrownMix);
+    roarWhiteSrc.connect(roarWhiteMix);
+    roarBrownMix.connect(this.avalancheRoarFilter);
+    roarWhiteMix.connect(this.avalancheRoarFilter);
+    this.avalancheRoarFilter.connect(roarModGain);
+    roarModGain.connect(this.avalancheRoarGain);
+    this.avalancheRoarGain.connect(this.masterGain);
+
+    // Slow turbulent LFOs (0.35–0.7 Hz) for organic surging rumble & roar
+    this.avalancheLfoFreq = this.ctx.createOscillator();
+    this.avalancheLfoFreq.type = 'sine';
+    this.avalancheLfoFreq.frequency.value = 0.42;
+    this.avalancheLfoFreqDepth = this.ctx.createGain();
+    this.avalancheLfoFreqDepth.gain.value = 14;
+    this.avalancheLfoFreq.connect(this.avalancheLfoFreqDepth);
+    this.avalancheLfoFreqDepth.connect(this.avalancheRumbleFilter.frequency);
+
+    this.avalancheLfoGain = this.ctx.createOscillator();
+    this.avalancheLfoGain.type = 'triangle';
+    this.avalancheLfoGain.frequency.value = 0.54;
+    this.avalancheLfoGainDepth = this.ctx.createGain();
+    this.avalancheLfoGainDepth.gain.value = 0.22;
+    this.avalancheLfoGain.connect(this.avalancheLfoGainDepth);
+    this.avalancheLfoGainDepth.connect(rumbleModGain.gain);
+
+    this.avalancheLfoRoar = this.ctx.createOscillator();
+    this.avalancheLfoRoar.type = 'sine';
+    this.avalancheLfoRoar.frequency.value = 0.63;
+    this.avalancheLfoRoarDepth = this.ctx.createGain();
+    this.avalancheLfoRoarDepth.gain.value = 0.24;
+    this.avalancheLfoRoarFreqDepth = this.ctx.createGain();
+    this.avalancheLfoRoarFreqDepth.gain.value = 42;
+    this.avalancheLfoRoar.connect(this.avalancheLfoRoarDepth);
+    this.avalancheLfoRoarDepth.connect(roarModGain.gain);
+    this.avalancheLfoRoar.connect(this.avalancheLfoRoarFreqDepth);
+    this.avalancheLfoRoarFreqDepth.connect(this.avalancheRoarFilter.frequency);
+
+    rumbleSrc.start(0, 0);
+    roarBrownSrc.start(0, 1.7);
+    roarWhiteSrc.start(0, 0.6);
+    this.avalancheSubOsc.start();
+    this.avalancheLfoFreq.start();
+    this.avalancheLfoGain.start();
+    this.avalancheLfoRoar.start();
+
     this.initialized = true;
   }
 
@@ -106,16 +256,80 @@ export class SoundEngine {
     }
   }
 
-  updateContinuous(physics, isPlaying) {
+  _silenceAvalanche(now, tau = 0.14) {
+    if (!this.avalancheRumbleGain) return;
+    this.avalancheRumbleGain.gain.setTargetAtTime(0.0, now, tau);
+    this.avalancheSubGain.gain.setTargetAtTime(0.0, now, tau);
+    this.avalancheRoarGain.gain.setTargetAtTime(0.0, now, tau);
+  }
+
+  _updateAvalanche(intensity, now, tau = 0.16) {
+    if (!this.avalancheRumbleGain) return;
+    const clamped = Math.max(0, Math.min(1, intensity));
+    const surge = Math.max(0, (clamped - 0.55) / 0.45);
+
+    // Layer A: Sub-Bass Rumble (55–115 Hz lowpass + quiet 46 Hz sub sine)
+    const rumbleCutoff = 55 + clamped * 45 + surge * 15;
+    const rumbleGain = 0.035 + Math.pow(clamped, 1.35) * 0.22 + surge * 0.065;
+    const subGain = 0.014 + Math.pow(clamped, 1.45) * 0.068 + surge * 0.022;
+    this.avalancheRumbleFilter.frequency.setTargetAtTime(rumbleCutoff, now, tau);
+    this.avalancheRumbleGain.gain.setTargetAtTime(rumbleGain, now, tau);
+    this.avalancheSubOsc.frequency.setTargetAtTime(46 + surge * 2.5, now, tau);
+    this.avalancheSubGain.gain.setTargetAtTime(subGain, now, tau);
+
+    // Layer B: Churning Powder Roar (260–540 Hz bandpass, Q ~0.7)
+    const roarCutoff = 260 + clamped * 190 + surge * 90;
+    const roarGain = 0.012 + Math.pow(clamped, 1.65) * 0.18 + surge * 0.128;
+    this.avalancheRoarFilter.frequency.setTargetAtTime(roarCutoff, now, tau);
+    this.avalancheRoarGain.gain.setTargetAtTime(roarGain, now, tau);
+
+    // Modulate turbulent LFO speed & depth smoothly (0.35–0.7 Hz)
+    this.avalancheLfoFreq.frequency.setTargetAtTime(0.36 + clamped * 0.16, now, 0.25);
+    this.avalancheLfoGain.frequency.setTargetAtTime(0.46 + clamped * 0.2, now, 0.25);
+    this.avalancheLfoRoar.frequency.setTargetAtTime(0.52 + clamped * 0.18, now, 0.25);
+    this.avalancheLfoFreqDepth.gain.setTargetAtTime(10 + clamped * 10, now, 0.25);
+    this.avalancheLfoGainDepth.gain.setTargetAtTime(0.16 + clamped * 0.14, now, 0.25);
+    this.avalancheLfoRoarDepth.gain.setTargetAtTime(0.18 + clamped * 0.16, now, 0.25);
+  }
+
+  updateContinuous(physics, isPlaying, avalancheIntensity = 0, isIntro = false) {
     if (!this.initialized || !this.ctx) return;
     const now = this.ctx.currentTime;
+    const crashed = Boolean(physics && physics.crashed);
 
-    if (!isPlaying || physics.crashed) {
+    if (!this.enabled || (!isPlaying && !isIntro)) {
       this.windGain.gain.setTargetAtTime(0.0, now, 0.12);
       this.carveGain.gain.setTargetAtTime(0.0, now, 0.08);
       this.surfGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this._silenceAvalanche(now, 0.14);
       return;
     }
+
+    const rawAvalanche = Number.isFinite(avalancheIntensity) ? avalancheIntensity : 0;
+
+    if (isIntro) {
+      // Cinematic look-back intro: strong avalanche roar even before moving
+      const introIntensity = rawAvalanche > 0
+        ? Math.max(0.75, Math.min(0.9, rawAvalanche))
+        : 0.84;
+      const spdNorm = physics ? Math.min(1, (physics.speed || 0) / 82) : 0;
+      this.windGain.gain.setTargetAtTime(0.06 + spdNorm * 0.16, now, 0.12);
+      this.windFilter.frequency.setTargetAtTime(360 + spdNorm * 900, now, 0.12);
+      this.carveGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this.surfGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this._updateAvalanche(introIntensity, now, 0.22);
+      return;
+    }
+
+    if (crashed) {
+      this.windGain.gain.setTargetAtTime(0.0, now, 0.12);
+      this.carveGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this.surfGain.gain.setTargetAtTime(0.0, now, 0.08);
+      this._silenceAvalanche(now, 0.5);
+      return;
+    }
+
+    this._updateAvalanche(rawAvalanche, now, 0.16);
 
     const spdNorm = Math.min(1, physics.speed / 82);
 

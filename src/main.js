@@ -226,6 +226,7 @@ class AlpineSurfGame {
     this.avalancheIntroDuration = 0;
     this.avalancheIntroIsMp = false;
     this.avalancheProximity = 0;
+    this._avSunDir = new THREE.Vector3(0.45, 0.72, 0.52).normalize();
 
     // Multiplayer Race state
     this.raceActive = false;
@@ -2935,10 +2936,17 @@ class AlpineSurfGame {
       this.rider.update(this.physics, frameDt);
       this.particles.update(this.physics, frameDt);
       if (this.avalanche) {
+        if (this.sunLight && this.sunLight.target) {
+          this._avSunDir
+            .subVectors(this.sunLight.position, this.sunLight.target.position)
+            .normalize();
+        }
         const avInfo = this.avalanche.update(frameDt, this.physics.pos, this.physics.speed, {
           isIntro: countdownActive || soloIntroActive,
           isCrashed: this.physics.crashed,
           isPaused: false,
+          sunDir: this._avSunDir,
+          fogColor: this.scene.fog ? this.scene.fog.color : null,
         });
         this.avalancheProximity = avInfo ? avInfo.intensity : 0;
         if (!countdownActive && !soloIntroActive && this.avalancheProximity > 0.62 && this.camShakeTime <= 0) {
@@ -2948,7 +2956,12 @@ class AlpineSurfGame {
         }
       }
       this.hud.update(this.physics, input, this.course.getCurrentStageInfo(this.physics.pos.z));
-      this.sound.updateContinuous(this.physics, !countdownActive && !soloIntroActive);
+      this.sound.updateContinuous(
+        this.physics,
+        !countdownActive && !soloIntroActive,
+        this.avalancheProximity,
+        countdownActive || soloIntroActive
+      );
 
       if (this.raceActive) {
         if (this.raceFinishZ === null) {
@@ -3033,11 +3046,20 @@ class AlpineSurfGame {
         this.rider.update(this.physics, frameDt);
         this.particles.update(this.physics, frameDt);
         if (this.avalanche) {
-          this.avalanche.update(frameDt, this.physics.pos, 0, { isIntro: false, isPaused: false });
+          this.avalanche.update(frameDt, this.physics.pos, 0, {
+            isIntro: false,
+            isPaused: false,
+            sunDir: this._avSunDir,
+            fogColor: this.scene.fog ? this.scene.fog.color : null,
+          });
         }
       } else if (this.gameState === 'crashed') {
         if (this.avalanche) {
-          this.avalanche.update(frameDt, this.physics.pos, 0, { isCrashed: true });
+          this.avalanche.update(frameDt, this.physics.pos, 0, {
+            isCrashed: true,
+            sunDir: this._avSunDir,
+            fogColor: this.scene.fog ? this.scene.fog.color : null,
+          });
         }
       } else if (this.gameState === 'mp_finish' && this.raceActive) {
         if (this.mp.isHost && this.botController && this.mp.botCount > 0) {
