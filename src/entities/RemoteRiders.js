@@ -252,21 +252,47 @@ export class RemoteRiders {
     starAura.userData.isSharedGeo = true;
     riderMesh.root.add(starAura);
 
-    // Jet Rocket exhaust flame cone FX
+    // Compact little rocket engine strapped to the back tip of the skis/snowboard
     const rocketGroup = new THREE.Group();
-    const rocketFlameGeo = new THREE.ConeGeometry(0.45, 2.6, 8);
+    const mountY = -0.72;
+    const mountZ = 1.08;
+    const rBodyGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.44, 8);
+    rBodyGeo.rotateX(Math.PI / 2);
+    const rBodyMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b4e,
+      emissive: 0x6b0b18,
+      emissiveIntensity: 0.35,
+      roughness: 0.28,
+      metalness: 0.48,
+    });
+    const rBody = new THREE.Mesh(rBodyGeo, rBodyMat);
+    rBody.position.set(0, mountY, mountZ + 0.08);
+    rBody.userData.isRemoteFx = true;
+
+    const rNozzleGeo = new THREE.CylinderGeometry(0.11, 0.17, 0.16, 8);
+    rNozzleGeo.rotateX(Math.PI / 2);
+    const rNozzleMat = new THREE.MeshStandardMaterial({
+      color: 0x263242,
+      roughness: 0.45,
+      metalness: 0.65,
+    });
+    const rNozzle = new THREE.Mesh(rNozzleGeo, rNozzleMat);
+    rNozzle.position.set(0, mountY, mountZ + 0.36);
+    rNozzle.userData.isRemoteFx = true;
+
+    const rocketFlameGeo = new THREE.ConeGeometry(0.15, 1.15, 8);
     rocketFlameGeo.rotateX(Math.PI / 2);
     const rocketFlameMat = new THREE.MeshBasicMaterial({
       color: 0xffae2b,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const rocketFlame = new THREE.Mesh(rocketFlameGeo, rocketFlameMat);
-    rocketFlame.position.set(0, -0.3, 2.2);
+    rocketFlame.position.set(0, mountY, mountZ + 0.98);
     rocketFlame.userData.isRemoteFx = true;
-    rocketGroup.add(rocketFlame);
+    rocketGroup.add(rBody, rNozzle, rocketFlame);
     rocketGroup.visible = false;
     rocketGroup.userData.isRemoteFx = true;
     riderMesh.root.add(rocketGroup);
@@ -598,8 +624,8 @@ export class RemoteRiders {
           entry.rocketGroup.visible = entry.rocketActive;
         }
         if (entry.rocketActive) {
-          const flick = 0.85 + Math.sin(t * 42 + entry.fxPhase) * 0.25;
-          entry.rocketFlame.scale.set(1.0, flick, 1.0);
+          const flick = 0.78 + Math.sin(t * 42 + entry.fxPhase) * 0.28;
+          entry.rocketFlame.scale.set(1.0, 1.0, flick);
         }
       }
 

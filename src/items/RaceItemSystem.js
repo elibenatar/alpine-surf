@@ -472,41 +472,58 @@ export class RaceItemSystem {
     if (this.rocketMesh) return this.rocketMesh;
     const group = new THREE.Group();
 
-    const bodyGeo = new THREE.CylinderGeometry(0.32, 0.42, 2.1, 10);
+    // Compact little rocket engine strapped right to the back tip of the skis/snowboard
+    const mountY = -0.72;
+    const mountZ = 1.08;
+
+    const bracketMat = new THREE.MeshStandardMaterial({
+      color: 0x263242,
+      roughness: 0.45,
+      metalness: 0.65,
+    });
+    const bracketGeo = new THREE.BoxGeometry(0.32, 0.08, 0.24);
+    const bracket = new THREE.Mesh(bracketGeo, bracketMat);
+    bracket.position.set(0, mountY - 0.06, mountZ - 0.04);
+
+    const bodyGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.44, 10);
     bodyGeo.rotateX(Math.PI / 2);
     const bodyMat = new THREE.MeshStandardMaterial({
       color: 0xff3b4e,
       emissive: 0x6b0b18,
-      emissiveIntensity: 0.45,
-      roughness: 0.25,
-      metalness: 0.45,
+      emissiveIntensity: 0.35,
+      roughness: 0.28,
+      metalness: 0.48,
     });
     const body = new THREE.Mesh(bodyGeo, bodyMat);
-    body.position.set(0, -0.35, 0.35);
+    body.position.set(0, mountY, mountZ + 0.08);
 
-    const noseGeo = new THREE.ConeGeometry(0.32, 0.72, 10);
-    noseGeo.rotateX(-Math.PI / 2);
-    const noseMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fbff,
-      roughness: 0.2,
-      metalness: 0.3,
+    const capGeo = new THREE.SphereGeometry(0.14, 8, 6);
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xf1f5f9,
+      roughness: 0.22,
+      metalness: 0.4,
     });
-    const nose = new THREE.Mesh(noseGeo, noseMat);
-    nose.position.set(0, -0.35, -1.02);
+    const cap = new THREE.Mesh(capGeo, capMat);
+    cap.position.set(0, mountY, mountZ - 0.14);
 
-    const flameGeo = new THREE.ConeGeometry(0.46, 2.8, 10);
+    const nozzleGeo = new THREE.CylinderGeometry(0.11, 0.17, 0.16, 10);
+    nozzleGeo.rotateX(Math.PI / 2);
+    const nozzle = new THREE.Mesh(nozzleGeo, bracketMat);
+    nozzle.position.set(0, mountY, mountZ + 0.36);
+
+    const flameGeo = new THREE.ConeGeometry(0.15, 1.15, 8);
     flameGeo.rotateX(Math.PI / 2);
     const flameMat = new THREE.MeshBasicMaterial({
       color: 0xffae2b,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
     const flame = new THREE.Mesh(flameGeo, flameMat);
-    flame.position.set(0, -0.35, 2.75);
+    flame.position.set(0, mountY, mountZ + 0.98);
 
-    group.add(body, nose, flame);
+    group.add(bracket, body, cap, nozzle, flame);
     group.visible = false;
     this.scene.add(group);
 
@@ -988,10 +1005,10 @@ export class RaceItemSystem {
       const rMesh = this._ensureRocketMesh();
       rMesh.visible = true;
       rMesh.position.set(px, py, pz);
-      rMesh.rotation.set(0.08, Number.isFinite(physics.yaw) ? physics.yaw : 0, -(physics.carveLean || 0) * 0.35);
-      const flick = 0.88 + Math.sin(this._elapsed * 46) * 0.24;
-      this._rocketFlame.scale.set(0.95 + Math.sin(this._elapsed * 32) * 0.12, flick, 0.95 + Math.cos(this._elapsed * 38) * 0.12);
-      this._rocketFlameMat.color.setHex(Math.sin(this._elapsed * 30) > 0 ? 0xffae2b : 0xff5a1f);
+      rMesh.rotation.set(0.0, Number.isFinite(physics.yaw) ? physics.yaw : 0, -(physics.carveLean || 0) * 0.5);
+      const flick = 0.78 + Math.sin(this._elapsed * 48) * 0.28;
+      this._rocketFlame.scale.set(0.92 + Math.sin(this._elapsed * 34) * 0.12, 0.92 + Math.cos(this._elapsed * 40) * 0.12, flick);
+      this._rocketFlameMat.color.setHex(Math.sin(this._elapsed * 32) > 0 ? 0xffae2b : 0xff5a1f);
 
       if (alive && riders.length > 0) {
         for (let rIdx = 0; rIdx < riders.length; rIdx++) {
