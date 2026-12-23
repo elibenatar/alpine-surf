@@ -429,6 +429,22 @@ vec3 _spkHash33( vec3 p3 ) {
           colorTmp.copy(colorSnowBright).lerp(colorSnowShadow, sparkle * 0.38);
         }
 
+        // Zero-cost baked height-curvature Ambient Occlusion (concave troughs, wall toes, moguls, chasm lips)
+        const aoStep = 6.0;
+        const avgNeighborY =
+          (this.getHeight(x - aoStep, z) +
+            this.getHeight(x + aoStep, z) +
+            this.getHeight(x, z - aoStep) +
+            this.getHeight(x, z + aoStep)) *
+          0.25;
+        const concavity = Math.max(0, avgNeighborY - y);
+        const aoK = this.map.mode === 'staged' && dropBelowSlope > 4 ? 0.13 : 0.11;
+        const ao = Math.max(0.72, Math.min(1.0, 1.0 - concavity * aoK));
+        const aoShade = 1.0 - ao;
+        colorTmp.r *= ao * (1.0 - aoShade * 0.22);
+        colorTmp.g *= ao * (1.0 - aoShade * 0.08);
+        colorTmp.b *= ao * (1.0 + aoShade * 0.1);
+
         colors[ptr * 3] = colorTmp.r;
         colors[ptr * 3 + 1] = colorTmp.g;
         colors[ptr * 3 + 2] = colorTmp.b;

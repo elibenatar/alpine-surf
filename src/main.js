@@ -1,8 +1,14 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import {
+  createGodRaysPass,
+  updateGodRaysUniforms,
+  VolumetricAtmosphere,
+} from './graphics/VolumetricLighting.js';
 import { MAPS, GAUNTLET_CHUNKS } from './config.js';
 import { AlpineTerrain } from './world/Terrain.js';
 import { SurfCourse } from './world/SurfCourse.js';
@@ -145,6 +151,9 @@ class AlpineSurfGame {
     this.graphicsMode = loadGraphicsMode();
     this.currentEnvMap = null;
     this._activeMoodKey = null;
+    this._skyTime = 0;
+    this._godRayBaseIntensity = 0.28;
+    this._volumetricIntensity = 0.85;
 
     // Pre-allocated scratch objects for zero-GC dynamic stage lighting lerps
     this._targetTop = new THREE.Color();
@@ -166,6 +175,8 @@ class AlpineSurfGame {
 
     this._initRendererAndScene();
     this._initLightingAndSky();
+    this.volumetrics = new VolumetricAtmosphere(this.scene);
+    this.volumetrics.setGraphicsMode(this.graphicsMode);
     this._initPostProcessing();
 
     // Core subsystems
@@ -284,6 +295,9 @@ class AlpineSurfGame {
         this.composer.setPixelRatio(dpr);
         this.composer.setSize(w, h);
       }
+      if (this.gtaoPass) {
+        this.gtaoPass.setSize(Math.max(1, Math.round(w * 0.75)), Math.max(1, Math.round(h * 0.75)));
+      }
       if (this.bloomPass) {
         this.bloomPass.setSize(w, h);
       }
@@ -303,9 +317,41 @@ class AlpineSurfGame {
     const renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(renderPass);
 
+    // Subtle crisp screen-space GTAO (desktop Enhanced only; safely skipped if unsupported by WebGL driver)
+    this.gtaoPass = null;
+    try {
+      const gtaoW = Math.max(1, Math.round(w * 0.75));
+      const gtaoH = Math.max(1, Math.round(h * 0.75));
+      const gtaoPass = new GTAOPass(
+        this.scene,
+        this.camera,
+        gtaoW,
+        gtaoH,
+        undefined,
+        {
+          radius: 4.5,
+          scale: 0.75,
+          samples: 8,
+        }
+      );
+      gtaoPass.output = GTAOPass.OUTPUT.Default;
+      gtaoPass.blendIntensity = 0.52;
+      gtaoPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced';
+      this.composer.addPass(gtaoPass);
+      this.gtaoPass = gtaoPass;
+    } catch (err) {
+      console.warn('GTAOPass unavailable, continuing without screen-space AO:', err);
+      this.gtaoPass = null;
+    }
+
     // Subtle selective bloom so rings, neon edges, rails, lava & sparks glow without washing out snow
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.38, 0.86);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.36, 0.88);
     this.composer.addPass(this.bloomPass);
+
+    // Radial crepuscular god-rays right before final tone-mapping output
+    this.godRaysPass = createGodRaysPass();
+    this.godRaysPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced';
+    this.composer.addPass(this.godRaysPass);
 
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
@@ -537,6 +583,43 @@ class AlpineSurfGame {
     }
 
     this._updateSkyEnvMap({ top: s.top, mid: s.mid, horizon: s.horizon, sun: l.sun });
+
+    const { volInt, rayInt } = this._getVolumetricMoodIntensity(this._activeMoodKey);
+    this._volumetricIntensity = volInt;
+    this._godRayBaseIntensity = rayInt;
+    if (this.volumetrics) {
+      this.volumetrics.setMood({
+        sunDir: this._curSunDir,
+        sunColor: this.sunLight.color,
+        fogColor: this.scene.fog.color,
+        intensity: this._volumetricIntensity,
+      });
+    }
+  }
+
+  _getVolumetricMoodIntensity(moodName) {
+    if (
+      moodName === 'TIMBERLINE GLADES' ||
+      moodName === 'CLOUD CHASM' ||
+      moodName === 'SKY BRIDGE' ||
+      moodName === 'BOULDER RUN' ||
+      moodName === 'GOLDEN SPIRAL' ||
+      moodName === 'BIRCH RUN' ||
+      moodName === 'HALFPIPE CANYON'
+    ) {
+      return { volInt: 1.08, rayInt: 0.34 };
+    }
+    if (
+      moodName === 'NIGHT SLALOM' ||
+      moodName === 'AURORA ABYSS' ||
+      moodName === 'LAVA RIFT' ||
+      moodName === 'STORM ABYSS' ||
+      moodName === 'ZERO-G RINGS' ||
+      moodName === 'NEON VOID'
+    ) {
+      return { volInt: 0.44, rayInt: 0.14 };
+    }
+    return { volInt: 0.8, rayInt: 0.25 };
   }
 
   _getCurrentMoodPalette() {
@@ -610,6 +693,18 @@ class AlpineSurfGame {
       });
     }
 
+    const { volInt, rayInt } = this._getVolumetricMoodIntensity(key);
+    this._volumetricIntensity += (volInt - this._volumetricIntensity) * alpha;
+    this._godRayBaseIntensity += (rayInt - this._godRayBaseIntensity) * alpha;
+    if (this.volumetrics) {
+      this.volumetrics.setMood({
+        sunDir: this._curSunDir,
+        sunColor: this.sunLight.color,
+        fogColor: this.scene.fog.color,
+        intensity: this._volumetricIntensity,
+      });
+    }
+
     return fogMul;
   }
 
@@ -650,6 +745,16 @@ class AlpineSurfGame {
     }
     if (this.hud && typeof this.hud.setGraphicsMode === 'function') {
       this.hud.setGraphicsMode(normalized);
+    }
+    if (this.volumetrics && typeof this.volumetrics.setGraphicsMode === 'function') {
+      this.volumetrics.setGraphicsMode(normalized);
+    }
+    const useDesktopComposer = !this.touch.isMobile && isEnhanced;
+    if (this.gtaoPass) {
+      this.gtaoPass.enabled = useDesktopComposer;
+    }
+    if (this.godRaysPass) {
+      this.godRaysPass.enabled = useDesktopComposer;
     }
 
     if (!isEnhanced) {
@@ -1806,6 +1911,13 @@ class AlpineSurfGame {
       this.composer.setPixelRatio(dpr);
       this.composer.setSize(w, h);
     }
+    if (this.gtaoPass) {
+      this.gtaoPass.setSize(Math.max(1, Math.round(w * 0.75)), Math.max(1, Math.round(h * 0.75)));
+      this.gtaoPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced';
+    }
+    if (this.godRaysPass) {
+      this.godRaysPass.enabled = !this.touch.isMobile && this.graphicsMode === 'enhanced';
+    }
     if (this.bloomPass) {
       this.bloomPass.setSize(w, h);
     }
@@ -2076,6 +2188,7 @@ class AlpineSurfGame {
   _updateEnvironment(nowMs) {
     const p = this.physics.pos;
     const tSec = nowMs * 0.001;
+    this._skyTime = tSec;
     this.skyDome.position.copy(p);
     if (this.skyMat) {
       this.skyMat.uniforms.uTime.value = tSec;
@@ -2244,7 +2357,20 @@ class AlpineSurfGame {
 
     this._updateCamera(frameDt);
     this._updateEnvironment(now);
+    if (this.graphicsMode === 'enhanced' && this.volumetrics) {
+      this.volumetrics.update(this.physics.pos, frameDt);
+    }
     if (!this.touch.isMobile && this.graphicsMode === 'enhanced' && this.composer) {
+      if (this.godRaysPass) {
+        updateGodRaysUniforms(
+          this.godRaysPass,
+          this.camera,
+          this._curSunDir,
+          this.sunLight.color,
+          this._godRayBaseIntensity,
+          this._skyTime
+        );
+      }
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.camera);
