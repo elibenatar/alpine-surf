@@ -606,8 +606,8 @@ export class Avalanche {
         driftX: (hash3(i, 8.1, 1.5) - 0.5) * 5.5,
         phase: (i * 0.381966011 + hash3(i, 6.2, 3.7) * 0.25) % 1.0,
         speed: 0.44 + hash3(i, 1.8, 5.4) * 0.36,
-        zStart: -2.0 - hash3(i, 5.7, 2.3) * 3.0,
-        reachZ: 9.0 + hash3(i, 7.6, 2.9) * 6.5, // races to -2..-16m ahead of pile core
+        zStart: -1.8 - hash3(i, 5.7, 2.3) * 2.4,
+        reachZ: 6.5 + hash3(i, 7.6, 2.9) * 5.2, // stays tightly clustered along leading debris tongue
         bounceAmp: 0.95 + hash3(i, 3.2, 6.1) * 2.25,
         bounceFreq: 2.0 + hash3(i, 9.0, 4.6) * 2.2,
         sx: s * (0.80 + hash3(i, 1.2, 8.3) * 0.44),
@@ -1180,27 +1180,40 @@ export class Avalanche {
       targetGap = 22.4 + 11.6 * Math.exp(-this.introTime * 0.95) + Math.sin(this.time * 1.15) * 0.7;
       lerpRate = 2.6;
     } else if (isCrashed) {
-      targetGap = 20.5 + Math.sin(this.time * 2.2) * 1.0;
-      lerpRate = 2.1;
+      targetGap = 32.0 + Math.sin(this.time * 2.2) * 1.0;
+      lerpRate = 2.2;
     } else if (speed < 18) {
       const t = speed / 18;
-      targetGap = 20.5 + t * 7.5; // 20.5..28m menacing surge
-      lerpRate = 1.55;
+      targetGap = 37.0 + t * 8.0; // 37..45m menacing surge without invading chase camera
+      lerpRate = 2.2;
     } else if (speed < 45) {
       const t = (speed - 18) / (45 - 18);
-      targetGap = 28 + t * 26; // 28..54m
-      lerpRate = 1.1;
+      targetGap = 45.0 + t * 21.0; // 45..66m
+      lerpRate = 1.45;
     } else {
       const t = clamp((speed - 45) / 30, 0, 1);
-      targetGap = 54 + t * 20; // 54..74m pushed back by fast riding
-      lerpRate = 0.95;
+      targetGap = 66.0 + t * 18.0; // 66..84m pushed back by fast riding
+      lerpRate = 1.05;
     }
 
     this.prevGap = this.gap;
     const gapBlend = 1 - Math.exp(-lerpRate * safeDt);
-    this.gap = clamp(this.gap + (targetGap - this.gap) * gapBlend, 18, 96);
+    this.gap = clamp(this.gap + (targetGap - this.gap) * gapBlend, isIntro ? 18 : 34, 96);
     this.z = pZ + this.gap;
-    this.intensity = clamp(1 - (this.gap - 20) / 54, 0, 1);
+
+    // Hard chase-camera clearance guardrail whenever the camera is behind the rider:
+    // keeps mound lobes & leading clods strictly behind the camera lens so they never block view!
+    if (opts.cameraPos && Number.isFinite(opts.cameraPos.z) && opts.cameraPos.z > pZ + 2.0) {
+      const minSafeZ = opts.cameraPos.z + (isCrashed ? 18.0 : 21.5);
+      if (this.z < minSafeZ) {
+        this.z = minSafeZ;
+        this.gap = clamp(this.z - pZ, 18, 96);
+      }
+    }
+
+    this.intensity = isIntro
+      ? clamp(1 - (this.gap - 20) / 54, 0, 1)
+      : clamp(1 - (this.gap - 34) / 48, 0, 1);
 
     // Real integrated granular downhill flow velocity & phase
     const closingRate = safeDt > 1e-4 ? clamp((this.prevGap - this.gap) / safeDt, -12, 24) : 0;

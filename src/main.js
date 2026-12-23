@@ -2983,6 +2983,7 @@ class AlpineSurfGame {
           isIntro: countdownActive || soloIntroActive,
           isCrashed: this.physics.crashed,
           isPaused: false,
+          cameraPos: this.camera.position,
           sunDir: this._avSunDir,
           fogColor: this.scene.fog ? this.scene.fog.color : null,
         });
@@ -3095,6 +3096,7 @@ class AlpineSurfGame {
         if (this.avalanche) {
           this.avalanche.update(frameDt, this.physics.pos, 0, {
             isCrashed: true,
+            cameraPos: this.camera.position,
             sunDir: this._avSunDir,
             fogColor: this.scene.fog ? this.scene.fog.color : null,
           });
