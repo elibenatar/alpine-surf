@@ -2988,11 +2988,10 @@ export class SurfCourse {
    * Draws a subtle translucent groomed trail ribbon hugging the snow between consecutive flag gates
    * so flagged ski trails read clearly right through dense timber!
    */
-  _addTrailRibbon(waypoints) {
+  _addTrailRibbon(waypoints, halfW = 3.2) {
     if (!waypoints || waypoints.length < 2) return;
     const positions = [];
     const indices = [];
-    const halfW = 3.2;
     let vIdx = 0;
 
     for (let i = 0; i < waypoints.length - 1; i++) {
@@ -3203,10 +3202,10 @@ export class SurfCourse {
     const minD = (a, b) =>
       denseMode
         ? a === 'rock' && b === 'rock'
-          ? 4.0
+          ? 3.4
           : a === 'rock' || b === 'rock'
-          ? 3.6
-          : 3.1
+          ? 3.0
+          : 2.45
         : a === 'rock' && b === 'rock'
         ? 5.4
         : a === 'rock' || b === 'rock'
@@ -3482,12 +3481,12 @@ export class SurfCourse {
     // Lush, balanced staging while Poisson grid keeps trunks separated and trails clean
     const isLabyrinth = mode === 'labyrinth_forest' || themeIdx === 8;
     const stepZ = isLabyrinth
-      ? Math.max(4.6, 5.8 - diff * 1.1)
+      ? Math.max(3.8, 4.6 - diff * 0.8)
       : mode === 'dense_timber' || mode === 'chute_slalom' || themeIdx === 6 || themeIdx === 7
       ? Math.max(7.2, 10.2 - diff * 3.0)
       : Math.max(7.8, 10.5 - diff * 2.7);
     const perRow = isLabyrinth
-      ? Math.min(26, Math.round(20 + diff * 6.0))
+      ? Math.min(46, Math.round(38 + diff * 8.0))
       : mode === 'dense_timber' || themeIdx === 6
       ? Math.min(14, Math.round(9 + diff * 5.0))
       : mode === 'chute_slalom' || themeIdx === 7
@@ -3513,7 +3512,7 @@ export class SurfCourse {
       const valleyX = this.terrain.getValleyCenterX(z);
       const isBoulderRun = mode === 'boulder_field' || themeIdx === 2;
       const basePad = isLabyrinth
-        ? 5.6
+        ? 3.35
         : isBoulderRun
         ? 8.4
         : mode === 'chute_slalom'
@@ -3521,8 +3520,8 @@ export class SurfCourse {
         : mode === 'dense_timber'
         ? 9.4
         : 9.6;
-      const minPad = isLabyrinth ? 4.7 : isBoulderRun ? 6.8 : 6.6;
-      const pad = Math.max(minPad, basePad - diff * (isLabyrinth ? 0.9 : 2.4));
+      const minPad = isLabyrinth ? 2.85 : isBoulderRun ? 6.8 : 6.6;
+      const pad = Math.max(minPad, basePad - diff * (isLabyrinth ? 0.5 : 2.4));
 
       for (let i = 0; i < perRow; i++) {
         const r1 = hash(z, i, 1);
@@ -3532,7 +3531,12 @@ export class SurfCourse {
         const r5 = hash(z, i, 5);
 
         let offsetX = (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.92);
-        if (mode === 'halfpipe_rim') {
+        if (isLabyrinth) {
+          // Concentrate 80% of trees directly inside the ±52m labyrinth walls so islands between paths stay solid!
+          offsetX = (i % 5 !== 0)
+            ? (r1 - 0.5) * 104
+            : (r1 - 0.5) * (WORLD.CANYON_HALF_WIDTH * 1.92);
+        } else if (mode === 'halfpipe_rim') {
           // Keep the entire superpipe trough, walls & coping deck (|dx| < 34m) 100% obstacle-free!
           const side = r1 > 0.5 ? 1 : -1;
           offsetX = side * (34.5 + r2 * (WORLD.CANYON_HALF_WIDTH - 24));
@@ -3554,9 +3558,11 @@ export class SurfCourse {
         const approxRadius = isRock ? scale * 0.85 : Math.min(2.0, 0.75 + scale * 0.32);
 
         // Guard large landmark boulders & old-growth trees slightly further from trail centerline
-        const extraPad = Math.min(2.6, Math.max(0, approxRadius - 1.1) * 0.9);
+        const extraPad = isLabyrinth
+          ? Math.min(0.8, Math.max(0, approxRadius - 0.9) * 0.45)
+          : Math.min(2.6, Math.max(0, approxRadius - 1.1) * 0.9);
         if (isInCorridor(x, zOff, pad + extraPad)) continue;
-        if (this._isNearAnyRamp(x, zOff, 10.0)) continue;
+        if (this._isNearAnyRamp(x, zOff, isLabyrinth ? 7.5 : 10.0)) continue;
 
         if (!spacing.canPlace(x, zOff, isRock ? 'rock' : 'tree', approxRadius)) continue;
 
@@ -3566,8 +3572,9 @@ export class SurfCourse {
         if (isRock) {
           const rock = this.props.createRock(propKind, scale, r1, r2, isEnhanced);
           // Validate true returned radius against every trail corridor, ramp/rail & spacing grid
-          if (isInCorridor(x, zOff, pad + rock.radius + 1.4)) continue;
-          if (this._isNearAnyRamp(x, zOff, 9.5 + rock.radius)) continue;
+          const rockTrailPad = isLabyrinth ? pad + rock.radius * 0.75 + 0.35 : pad + rock.radius + 1.4;
+          if (isInCorridor(x, zOff, rockTrailPad)) continue;
+          if (this._isNearAnyRamp(x, zOff, (isLabyrinth ? 7.0 : 9.5) + rock.radius)) continue;
           if (!spacing.canPlace(x, zOff, 'rock', rock.radius)) continue;
           rock.mesh.position.set(x, y, zOff);
           rock.mesh.rotation.y = yaw;
@@ -3588,8 +3595,9 @@ export class SurfCourse {
         } else {
           const tree = this.props.createTree(propKind, scale, r1, r2, isEnhanced);
           // Validate true returned radius against every trail corridor, ramp/rail & spacing grid
-          if (isInCorridor(x, zOff, pad + tree.radius + 1.4)) continue;
-          if (this._isNearAnyRamp(x, zOff, 9.5 + tree.radius)) continue;
+          const treeTrailPad = isLabyrinth ? pad + tree.radius * 0.6 + 0.45 : pad + tree.radius + 1.4;
+          if (isInCorridor(x, zOff, treeTrailPad)) continue;
+          if (this._isNearAnyRamp(x, zOff, (isLabyrinth ? 7.0 : 9.5) + tree.radius)) continue;
           if (!spacing.canPlace(x, zOff, 'tree', tree.radius)) continue;
           tree.mesh.position.set(x, y, zOff);
           tree.mesh.rotation.order = 'YXZ';

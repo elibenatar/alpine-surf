@@ -419,80 +419,98 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
       scatter(course, ch, ctx, 'chute_slalom');
       return true;
     }
-    case 8: { // TIMBER LABYRINTH — Tightly packed old-growth forest with 5 interweaving maze paths!
+    case 8: { // TIMBER LABYRINTH — Tightly packed old-growth forest with 5 narrow interweaving maze paths!
       const laneCount = 5;
-      const sampleStep = 34;
-      const laneBases = [-34, -17, 0, 17, 34];
+      const sampleStep = 26;
+      const laneBases = [-38, -19, 0, 19, 38];
       const lanes = Array.from({ length: laneCount }, () => []);
       const phBase = rand(811) * Math.PI * 2;
 
-      // Guarantee an open entry funnel right off the start/portal before fanning into the 5 braided alleys!
+      // Compact entry mouth (only 34m) so you dive straight into dense towering pines immediately!
       const entryFunnel = [
-        { x: T.getValleyCenterX(zStart), z: zStart, halfWidth: 10 },
-        { x: T.getValleyCenterX(zStart - 28), z: zStart - 28, halfWidth: 9.5 },
-        { x: T.getValleyCenterX(zStart - 56), z: zStart - 56, halfWidth: 8.5 },
+        { x: T.getValleyCenterX(zStart + 6), z: zStart + 6, halfWidth: 5.5 },
+        { x: T.getValleyCenterX(zStart - 16), z: zStart - 16, halfWidth: 5.0 },
+        { x: T.getValleyCenterX(zStart - 34), z: zStart - 34, halfWidth: 4.2 },
       ];
       trailCorridors.push(entryFunnel);
 
-      // Build 5 continuously interweaving maze paths with distinct wavelengths & crossing phases!
-      for (let d = 22; d <= playLen - 18; d += sampleStep) {
+      // Helper: evaluates each lane's X at distance d along the chunk, guaranteeing continuous pathing past playLen!
+      const evalLaneX = (l, d) => {
         const gz = zStart - d;
         const vx = T.getValleyCenterX(gz);
-        const fan = Math.min(1, Math.max(0, (d - 22) / 72));
-        const exitTaper = Math.min(1, Math.max(0, (playLen - 18 - d) / 70));
+        const fan = Math.min(1, Math.max(0, (d - 14) / 48));
+        // Over the final 80m, smoothly funnel the maze lanes into a guaranteed clear exit corridor past zPlayEnd!
+        const exitTaper = Math.min(1, Math.max(0, (playLen - 6 - d) / 80));
         const env = Math.min(fan, exitTaper);
+        const base = laneBases[l];
+        const wl1 = 84 + l * 17;
+        const wl2 = 45 + ((l * 11) % 27);
+        const ph = phBase + l * 1.55;
+        // Controlled sinuous weave keeps thick 8-14m solid tree walls between lanes (zero wide open clearings!)
+        const weave =
+          Math.sin(d / wl1 + ph) * 7.6 +
+          Math.cos(d / wl2 - ph * 0.7) * 3.1;
+        return course._canyonClampX(vx + (base + weave) * env, gz);
+      };
 
+      // Build all 5 braided maze paths continuously from entry ALL THE WAY past zPlayEnd (+16m)!
+      const dStops = [];
+      for (let d = 14; d < playLen; d += sampleStep) dStops.push(d);
+      dStops.push(playLen, playLen + 16);
+
+      for (let si = 0; si < dStops.length; si++) {
+        const d = dStops[si];
+        const gz = zStart - d;
         for (let l = 0; l < laneCount; l++) {
-          const base = laneBases[l];
-          const wl1 = 78 + l * 19;
-          const wl2 = 43 + ((l * 13) % 29);
-          const ph = phBase + l * 1.45;
-          // Amplitude strong enough that neighboring lanes cross & braid organically into a forest maze!
-          const weave =
-            Math.sin(d / wl1 + ph) * 14.5 +
-            Math.cos(d / wl2 - ph * 0.7) * 6.5;
-          const lx = course._canyonClampX(vx + (base + weave) * env, gz);
-          lanes[l].push({ x: lx, z: gz, halfWidth: 4.8 });
+          lanes[l].push({ x: evalLaneX(l, d), z: gz, halfWidth: 3.4 });
         }
       }
 
-      // Draw groomed snow ribbons on all 5 braided paths so every alley & fork reads cleanly through the dense trees!
+      // Narrow groomed snow ribbons (2.0m halfW) matching the tight dense-forest alleys!
       for (let l = 0; l < laneCount; l++) {
-        course._addTrailRibbon(lanes[l]);
+        course._addTrailRibbon(lanes[l], 2.0);
         trailCorridors.push(lanes[l]);
       }
 
-      // Add diagonal maze cross-link cut-throughs connecting adjacent alleys every ~120m!
-      for (let d = 105; d <= playLen - 105; d += 118 + Math.floor(rand(d + 41) * 32)) {
+      // Guaranteed continuous central exit corridor through the final 95m -> +20m past zPlayEnd (NEVER blocked!)
+      const exitSpine = [];
+      for (let d = Math.max(40, playLen - 96); d <= playLen + 20; d += 16) {
+        const gz = zStart - d;
+        exitSpine.push({ x: evalLaneX(2, d), z: gz, halfWidth: 3.8 });
+      }
+      trailCorridors.push(exitSpine);
+
+      // Crisp narrow diagonal maze cross-link cut-throughs connecting adjacent alleys every ~100m!
+      for (let d = 88; d <= playLen - 95; d += 98 + Math.floor(rand(d + 41) * 26)) {
         const lA = Math.floor(rand(d + 53) * (laneCount - 1));
         const lB = lA + 1;
         const zA = zStart - d;
-        const zB = zA - 52;
+        const zB = zA - 42;
         const xA = course._sampleTrailX(lanes[lA], zA);
         const xB = course._sampleTrailX(lanes[lB], zB);
         const link = [
-          { x: xA, z: zA, halfWidth: 4.6 },
-          { x: (xA + xB) * 0.5, z: (zA + zB) * 0.5, halfWidth: 4.6 },
-          { x: xB, z: zB, halfWidth: 4.6 },
+          { x: xA, z: zA, halfWidth: 3.2 },
+          { x: (xA + xB) * 0.5, z: (zA + zB) * 0.5, halfWidth: 3.2 },
+          { x: xB, z: zB, halfWidth: 3.2 },
         ];
-        course._addTrailRibbon(link);
+        course._addTrailRibbon(link, 1.8);
         trailCorridors.push(link);
       }
 
-      // Place crisp alternating slalom gates on the primary weaving lanes (one gate per row to keep sightlines clear!)
-      const gateStep = Math.round(58 - diff * 6);
+      // Selective slalom gates along the center & inner alleys (compact width matching the tight tree walls)
+      const gateStep = Math.round(62 - diff * 6);
       let gIdx = 0;
-      for (let d = 74; d <= playLen - 40; d += gateStep) {
+      for (let d = 66; d <= playLen - 34; d += gateStep) {
         const gz = zStart - d;
         const lanePick = [2, 1, 3, 2, 0, 4][gIdx % 6];
         const gx = course._sampleTrailX(lanes[lanePick], gz);
-        course._addSlalomGate(gx, gz, gIdx % 2 === 0, Math.max(4.6, 5.6 - diff * 0.8));
+        course._addSlalomGate(gx, gz, gIdx % 2 === 0, Math.max(3.6, 4.4 - diff * 0.6));
         gIdx++;
       }
 
-      // Tuck hidden forest rewards inside select maze alleys: fallen timber grind logs & glade pillow kickers!
+      // Hidden forest alley rewards: fallen timber grind logs & tight glade pillow kickers!
       let featIdx = 0;
-      for (let d = 135; d <= playLen - 110; d += 155 + Math.floor(rand(d + 67) * 30)) {
+      for (let d = 128; d <= playLen - 110; d += 155 + Math.floor(rand(d + 67) * 30)) {
         const fz = zStart - d;
         const laneIdx = (featIdx * 2 + Math.floor(rand(d + 73) * 3)) % laneCount;
         const fx = course._sampleTrailX(lanes[laneIdx], fz);
@@ -511,25 +529,24 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
             length: logLen,
             height: 1.0,
             rotY: rot,
-          }, 4.5, 45)) {
-            // Ensure a clean glade pocket around the log entry & landing
+          }, 3.6, 45)) {
             trailCorridors.push([
-              { x: fx, z: fz + 14, halfWidth: 5.5 },
-              { x: fx, z: fz - logLen - 22, halfWidth: 5.5 },
+              { x: fx, z: fz + 12, halfWidth: 4.2 },
+              { x: fx, z: fz - logLen - 18, halfWidth: 4.2 },
             ]);
           }
         } else {
           if (tryKicker(course, placed, fx, fz, {
-            length: 17,
-            halfWidth: 5.4,
-            peakHeight: 5.0,
+            length: 16,
+            halfWidth: 4.6,
+            peakHeight: 4.8,
             rot,
             rings: 1,
-            ringY: 9.4,
+            ringY: 9.2,
           }, 55)) {
             trailCorridors.push([
-              { x: fx, z: fz + 12, halfWidth: 6.2 },
-              { x: fx, z: fz - 48, halfWidth: 6.8 },
+              { x: fx, z: fz + 10, halfWidth: 4.8 },
+              { x: fx, z: fz - 42, halfWidth: 5.2 },
             ]);
           }
         }
