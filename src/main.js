@@ -277,6 +277,7 @@ class AlpineSurfGame {
     this.terrain.update(0);
     this.course.update(0, 0);
     this.physics.reset(this.selectedRider);
+    this.superPipeline?.resetTemporalHistory();
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
@@ -1168,6 +1169,7 @@ class AlpineSurfGame {
               if (!this.raceActive || this.raceFinished) return;
               const safePt = this.course.getRaceRespawnPoint(this.physics.pos.z);
               this.physics.respawnAt(safePt);
+              this.superPipeline?.resetTemporalHistory();
               this.raceRespawning = false;
               this.hud.setRaceRespawning(false);
               this.particles.burst(this.physics.pos, 22, 0x38e8ff, 10);
@@ -1233,6 +1235,7 @@ class AlpineSurfGame {
             if (!this.raceFinished && this._raceNowMs() >= this.raceStartAtMs) {
               const safePt = this.course.getRaceRespawnPoint(this.physics.pos.z);
               this.physics.respawnAt(safePt);
+              this.superPipeline?.resetTemporalHistory();
               this.raceRespawning = false;
               clearTimeout(this._raceRespawnTimer);
               this.hud.setRaceRespawning(false);
@@ -1437,6 +1440,7 @@ class AlpineSurfGame {
       if (this.raceActive) {
         if (!this.raceFinished && this._raceNowMs() >= this.raceStartAtMs) {
           this.physics.respawnAt(this.course.getRaceRespawnPoint(this.physics.pos.z));
+          this.superPipeline?.resetTemporalHistory();
           this.raceRespawning = false;
           clearTimeout(this._raceRespawnTimer);
           this.hud.setRaceRespawning(false);
@@ -2407,6 +2411,7 @@ class AlpineSurfGame {
     this.terrain.update(0);
 
     this.physics.reset(this.selectedRider);
+    this.superPipeline?.resetTemporalHistory();
     this.physics.setShielded(false);
     this.physics.disableAirFlips = true;
     this.rider.setRiderType(this.selectedRider);
@@ -2942,6 +2947,7 @@ class AlpineSurfGame {
     this.terrain.update(0);
 
     this.physics.reset(this.selectedRider);
+    this.superPipeline?.resetTemporalHistory();
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
@@ -3038,6 +3044,7 @@ class AlpineSurfGame {
     this.course.update(0, 0);
     this.terrain.update(0);
     this.physics.reset(this.selectedRider);
+    this.superPipeline?.resetTemporalHistory();
     this.rider.setRiderType(this.selectedRider);
     if (this.avalanche) {
       this.avalanche.reset(this.physics.pos.z, 46);

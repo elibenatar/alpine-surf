@@ -2,12 +2,26 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   createGodRaysPass,
   updateGodRaysUniforms,
 } from './VolumetricLighting.js';
 import { createContactShadowTexture } from './ProceduralTextures.js';
+
+// ---------------------------------------------------------------------------
+// Halton (2, 3) 8-point low-discrepancy sub-pixel jitter sequence for TAA
+// ---------------------------------------------------------------------------
+
+const HALTON_JITTER = [
+  [0.5 - 0.5, 0.3333333 - 0.5],
+  [0.25 - 0.5, 0.6666667 - 0.5],
+  [0.75 - 0.5, 0.1111111 - 0.5],
+  [0.125 - 0.5, 0.4444444 - 0.5],
+  [0.625 - 0.5, 0.7777778 - 0.5],
+  [0.375 - 0.5, 0.2222222 - 0.5],
+  [0.875 - 0.5, 0.5555556 - 0.5],
+  [0.0625 - 0.5, 0.8888889 - 0.5],
+];
 
 // ---------------------------------------------------------------------------
 // Deterministic seamless noise & Sobel height -> tangent-space normal baker
@@ -23,6 +37,11 @@ function fade(t) {
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+function smoothstepVal(edge0, edge1, x) {
+  const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
+  return t * t * (3 - 2 * t);
 }
 
 function hash2Periodic(ix, iy, px, py, seed) {
@@ -283,7 +302,7 @@ function createSuperPbrLibrary() {
       const fineStreak = periodicNoise(u, v, 4, 128, 827);
       const wear = periodicFbm(u, v, 3, 4, 2, 929);
       const h = 0.28 + rowBase[y] * 0.15 + longStreak * 0.35 + fineStreak * 0.22;
-      const r = 0.17 + (1 - longStreak) * 0.16 + wear * 0.11;
+      const r = 0.15 + (1 - longStreak) * 0.15 + wear * 0.10;
       return { h, r };
     },
     1.8,
@@ -322,7 +341,7 @@ function createSuperPbrLibrary() {
     2
   );
 
-  // 7. Glacial Ice / Surf Ramps: carved ski-edge striations + frozen crystal facets
+  // 7. Glacial Ice / Surf Ramps: carved ski-edge striations + glossy crystal facets
   const ice = bakeNormalAndRoughness(
     S,
     (u, v) => {
@@ -330,10 +349,10 @@ function createSuperPbrLibrary() {
       const facet = periodicFbm(u, v, 8, 8, 4, 1543);
       const frost = periodicNoise(u, v, 32, 32, 1609);
       const h = striations * 0.42 + facet * 0.42 + frost * 0.16;
-      const r = 0.10 + (1 - facet) * 0.16 + frost * 0.12;
+      const r = 0.08 + (1 - facet) * 0.14 + frost * 0.10;
       return { h, r };
     },
-    1.7,
+    1.6,
     1
   );
 
@@ -362,7 +381,6 @@ function generateSuperHDRI(renderer, palette = {}) {
   _cMid.set(palette.mid ?? 0x6cb8ed);
   _cHor.set(palette.horizon ?? 0xffe0b2);
   _cSun.set(palette.sun ?? 0xfff1dc);
-  // Bright alpine snow ground bounce (physically reflects sky + sun upward)
   _cGnd.copy(_cHor).lerp(_cMid, 0.42).multiplyScalar(0.68);
 
   if (palette.sunDir && palette.sunDir.isVector3) {
@@ -374,13 +392,12 @@ function generateSuperHDRI(renderer, palette = {}) {
   }
   const sunLift = Math.max(0.18, _vSun.y);
   const isNight = (_cTop.r + _cTop.g + _cTop.b) < 0.08;
-  const hdrSunPeak = isNight ? 5.5 : 14.5;
-  const hdrCoronaPeak = isNight ? 1.4 : 3.2;
+  const hdrSunPeak = isNight ? 5.5 : 15.0;
+  const hdrCoronaPeak = isNight ? 1.4 : 3.4;
 
   for (let y = 0; y < H; y++) {
-    // v=0 is bottom (-PI/2), v=1 is top (+PI/2) for DataTexture equirectangular
     const v = (y + 0.5) / H;
-    const phi = (v - 0.5) * Math.PI; // -PI/2 .. +PI/2
+    const phi = (v - 0.5) * Math.PI;
     const sinPhi = Math.sin(phi);
     const cosPhi = Math.cos(phi);
 
@@ -405,7 +422,7 @@ function generateSuperHDRI(renderer, palette = {}) {
         g = lerp(lerp(_cHor.g, _cMid.g, smMid), _cTop.g, smTop);
         b = lerp(lerp(_cHor.b, _cMid.b, smMid), _cTop.b, smTop);
 
-        // Distant snow-capped alpine mountain ring near horizon (visible in chrome/goggle reflections)
+        // Distant snow-capped alpine mountain ring near horizon for physical reflections
         const ridgeH =
           0.032 +
           0.028 * Math.abs(Math.sin(theta * 5.0 + 0.7)) +
@@ -434,14 +451,12 @@ function generateSuperHDRI(renderer, palette = {}) {
       } else {
         const tG = clamp01(-dy / 0.58);
         const smG = tG * tG * (3 - 2 * tG);
-        // Bright sunlit snow bounce in lower hemisphere
         const bounceBoost = isNight ? 0.55 : 1.08;
         r = lerp(_cHor.r * 0.92, _cGnd.r * bounceBoost, smG);
         g = lerp(_cHor.g * 0.92, _cGnd.g * bounceBoost, smG);
         b = lerp(_cHor.b * 0.96, _cGnd.b * bounceBoost, smG);
       }
 
-      // Linear HDR Sun Disc + Circumsolar Mie Corona + Broad Sky Scatter
       const sunDot = Math.max(0, dx * _vSun.x + dy * _vSun.y + dz * _vSun.z);
       if (sunDot > 0.001) {
         const broad = Math.pow(sunDot, 5.0) * 0.42 * sunLift;
@@ -454,7 +469,6 @@ function generateSuperHDRI(renderer, palette = {}) {
         b += _cSun.b * sunE;
       }
 
-      // Subtle horizon Rayleigh scatter lift
       const horBand = Math.exp(-Math.abs(dy) * 9.0) * (isNight ? 0.12 : 0.26);
       r += _cHor.r * horBand;
       g += _cHor.g * horBand;
@@ -483,66 +497,133 @@ function generateSuperHDRI(renderer, palette = {}) {
   hdrTex.dispose();
   pmrem.dispose();
 
-  return envRT; // caller keeps RT to dispose cleanly when done
-}
-
-function smoothstepVal(edge0, edge1, x) {
-  const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
-  return t * t * (3 - 2 * t);
+  return envRT;
 }
 
 // ---------------------------------------------------------------------------
-// Dedicated Linear HDR Scene + Contact Shadows + Atmospheric Depth Pass
-// Renders (scene, camera) into an isolated HalfFloat + DepthTexture FBO
-// (`sceneRT`) that is NEVER used as a composer writeBuffer, making WebGL
-// framebuffer feedback loops mathematically impossible!
-// Uses strictly constant-iteration branchless loops -> zero ANGLE/D3D11 X3595 warnings!
+// SuperStage1Pass:
+//   Step A: Jittered Linear HDR Scene Render into isolated `_sceneRT` (+ DepthTexture)
+//   Step B: Shared Screen-Space Camera Velocity Buffer into `_velocityRT` (used by BOTH TAA & Motion Blur!)
+//   Step C: Single-pass Contact Shadows/AO + Physically Based Screen-Space Reflections (SSR)
+//           + Depth-Based Linear HDR Atmospheric Perspective into `_litRT`
+//   Step D: Temporal Anti-Aliasing (TAA) with YCoCg Variance Clamping into `_taaHistory[write]`
+//   Step E: Subtle Velocity-Based Motion Blur (reading shared `_velocityRT`) into `composer.readBuffer`
+//
+// Every RT is strictly read-only OR write-only per draw -> ZERO WebGL feedback loops!
+// Every shader loop is constant-count & branchless -> ZERO ANGLE/D3D11 X3595 warnings!
 // ---------------------------------------------------------------------------
 
-class SuperSceneAtmospherePass extends Pass {
-  constructor(scene, camera, sceneRT) {
+const FULLSCREEN_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+class SuperDeferredCorePass extends Pass {
+  constructor(scene, camera, targets) {
     super();
     this.scene = scene;
     this.camera = camera;
-    this.sceneRT = sceneRT;
+    this.targets = targets; // { sceneRT, velocityRT, litRT, taaHistory: [rt0, rt1] }
     this.needsSwap = false;
 
+    this._taaWriteIdx = 0;
+    this._jitterIdx = 0;
+    this._resetHistory = true;
+    this._hasPrevViewProj = false;
+
+    this._savedProj = new THREE.Matrix4();
+    this._savedInvProj = new THREE.Matrix4();
+    this._jitteredProj = new THREE.Matrix4();
+    this._jitteredInvProj = new THREE.Matrix4();
+    this._currViewProj = new THREE.Matrix4();
+    this._prevViewProj = new THREE.Matrix4();
+    this._prevCamPos = new THREE.Vector3();
     this._sunViewDir = new THREE.Vector3();
     this._normalMat3 = new THREE.Matrix3();
 
-    this.uniforms = {
-      tDiffuse: { value: sceneRT.texture },
-      tDepth: { value: sceneRT.depthTexture },
-      uProjection: { value: new THREE.Matrix4() },
-      uInvProjection: { value: new THREE.Matrix4() },
-      uCameraWorld: { value: new THREE.Matrix4() },
-      uCameraPos: { value: new THREE.Vector3() },
-      uResolution: { value: new THREE.Vector2(1280, 720) },
-      uSunDir: { value: new THREE.Vector3(0.46, 0.36, -0.81).normalize() },
-      uSunViewDir: { value: new THREE.Vector3(0.46, 0.36, -0.81).normalize() },
-      uHorizonColor: { value: new THREE.Color(0x9ed0f0) },
-      uZenithColor: { value: new THREE.Color(0x2d6cb5) },
-      uSunColor: { value: new THREE.Color(0xffe8c6) },
-      uRefHeight: { value: 0.0 },
-      uDensity: { value: 0.0021 },
-      uHeightFalloff: { value: 0.024 },
-      uMieStrength: { value: 0.34 },
-      uAoStrength: { value: 0.52 },
-      uContactShadowStrength: { value: 0.36 },
-    };
-
-    this.material = new THREE.ShaderMaterial({
-      name: 'SuperSceneAtmosphereShader',
-      uniforms: this.uniforms,
+    // -----------------------------------------------------------------------
+    // Material 1: Shared Camera Motion / Velocity Buffer (`_velocityRT`)
+    // RG = jitter-free screen-space velocity (currUV - prevUV), B = linear view depth, A = sky mask (1 = sky)
+    // -----------------------------------------------------------------------
+    this._velMat = new THREE.ShaderMaterial({
+      name: 'SuperVelocityShader',
       depthTest: false,
       depthWrite: false,
-      vertexShader: /* glsl */ `
+      uniforms: {
+        tDepth: { value: targets.sceneRT.depthTexture },
+        uInvProjection: { value: new THREE.Matrix4() },
+        uCameraWorld: { value: new THREE.Matrix4() },
+        uCurrViewProj: { value: new THREE.Matrix4() },
+        uPrevViewProj: { value: new THREE.Matrix4() },
+        uReset: { value: 1.0 },
+      },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDepth;
+        uniform mat4 uInvProjection;
+        uniform mat4 uCameraWorld;
+        uniform mat4 uCurrViewProj;
+        uniform mat4 uPrevViewProj;
+        uniform float uReset;
         varying vec2 vUv;
+
         void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          float depth = texture2D(tDepth, vUv).r;
+          float isSky = step(0.99975, depth);
+          float safeDepth = min(depth, 0.9997);
+
+          vec4 ndc = vec4(vUv * 2.0 - 1.0, safeDepth * 2.0 - 1.0, 1.0);
+          vec4 vp = uInvProjection * ndc;
+          vec3 viewPos = vp.xyz / max(abs(vp.w), 1e-5) * sign(vp.w == 0.0 ? 1.0 : vp.w);
+          float linearDist = length(viewPos);
+
+          vec4 worldPos = uCameraWorld * vec4(viewPos, 1.0);
+          vec4 currClip = uCurrViewProj * worldPos;
+          vec4 prevClip = uPrevViewProj * worldPos;
+          vec2 currUv = (currClip.xy / max(abs(currClip.w), 1e-5)) * 0.5 + 0.5;
+          vec2 prevUv = (prevClip.xy / max(abs(prevClip.w), 1e-5)) * 0.5 + 0.5;
+          float validPrev = step(0.0001, currClip.w) * step(0.0001, prevClip.w) * (1.0 - isSky) * (1.0 - uReset);
+
+          vec2 vel = (currUv - prevUv) * validPrev;
+          vel = clamp(vel, vec2(-0.18), vec2(0.18));
+
+          gl_FragColor = vec4(vel, linearDist, isSky);
         }
       `,
+    });
+
+    // -----------------------------------------------------------------------
+    // Material 2: Contact Shadows + Physically Based SSR + Linear HDR Atmosphere (`_litRT`)
+    // -----------------------------------------------------------------------
+    this._litMat = new THREE.ShaderMaterial({
+      name: 'SuperContactReflectAtmosShader',
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        tDiffuse: { value: targets.sceneRT.texture },
+        tDepth: { value: targets.sceneRT.depthTexture },
+        uProjection: { value: new THREE.Matrix4() },
+        uInvProjection: { value: new THREE.Matrix4() },
+        uCameraWorld: { value: new THREE.Matrix4() },
+        uCameraPos: { value: new THREE.Vector3() },
+        uResolution: { value: new THREE.Vector2(1280, 720) },
+        uSunDir: { value: new THREE.Vector3(0.46, 0.36, -0.81).normalize() },
+        uSunViewDir: { value: new THREE.Vector3(0.46, 0.36, -0.81).normalize() },
+        uHorizonColor: { value: new THREE.Color(0x9ed0f0) },
+        uZenithColor: { value: new THREE.Color(0x2d6cb5) },
+        uSunColor: { value: new THREE.Color(0xffe8c6) },
+        uRefHeight: { value: 0.0 },
+        uDensity: { value: 0.0021 },
+        uHeightFalloff: { value: 0.024 },
+        uMieStrength: { value: 0.34 },
+        uAoStrength: { value: 0.50 },
+        uContactShadowStrength: { value: 0.36 },
+        uSsrStrength: { value: 0.62 },
+      },
+      vertexShader: FULLSCREEN_VERT,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse;
         uniform sampler2D tDepth;
@@ -562,6 +643,7 @@ class SuperSceneAtmospherePass extends Pass {
         uniform float uMieStrength;
         uniform float uAoStrength;
         uniform float uContactShadowStrength;
+        uniform float uSsrStrength;
 
         varying vec2 vUv;
 
@@ -579,24 +661,28 @@ class SuperSceneAtmospherePass extends Pass {
           vec4 base = texture2D(tDiffuse, vUv);
           float depth = texture2D(tDepth, vUv).r;
           float isSky = step(0.99975, depth);
-
-          // Reconstruct view-space & world-space position (safe even for sky via branchless mix at end)
           float safeDepth = min(depth, 0.9997);
+
           vec3 viewPos = reconstructViewPos(vUv, safeDepth);
           float viewDist = length(viewPos);
+          vec3 viewDir = -viewPos / max(viewDist, 1e-4);
 
-          // Crisp geometric view normal via screen-space derivatives (outside any loop -> zero X3595 warnings!)
+          // Crisp geometric view-space normal outside any loop -> zero X3595 warnings!
           vec3 dPdx = dFdx(viewPos);
           vec3 dPdy = dFdy(viewPos);
           vec3 rawCross = cross(dPdx, dPdy);
           float crossLen = length(rawCross);
           vec3 viewNormal = crossLen > 1e-6 ? (rawCross / crossLen) : vec3(0.0, 1.0, 0.0);
+          // Ensure normal faces the camera hemisphere
+          viewNormal *= (dot(viewNormal, viewDir) < 0.0 ? -1.0 : 1.0);
+
+          float dither = ign(gl_FragCoord.xy);
 
           // ---------------------------------------------------------------
           // 1. Tight Screen-Space Contact AO (8 constant Vogel-disk samples)
           // ---------------------------------------------------------------
           float aoFade = (1.0 - isSky) * smoothstep(95.0, 22.0, viewDist) * uAoStrength;
-          float angle0 = ign(gl_FragCoord.xy) * 6.2831853;
+          float angle0 = dither * 6.2831853;
           float screenRadius = clamp(1.35 / max(viewDist, 2.0), 0.003, 0.028);
           float aspect = uResolution.x / max(uResolution.y, 1.0);
           vec2 radVec = vec2(screenRadius / aspect, screenRadius);
@@ -611,13 +697,12 @@ class SuperSceneAtmospherePass extends Pass {
             float sd = texture2D(tDepth, suv).r;
             vec3 sp = reconstructViewPos(suv, min(sd, 0.9997));
             vec3 diff = sp - viewPos;
-            float dist2 = dot(diff, diff);
-            float dist = sqrt(max(dist2, 1e-6));
+            float dist = sqrt(max(dot(diff, diff), 1e-6));
             float ndotl = max(0.0, dot(viewNormal, diff / dist) - 0.12);
             float rangeCheck = smoothstep(2.6, 0.15, dist) * (1.0 - step(0.99975, sd));
             occ += ndotl * rangeCheck;
           }
-          float aoFactor = 1.0 - clamp((occ / 8.0) * 1.85, 0.0, 0.72) * aoFade;
+          float aoFactor = 1.0 - clamp((occ / 8.0) * 1.85, 0.0, 0.70) * aoFade;
 
           // ---------------------------------------------------------------
           // 2. Micro Screen-Space Contact Shadows toward Sun (4 constant steps)
@@ -632,21 +717,72 @@ class SuperSceneAtmospherePass extends Pass {
             vec4 clip = uProjection * vec4(rayVp, 1.0);
             vec2 ruv = (clip.xy / max(abs(clip.w), 1e-5)) * 0.5 + 0.5;
             float inBounds = step(0.001, ruv.x) * step(ruv.x, 0.999) * step(0.001, ruv.y) * step(ruv.y, 0.999);
-            float rd = texture2D(tDepth, clamp(ruv, vec2(0.001), vec2(0.999))).r;
-            vec3 sampleVp = reconstructViewPos(clamp(ruv, vec2(0.001), vec2(0.999)), min(rd, 0.9997));
-            // In view space, closer to camera means LARGER z (less negative)
+            vec2 cuv = clamp(ruv, vec2(0.001), vec2(0.999));
+            float rd = texture2D(tDepth, cuv).r;
+            vec3 sampleVp = reconstructViewPos(cuv, min(rd, 0.9997));
             float deltaZ = sampleVp.z - rayVp.z;
             float hit = step(0.055, deltaZ) * step(deltaZ, 1.15) * inBounds * (1.0 - step(0.99975, rd));
             contactHit = max(contactHit, hit);
           }
           float contactFactor = 1.0 - contactHit * csFade * sunFacing;
 
-          // Apply crisp cool alpine bounce tint to occluded contact crevices
-          float shade = clamp(aoFactor * contactFactor, 0.35, 1.0);
+          float shade = clamp(aoFactor * contactFactor, 0.38, 1.0);
           vec3 litCol = base.rgb * mix(vec3(0.68, 0.80, 0.96), vec3(1.0), shade);
 
           // ---------------------------------------------------------------
-          // 3. Depth-Based Linear HDR Atmospheric Perspective & Valley Haze
+          // 3. Physically Accurate Screen-Space Reflections (8 constant steps)
+          //    Schlick Fresnel grazing reflection + energy-conserving linear HDR blend
+          // ---------------------------------------------------------------
+          float ndotv = clamp(dot(viewNormal, viewDir), 0.0, 1.0);
+          // Dielectric ice/packed snow F0 (~0.04) boosted on glossy/cyan ice ramps & metallic surfaces
+          float maxC = max(base.r, max(base.g, base.b));
+          float minC = min(base.r, min(base.g, base.b));
+          float chroma = (maxC - minC) / max(maxC, 0.001);
+          // Cool glossy ice / surf walls (blue/cyan sheen) and dark metallic rails reflect more sharply than matte powder
+          float iceCue = smoothstep(0.12, 0.55, (base.b - base.r) / max(maxC, 0.1)) * smoothstep(0.08, 0.45, chroma);
+          float metalCue = smoothstep(0.32, 0.08, maxC) * (1.0 - smoothstep(0.25, 0.65, chroma));
+          float glossMask = clamp(0.18 + iceCue * 0.62 + metalCue * 0.45, 0.15, 0.92);
+          float fresnel = 0.035 + (1.0 - 0.035) * pow(1.0 - ndotv, 4.2);
+
+          vec3 reflDir = normalize(reflect(-viewDir, viewNormal));
+          // Avoid reflecting rays pointing back toward the camera lens
+          float forwardRay = smoothstep(-0.15, 0.25, -reflDir.z);
+          float ssrDistFade = (1.0 - isSky) * smoothstep(130.0, 16.0, viewDist) * forwardRay;
+
+          vec3 ssrAccum = vec3(0.0);
+          float ssrWeight = 0.0;
+          float stepBase = 1.45 + viewDist * 0.045;
+          for (int k = 1; k <= 8; k++) {
+            float fk = float(k) - 0.35 + dither * 0.55;
+            float marchDist = fk * fk * 0.42 * stepBase;
+            vec3 rayVp = viewPos + reflDir * marchDist;
+            vec4 rClip = uProjection * vec4(rayVp, 1.0);
+            vec2 rUv = (rClip.xy / max(abs(rClip.w), 1e-5)) * 0.5 + 0.5;
+            float validW = step(0.001, rClip.w);
+            float edgeX = smoothstep(0.0, 0.08, rUv.x) * smoothstep(1.0, 0.92, rUv.x);
+            float edgeY = smoothstep(0.0, 0.08, rUv.y) * smoothstep(1.0, 0.92, rUv.y);
+            float edgeMask = edgeX * edgeY * validW;
+
+            vec2 clampedUv = clamp(rUv, vec2(0.002), vec2(0.998));
+            float rd = texture2D(tDepth, clampedUv).r;
+            vec3 sampleVp = reconstructViewPos(clampedUv, min(rd, 0.9997));
+            float dz = sampleVp.z - rayVp.z;
+            float thickness = 0.45 + marchDist * 0.16;
+            float isHit = step(0.03, dz) * step(dz, thickness) * (1.0 - step(0.99975, rd));
+            float w = isHit * edgeMask * (1.0 - ssrWeight);
+            vec3 reflSample = texture2D(tDiffuse, clampedUv).rgb;
+            // Clamp fireflies slightly so SSR never causes specular aliasing spikes
+            reflSample = min(reflSample, vec3(3.2));
+            ssrAccum += reflSample * w;
+            ssrWeight = clamp(ssrWeight + w, 0.0, 1.0);
+          }
+
+          // Energy-conserving Fresnel reflection blend (subtle grazing reflections on snow, crisp on ice & steel)
+          float reflFactor = clamp(fresnel * glossMask * uSsrStrength * ssrDistFade * ssrWeight, 0.0, 0.46);
+          litCol = mix(litCol, ssrAccum, reflFactor);
+
+          // ---------------------------------------------------------------
+          // 4. Depth-Based Linear HDR Atmospheric Perspective & Valley Haze
           // ---------------------------------------------------------------
           vec4 worldPos = uCameraWorld * vec4(viewPos, 1.0);
           vec3 toFrag = worldPos.xyz - uCameraPos;
@@ -675,46 +811,468 @@ class SuperSceneAtmospherePass extends Pass {
       `,
     });
 
-    this.fsQuad = new FullScreenQuad(this.material);
+    // -----------------------------------------------------------------------
+    // Material 3: Temporal Anti-Aliasing (TAA) with 3x3 Closest-Depth Velocity
+    //             Dilation & Tone-Weighted YCoCg Variance History Clamping
+    // -----------------------------------------------------------------------
+    this._taaMat = new THREE.ShaderMaterial({
+      name: 'SuperTAAShader',
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        tCurrent: { value: targets.litRT.texture },
+        tHistory: { value: targets.taaHistory[0].texture },
+        tVelocity: { value: targets.velocityRT.texture },
+        uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+        uJitterUv: { value: new THREE.Vector2(0, 0) },
+        uReset: { value: 1.0 },
+      },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tCurrent;
+        uniform sampler2D tHistory;
+        uniform sampler2D tVelocity;
+        uniform vec2 uTexelSize;
+        uniform vec2 uJitterUv;
+        uniform float uReset;
+        varying vec2 vUv;
+
+        vec3 rgbToYCoCg(vec3 c) {
+          float Y  =  0.25 * c.r + 0.5 * c.g + 0.25 * c.b;
+          float Co =  0.5  * c.r             - 0.5  * c.b;
+          float Cg = -0.25 * c.r + 0.5 * c.g - 0.25 * c.b;
+          return vec3(Y, Co, Cg);
+        }
+
+        vec3 yCoCgToRgb(vec3 c) {
+          float tmp = c.x - c.z;
+          return vec3(tmp + c.y, c.x + c.z, tmp - c.y);
+        }
+
+        vec3 tonemapWeight(vec3 c) {
+          float luma = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+          return c / (1.0 + luma);
+        }
+
+        vec3 invTonemapWeight(vec3 c) {
+          float luma = clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 0.985);
+          return c / max(1.0 - luma, 0.015);
+        }
+
+        void main() {
+          // Sample un-jittered center coordinate for crisp sub-pixel stability
+          vec2 centerUv = clamp(vUv - uJitterUv, vec2(0.0005), vec2(0.9995));
+          vec3 currCenter = max(texture2D(tCurrent, centerUv).rgb, vec3(0.0));
+
+          // 3x3 neighborhood stats in tone-weighted YCoCg space + closest-depth velocity dilation
+          vec3 m1 = vec3(0.0);
+          vec3 m2 = vec3(0.0);
+          vec3 minC = vec3(1e5);
+          vec3 maxC = vec3(-1e5);
+
+          float bestDist = 1e9;
+          vec2 bestVel = vec2(0.0);
+
+          for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+              vec2 off = vec2(float(x), float(y)) * uTexelSize;
+              vec2 suv = clamp(vUv + off, vec2(0.0005), vec2(0.9995));
+              vec3 sRgb = max(texture2D(tCurrent, clamp(centerUv + off, vec2(0.0005), vec2(0.9995))).rgb, vec3(0.0));
+              vec3 sYcc = rgbToYCoCg(tonemapWeight(sRgb));
+              m1 += sYcc;
+              m2 += sYcc * sYcc;
+              minC = min(minC, sYcc);
+              maxC = max(maxC, sYcc);
+
+              vec4 vData = texture2D(tVelocity, suv);
+              float d = vData.b + vData.a * 10000.0;
+              if (d < bestDist) {
+                bestDist = d;
+                bestVel = vData.xy;
+              }
+            }
+          }
+
+          vec3 mean = m1 / 9.0;
+          vec3 variance = max(m2 / 9.0 - mean * mean, vec3(0.0));
+          vec3 sigma = sqrt(variance);
+          // Tight variance box (gamma = 1.15) clamped to exact 3x3 min/max kills ghosting on moving riders/trees!
+          vec3 boxMin = max(minC, mean - sigma * 1.15);
+          vec3 boxMax = min(maxC, mean + sigma * 1.15);
+
+          vec2 prevUv = vUv - bestVel;
+          float offScreen = 1.0 - step(0.001, prevUv.x) * step(prevUv.x, 0.999) * step(0.001, prevUv.y) * step(prevUv.y, 0.999);
+
+          vec3 histRgb = max(texture2D(tHistory, clamp(prevUv, vec2(0.0005), vec2(0.9995))).rgb, vec3(0.0));
+          vec3 histYcc = clamp(rgbToYCoCg(tonemapWeight(histRgb)), boxMin, boxMax);
+          vec3 currYcc = rgbToYCoCg(tonemapWeight(currCenter));
+
+          // Adaptive temporal blend: smooth 0.11 when steady, rises up to 0.36 during fast camera sweeps
+          float speed = length(bestVel);
+          float alpha = clamp(mix(0.11, 0.36, smoothstep(0.0015, 0.028, speed)), 0.11, 0.38);
+          alpha = max(alpha, max(uReset, offScreen));
+
+          vec3 resolvedYcc = mix(histYcc, currYcc, alpha);
+          vec3 resolvedRgb = max(invTonemapWeight(yCoCgToRgb(resolvedYcc)), vec3(0.0));
+
+          gl_FragColor = vec4(resolvedRgb, 1.0);
+        }
+      `,
+    });
+
+    // -----------------------------------------------------------------------
+    // Material 4: Subtle Velocity-Based Motion Blur (reads shared `_velocityRT`)
+    // Tasteful peripheral speed blur with rider clarity protection!
+    // -----------------------------------------------------------------------
+    this._mbMat = new THREE.ShaderMaterial({
+      name: 'SuperMotionBlurShader',
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        tDiffuse: { value: targets.taaHistory[0].texture },
+        tVelocity: { value: targets.velocityRT.texture },
+        uBlurScale: { value: 0.28 },
+        uMaxBlur: { value: 0.0135 },
+        uReset: { value: 1.0 },
+      },
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tDiffuse;
+        uniform sampler2D tVelocity;
+        uniform float uBlurScale;
+        uniform float uMaxBlur;
+        uniform float uReset;
+        varying vec2 vUv;
+
+        float ign(vec2 p) {
+          return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+        }
+
+        void main() {
+          vec4 vData = texture2D(tVelocity, vUv);
+          vec2 vel = vData.xy * uBlurScale * (1.0 - uReset);
+          float dist = vData.b;
+          float isSky = vData.a;
+
+          // Keep immediate center-screen rider & landing zone razor-sharp!
+          vec2 toCenter = (vUv - vec2(0.5, 0.44)) * vec2(1.45, 1.15);
+          float centerMask = smoothstep(0.14, 0.38, length(toCenter));
+          float nearRiderShield = mix(centerMask, 1.0, smoothstep(11.0, 22.0, dist));
+
+          // Tasteful low-speed deadzone so slow gliding / menus have zero blur
+          float rawSpeed = length(vel);
+          float deadzone = smoothstep(0.0018, 0.0075, rawSpeed);
+          float clampedSpeed = min(rawSpeed, uMaxBlur) * deadzone * nearRiderShield * (1.0 - isSky);
+          vec2 blurVec = (rawSpeed > 1e-5) ? (vel / rawSpeed) * clampedSpeed : vec2(0.0);
+
+          float jitter = ign(gl_FragCoord.xy) - 0.5;
+          vec3 centerCol = texture2D(tDiffuse, vUv).rgb;
+          vec3 acc = centerCol * 1.4;
+          float wSum = 1.4;
+
+          // 6 symmetric directional samples (constant loop, zero early return -> zero X3595 warnings!)
+          for (int i = -3; i <= 3; i++) {
+            if (i == 0) continue;
+            float fi = (float(i) + jitter * 0.7) / 3.5;
+            vec2 suv = clamp(vUv + blurVec * fi, vec2(0.001), vec2(0.999));
+            vec4 sv = texture2D(tVelocity, suv);
+            // Depth-aware weight prevents foreground objects from bleeding across background silhouette
+            float depthGuard = smoothstep(14.0, 2.5, abs(sv.b - dist)) * (1.0 - sv.a);
+            float w = (1.0 - abs(fi) * 0.45) * mix(0.25, 1.0, depthGuard);
+            acc += texture2D(tDiffuse, suv).rgb * w;
+            wSum += w;
+          }
+
+          gl_FragColor = vec4(acc / wSum, 1.0);
+        }
+      `,
+    });
+
+    this._velQuad = new FullScreenQuad(this._velMat);
+    this._litQuad = new FullScreenQuad(this._litMat);
+    this._taaQuad = new FullScreenQuad(this._taaMat);
+    this._mbQuad = new FullScreenQuad(this._mbMat);
   }
 
-  updateAtmosphere({ camera, sunDir, horizonColor, zenithColor, sunColor, refHeight, fogDensity, isMobile }) {
+  resetTemporalHistory() {
+    this._resetHistory = true;
+    this._hasPrevViewProj = false;
+    this._jitterIdx = 0;
+  }
+
+  updateParams({ camera, sunDir, horizonColor, zenithColor, sunColor, refHeight, fogDensity, isMobile }) {
     this.camera = camera;
     this.camera.updateMatrixWorld();
-    this.uniforms.uProjection.value.copy(camera.projectionMatrix);
-    this.uniforms.uInvProjection.value.copy(camera.projectionMatrixInverse);
-    this.uniforms.uCameraWorld.value.copy(camera.matrixWorld);
-    this.uniforms.uCameraPos.value.copy(camera.position);
-    this.uniforms.uResolution.value.set(this.sceneRT.width, this.sceneRT.height);
-    if (sunDir) {
-      this.uniforms.uSunDir.value.copy(sunDir).normalize();
-      this._normalMat3.getNormalMatrix(camera.matrixWorldInverse);
-      this._sunViewDir.copy(this.uniforms.uSunDir.value).applyMatrix3(this._normalMat3).normalize();
-      this.uniforms.uSunViewDir.value.copy(this._sunViewDir);
+
+    // Detect large camera jump (respawn / teleport / intro cut) and reset TAA history cleanly
+    if (this._hasPrevViewProj && camera.position.distanceTo(this._prevCamPos) > 12.0) {
+      this._resetHistory = true;
     }
-    if (horizonColor) this.uniforms.uHorizonColor.value.copy(horizonColor);
-    if (zenithColor) this.uniforms.uZenithColor.value.copy(zenithColor);
-    if (sunColor) this.uniforms.uSunColor.value.copy(sunColor);
-    this.uniforms.uRefHeight.value = Number.isFinite(refHeight) ? refHeight : 0;
-    this.uniforms.uDensity.value = Math.max(0.0012, Math.min(0.0042, (fogDensity || 0.0024) * 0.82));
-    this.uniforms.uAoStrength.value = isMobile ? 0.36 : 0.52;
-    this.uniforms.uContactShadowStrength.value = isMobile ? 0.24 : 0.38;
+
+    const { sceneRT } = this.targets;
+    this._litMat.uniforms.uProjection.value.copy(camera.projectionMatrix);
+    this._litMat.uniforms.uInvProjection.value.copy(camera.projectionMatrixInverse);
+    this._litMat.uniforms.uCameraWorld.value.copy(camera.matrixWorld);
+    this._litMat.uniforms.uCameraPos.value.copy(camera.position);
+    this._litMat.uniforms.uResolution.value.set(sceneRT.width, sceneRT.height);
+
+    this._velMat.uniforms.uInvProjection.value.copy(camera.projectionMatrixInverse);
+    this._velMat.uniforms.uCameraWorld.value.copy(camera.matrixWorld);
+
+    this._taaMat.uniforms.uTexelSize.value.set(1 / Math.max(1, sceneRT.width), 1 / Math.max(1, sceneRT.height));
+
+    if (sunDir) {
+      this._litMat.uniforms.uSunDir.value.copy(sunDir).normalize();
+      this._normalMat3.getNormalMatrix(camera.matrixWorldInverse);
+      this._sunViewDir.copy(this._litMat.uniforms.uSunDir.value).applyMatrix3(this._normalMat3).normalize();
+      this._litMat.uniforms.uSunViewDir.value.copy(this._sunViewDir);
+    }
+    if (horizonColor) this._litMat.uniforms.uHorizonColor.value.copy(horizonColor);
+    if (zenithColor) this._litMat.uniforms.uZenithColor.value.copy(zenithColor);
+    if (sunColor) this._litMat.uniforms.uSunColor.value.copy(sunColor);
+    this._litMat.uniforms.uRefHeight.value = Number.isFinite(refHeight) ? refHeight : 0;
+    this._litMat.uniforms.uDensity.value = Math.max(0.0012, Math.min(0.0042, (fogDensity || 0.0024) * 0.82));
+    this._litMat.uniforms.uAoStrength.value = isMobile ? 0.34 : 0.50;
+    this._litMat.uniforms.uContactShadowStrength.value = isMobile ? 0.22 : 0.36;
+    this._litMat.uniforms.uSsrStrength.value = isMobile ? 0.42 : 0.62;
+    this._mbMat.uniforms.uBlurScale.value = isMobile ? 0.18 : 0.28;
   }
 
   render(renderer, _writeBuffer, readBuffer) {
-    // Step A: Render Linear HDR 3D scene + Hardware DepthTexture into isolated sceneRT
+    const { sceneRT, velocityRT, litRT, taaHistory } = this.targets;
+    const cam = this.camera;
+
+    // Save clean unjittered projection matrices & compute unjittered viewProj
+    this._savedProj.copy(cam.projectionMatrix);
+    this._savedInvProj.copy(cam.projectionMatrixInverse);
+    this._currViewProj.multiplyMatrices(this._savedProj, cam.matrixWorldInverse);
+
+    if (!this._hasPrevViewProj || this._resetHistory) {
+      this._prevViewProj.copy(this._currViewProj);
+    }
+
+    // Apply sub-pixel Halton (2, 3) projection jitter ONLY for the scene render pass
+    const [jxPx, jyPx] = HALTON_JITTER[this._jitterIdx % HALTON_JITTER.length];
+    const jitterNdcX = (jxPx * 2.0) / Math.max(1, sceneRT.width);
+    const jitterNdcY = (jyPx * 2.0) / Math.max(1, sceneRT.height);
+    const jitterUvX = jxPx / Math.max(1, sceneRT.width);
+    const jitterUvY = jyPx / Math.max(1, sceneRT.height);
+    this._jitterIdx = (this._jitterIdx + 1) % HALTON_JITTER.length;
+
+    cam.projectionMatrix.elements[8] += jitterNdcX;
+    cam.projectionMatrix.elements[9] += jitterNdcY;
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    this._jitteredProj.copy(cam.projectionMatrix);
+    this._jitteredInvProj.copy(cam.projectionMatrixInverse);
+
+    // Step A: Render Linear HDR Scene + DepthTexture into isolated `sceneRT`
     const oldAutoClear = renderer.autoClear;
     renderer.autoClear = false;
-    renderer.setRenderTarget(this.sceneRT);
+    renderer.setRenderTarget(sceneRT);
     renderer.clear(true, true, true);
-    renderer.render(this.scene, this.camera);
+    renderer.render(this.scene, cam);
     renderer.autoClear = oldAutoClear;
 
-    // Step B: Composite Contact Shadows + Atmospheric Depth into composer's readBuffer (distinct FBO!)
-    this.uniforms.tDiffuse.value = this.sceneRT.texture;
-    this.uniforms.tDepth.value = this.sceneRT.depthTexture;
+    // Restore clean unjittered camera projection immediately!
+    cam.projectionMatrix.copy(this._savedProj);
+    cam.projectionMatrixInverse.copy(this._savedInvProj);
+
+    const resetFlag = this._resetHistory ? 1.0 : 0.0;
+
+    // Step B: Shared Velocity Buffer (`sceneRT.depth` -> `velocityRT`)
+    // Uses exact jittered inverse projection + unjittered curr/prev ViewProj -> 100% jitter-free velocity!
+    this._velMat.uniforms.tDepth.value = sceneRT.depthTexture;
+    this._velMat.uniforms.uInvProjection.value.copy(this._jitteredInvProj);
+    this._velMat.uniforms.uCurrViewProj.value.copy(this._currViewProj);
+    this._velMat.uniforms.uPrevViewProj.value.copy(this._prevViewProj);
+    this._velMat.uniforms.uReset.value = resetFlag;
+    renderer.setRenderTarget(velocityRT);
+    this._velQuad.render(renderer);
+
+    // Step C: Contact Shadows + Physically Accurate SSR + Linear HDR Atmosphere (`sceneRT` -> `litRT`)
+    // Uses exact jittered projection matrices matching `sceneRT.depthTexture` for sub-pixel-accurate SSR/AO!
+    this._litMat.uniforms.tDiffuse.value = sceneRT.texture;
+    this._litMat.uniforms.tDepth.value = sceneRT.depthTexture;
+    this._litMat.uniforms.uProjection.value.copy(this._jitteredProj);
+    this._litMat.uniforms.uInvProjection.value.copy(this._jitteredInvProj);
+    renderer.setRenderTarget(litRT);
+    this._litQuad.render(renderer);
+
+    // Step D: TAA Resolve (`litRT` + `velocityRT` + `taaHistory[read]` -> `taaHistory[write]`)
+    const writeIdx = this._taaWriteIdx;
+    const readIdx = 1 - writeIdx;
+    this._taaMat.uniforms.tCurrent.value = litRT.texture;
+    this._taaMat.uniforms.tHistory.value = taaHistory[readIdx].texture;
+    this._taaMat.uniforms.tVelocity.value = velocityRT.texture;
+    this._taaMat.uniforms.uJitterUv.value.set(jitterUvX, jitterUvY);
+    this._taaMat.uniforms.uReset.value = resetFlag;
+    renderer.setRenderTarget(taaHistory[writeIdx]);
+    this._taaQuad.render(renderer);
+
+    // Step E: Subtle Velocity-Based Motion Blur (`taaHistory[write]` + `velocityRT` -> composer `readBuffer`)
+    this._mbMat.uniforms.tDiffuse.value = taaHistory[writeIdx].texture;
+    this._mbMat.uniforms.tVelocity.value = velocityRT.texture;
+    this._mbMat.uniforms.uReset.value = resetFlag;
     renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
-    this.fsQuad.render(renderer);
+    this._mbQuad.render(renderer);
+
+    // Advance temporal history state for next frame
+    this._taaWriteIdx = readIdx;
+    this._prevViewProj.copy(this._currViewProj);
+    this._prevCamPos.copy(cam.position);
+    this._hasPrevViewProj = true;
+    this._resetHistory = false;
+  }
+
+  dispose() {
+    this._velMat.dispose();
+    this._litMat.dispose();
+    this._taaMat.dispose();
+    this._mbMat.dispose();
+    this._velQuad.dispose();
+    this._litQuad.dispose();
+    this._taaQuad.dispose();
+    this._mbQuad.dispose();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SuperOutputPass:
+//   Strictly LAST in the Linear HDR chain (after HDR lighting, SSR, TAA,
+//   Motion Blur, HDR Bloom, and God Rays!):
+//   1. Ringing-free tone-weighted Contrast-Adaptive Micro-Sharpening (CAS)
+//   2. Official Three.js AgX Cinematic Tone Mapping
+//   3. Linear -> sRGB Transfer
+//   4. Subtle alpine color split + ultra-gentle edge vignette + 1-LSB IGN dither
+// ---------------------------------------------------------------------------
+
+class SuperOutputPass extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+
+    this.uniforms = {
+      tDiffuse: { value: null },
+      toneMappingExposure: { value: 1.04 },
+      uTexelSize: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+      uSharpen: { value: 0.22 },
+      uVignette: { value: 0.085 },
+    };
+
+    this.material = new THREE.RawShaderMaterial({
+      name: 'SuperOutputShader',
+      defines: {
+        AGX_TONE_MAPPING: '',
+        SRGB_TRANSFER: '',
+      },
+      uniforms: this.uniforms,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        precision highp float;
+        uniform mat4 modelViewMatrix;
+        uniform mat4 projectionMatrix;
+        attribute vec3 position;
+        attribute vec2 uv;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+
+        uniform sampler2D tDiffuse;
+        uniform vec2 uTexelSize;
+        uniform float uSharpen;
+        uniform float uVignette;
+
+        #include <tonemapping_pars_fragment>
+        #include <colorspace_pars_fragment>
+
+        varying vec2 vUv;
+
+        float ign(vec2 p) {
+          return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+        }
+
+        vec3 compress(vec3 c) {
+          float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0);
+          return c / (1.0 + l);
+        }
+
+        void main() {
+          vec4 base = texture2D(tDiffuse, vUv);
+          vec3 c = max(base.rgb, vec3(0.0));
+
+          // 1. Lightweight ringing-free Contrast-Adaptive Micro-Sharpening (counters TAA softness cleanly!)
+          vec3 n = max(texture2D(tDiffuse, vUv + vec2(0.0, uTexelSize.y)).rgb, vec3(0.0));
+          vec3 s = max(texture2D(tDiffuse, vUv - vec2(0.0, uTexelSize.y)).rgb, vec3(0.0));
+          vec3 e = max(texture2D(tDiffuse, vUv + vec2(uTexelSize.x, 0.0)).rgb, vec3(0.0));
+          vec3 w = max(texture2D(tDiffuse, vUv - vec2(uTexelSize.x, 0.0)).rgb, vec3(0.0));
+
+          vec3 cc = compress(c);
+          vec3 cn = compress(n);
+          vec3 cs = compress(s);
+          vec3 ce = compress(e);
+          vec3 cw = compress(w);
+
+          vec3 min5 = min(cc, min(min(cn, cs), min(ce, cw)));
+          vec3 max5 = max(cc, max(max(cn, cs), max(ce, cw)));
+          vec3 avg4 = 0.25 * (cn + cs + ce + cw);
+          // Adaptively soften sharpening on already-high-contrast edges to prevent halos
+          float localContrast = length(max5 - min5);
+          float adapt = uSharpen * (1.0 - smoothstep(0.28, 0.72, localContrast));
+          vec3 sharpC = clamp(cc + (cc - avg4) * adapt, min5, max5);
+          float sharpL = clamp(dot(sharpC, vec3(0.2126, 0.7152, 0.0722)), 0.0, 0.985);
+          vec3 hdrCol = max(sharpC / max(1.0 - sharpL, 0.015), vec3(0.0));
+
+          // 2. Cinematic AgX Tone Mapping (strictly AFTER Linear HDR lighting, SSR, TAA, Motion Blur & Bloom!)
+          vec3 mapped = AgXToneMapping(hdrCol);
+
+          // 3. Subtle alpine realism balance (crisp cool shadows, clean warm sunlit highlights)
+          float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+          float shadowMask = smoothstep(0.45, 0.05, luma);
+          float hiMask = smoothstep(0.55, 0.95, luma);
+          mapped *= mix(vec3(1.0), vec3(0.975, 0.995, 1.03), shadowMask * 0.45);
+          mapped *= mix(vec3(1.0), vec3(1.02, 1.005, 0.985), hiMask * 0.35);
+
+          // 4. Linear -> sRGB OETF transfer
+          vec4 outCol = sRGBTransferOETF(vec4(max(mapped, vec3(0.0)), base.a));
+
+          // 5. Ultra-subtle edge optical vignette (keeps center completely clear) + 1-LSB anti-banding dither
+          vec2 centered = vUv - 0.5;
+          float vig = 1.0 - dot(centered, centered) * (uVignette * 2.2);
+          outCol.rgb *= clamp(vig, 0.88, 1.0);
+
+          float dither = (ign(gl_FragCoord.xy) - 0.5) / 255.0;
+          outCol.rgb = clamp(outCol.rgb + dither, 0.0, 1.0);
+
+          gl_FragColor = outCol;
+        }
+      `,
+    });
+
+    this.fsQuad = new FullScreenQuad(this.material);
+  }
+
+  setSize(width, height) {
+    this.uniforms.uTexelSize.value.set(1 / Math.max(1, width), 1 / Math.max(1, height));
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    this.uniforms.tDiffuse.value = readBuffer.texture;
+    this.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
+
+    if (this.renderToScreen) {
+      renderer.setRenderTarget(null);
+      this.fsQuad.render(renderer);
+    } else {
+      renderer.setRenderTarget(writeBuffer);
+      if (this.clear) renderer.clear();
+      this.fsQuad.render(renderer);
+    }
   }
 
   dispose() {
@@ -770,14 +1328,15 @@ function ensureGeometryUVs(geo) {
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
 }
 
+// Calibrated physical roughness, metalness & HDRI reflection response per surface class
 const PBR_PRESETS = {
-  snow: { normalScale: 0.72, roughness: 0.92, metalness: 0.04, envMapIntensity: 1.15 },
-  rock: { normalScale: 0.95, roughness: 0.98, metalness: 0.05, envMapIntensity: 0.95 },
-  wood: { normalScale: 0.90, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.78 },
-  metal: { normalScale: 0.55, roughness: 0.95, metalness: 0.84, envMapIntensity: 1.48 },
-  foliage: { normalScale: 0.85, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.88 },
-  fabric: { normalScale: 0.45, roughness: 0.92, metalness: 0.04, envMapIntensity: 1.05 },
-  ice: { normalScale: 0.50, roughness: 0.88, metalness: 0.18, envMapIntensity: 1.42 },
+  snow: { normalScale: 0.72, roughness: 0.90, metalness: 0.04, envMapIntensity: 1.20 },
+  rock: { normalScale: 0.95, roughness: 0.96, metalness: 0.05, envMapIntensity: 1.00 },
+  wood: { normalScale: 0.90, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.80 },
+  metal: { normalScale: 0.55, roughness: 0.92, metalness: 0.86, envMapIntensity: 1.60 },
+  foliage: { normalScale: 0.85, roughness: 0.96, metalness: 0.02, envMapIntensity: 0.90 },
+  fabric: { normalScale: 0.45, roughness: 0.92, metalness: 0.04, envMapIntensity: 1.08 },
+  ice: { normalScale: 0.48, roughness: 0.84, metalness: 0.20, envMapIntensity: 1.56 },
 };
 
 function classifyMaterial(mat, mesh) {
@@ -785,7 +1344,6 @@ function classifyMaterial(mat, mesh) {
     return mat.userData.superPbrKind;
   }
 
-  // Terrain / vertex-colored snow & mountain peaks
   if (mat.vertexColors) {
     return mat.flatShading && (mat.roughness ?? 0.8) >= 0.76 ? 'rock' : 'snow';
   }
@@ -796,33 +1354,33 @@ function classifyMaterial(mat, mesh) {
   const rgh = mat.roughness ?? 0.5;
   const met = mat.metalness ?? 0.0;
 
-  // Metallic rails, posts, goggles, rocket housings, stadium steel
   if (met >= 0.42) return 'metal';
-
-  // Glossy icy surf ramps, ice crystals, glacial erratics
-  if (rgh <= 0.34 && (h >= 0.45 && h <= 0.66 || mat.transparent)) return 'ice';
-
-  // Bright neutral/cool snow caps, snow mounds, helmets, white signage
+  if (rgh <= 0.34 && ((h >= 0.45 && h <= 0.66) || mat.transparent)) return 'ice';
   if (l >= 0.78 && s <= 0.28) return 'snow';
-
-  // Evergreen pine / spruce / fir / birch canopy foliage
   if (h >= 0.18 && h <= 0.48 && s >= 0.18 && l >= 0.08 && l <= 0.62) return 'foliage';
-
-  // Warm brown wood / bark / chalets / fallen logs
   if (h >= 0.03 && h <= 0.14 && s >= 0.15 && l >= 0.10 && l <= 0.52 && rgh >= 0.68) return 'wood';
-
-  // Saturated jackets, sponsor banners, awnings, rings, flags
   if (s >= 0.42 && rgh < 0.80) return 'fabric';
-
-  // Matte slate/granite rocks, dark cliffs, boulders
   if (rgh >= 0.72) return 'rock';
-
-  // Default sleek equipment / painted alpine surfaces
   return mesh?.isInstancedMesh ? 'snow' : 'fabric';
 }
 
+function makeLinearRT(rw, rh, name) {
+  const rt = new THREE.WebGLRenderTarget(rw, rh, {
+    type: THREE.HalfFloatType,
+    format: THREE.RGBAFormat,
+    colorSpace: THREE.LinearSRGBColorSpace,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: false,
+    stencilBuffer: false,
+  });
+  rt.texture.name = name;
+  return rt;
+}
+
 // ---------------------------------------------------------------------------
-// SuperPipeline: Self-Contained Linear HDR / HDRI / PBR / Contact Shadow Engine
+// SuperPipeline: Complete Linear HDR / HDRI / PBR / Contact Shadows / SSR /
+//                TAA / Velocity Motion Blur / AgX Final Grade Engine
 // Zero GPU resources allocated until activate() is called!
 // ---------------------------------------------------------------------------
 
@@ -838,26 +1396,29 @@ export class SuperPipeline {
     this._isMobile = false;
 
     this._sceneRT = null;
+    this._velocityRT = null;
+    this._litRT = null;
+    this._taaHistory = null;
     this.composer = null;
-    this.sceneAtmospherePass = null;
+    this.corePass = null;
     this.bloomPass = null;
     this.godRaysPass = null;
     this.outputPass = null;
 
     this._pbrLib = null;
-    this._hdriCache = new Map(); // moodKey -> WebGLRenderTarget (PMREM)
+    this._hdriCache = new Map();
     this._activeHdriKey = null;
 
     // Exact pre-Super restoration records
-    this._savedMats = new Map(); // Material -> original fields snapshot
-    this._savedPointMats = new Map(); // PointsMaterial -> original color/opacity
+    this._savedMats = new Map();
+    this._savedPointMats = new Map();
     this._savedState = null;
 
     // Throttled scene material sync
     this._lastSyncTime = -1;
     this._lastChildCount = -1;
 
-    // Grounded dynamic rider contact shadow decal (active in Super mode only)
+    // Grounded dynamic rider contact shadow decal (Super mode only)
     this._riderShadowMesh = null;
     this._riderShadowTex = null;
     this._riderShadowMat = null;
@@ -870,8 +1431,7 @@ export class SuperPipeline {
     // 1. Lazily bake 7-archetype seamless Normal + Roughness PBR maps
     this._pbrLib = createSuperPbrLibrary();
 
-    // 2. Lazily build isolated Linear HDR Scene RT (HalfFloatType + DepthTexture)
-    //    plus separate ping-pong Linear HDR EffectComposer (NO shared depthTexture -> zero feedback loops!)
+    // 2. Lazily allocate isolated Linear HDR render targets (strictly zero shared depth -> zero feedback loops!)
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.75);
@@ -898,26 +1458,28 @@ export class SuperPipeline {
     });
     this._sceneRT.texture.name = 'SuperHDR.scene';
 
-    const composerRT = new THREE.WebGLRenderTarget(rw, rh, {
-      type: THREE.HalfFloatType,
-      format: THREE.RGBAFormat,
-      colorSpace: THREE.LinearSRGBColorSpace,
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      depthBuffer: false,
-      stencilBuffer: false,
-    });
-    composerRT.texture.name = 'SuperHDR.composer';
+    this._velocityRT = makeLinearRT(rw, rh, 'SuperHDR.velocity');
+    this._litRT = makeLinearRT(rw, rh, 'SuperHDR.lit');
+    this._taaHistory = [
+      makeLinearRT(rw, rh, 'SuperHDR.taaA'),
+      makeLinearRT(rw, rh, 'SuperHDR.taaB'),
+    ];
 
+    const composerRT = makeLinearRT(rw, rh, 'SuperHDR.composer');
     this.composer = new EffectComposer(this.renderer, composerRT);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
 
-    // Pass 1: Linear HDR Scene Render + Tight Screen-Space Contact Shadows/AO + Atmospheric Depth
-    this.sceneAtmospherePass = new SuperSceneAtmospherePass(this.scene, this.camera, this._sceneRT);
-    this.composer.addPass(this.sceneAtmospherePass);
+    // Pass 1: Jittered Scene -> Velocity -> Contact Shadows/SSR/Atmosphere -> TAA -> Subtle Motion Blur
+    this.corePass = new SuperDeferredCorePass(this.scene, this.camera, {
+      sceneRT: this._sceneRT,
+      velocityRT: this._velocityRT,
+      litRT: this._litRT,
+      taaHistory: this._taaHistory,
+    });
+    this.composer.addPass(this.corePass);
 
-    // Pass 2: Subtle Physical Linear HDR Bloom (threshold > 1.0 so snow never washes out!)
+    // Pass 2: Subtle Physical Linear HDR Bloom (threshold > 1.0 so sunlit snow stays clean!)
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.42, 1.04);
     this.composer.addPass(this.bloomPass);
 
@@ -926,9 +1488,10 @@ export class SuperPipeline {
     this.godRaysPass.enabled = !isMobile;
     this.composer.addPass(this.godRaysPass);
 
-    // Pass 4: Cinematic AgX Tone Mapping + Linear-to-sRGB Output (strictly LAST!)
-    this.outputPass = new OutputPass();
+    // Pass 4: CAS Micro-Sharpening -> AgX Cinematic Tone Mapping -> sRGB -> Subtle Vignette & Dither
+    this.outputPass = new SuperOutputPass();
     this.composer.addPass(this.outputPass);
+    this.outputPass.setSize(rw, rh);
 
     // 3. Soft dynamic grounded contact shadow decal under the rider
     this._riderShadowTex = createContactShadowTexture();
@@ -950,11 +1513,16 @@ export class SuperPipeline {
     this.scene.add(this._riderShadowMesh);
   }
 
+  resetTemporalHistory() {
+    if (this.corePass) {
+      this.corePass.resetTemporalHistory();
+    }
+  }
+
   activate({ isMobile = false, palette = null, moodKey = 'default' } = {}) {
     this._lazyInit(isMobile);
 
     if (!this.active) {
-      // Snapshot pre-Super renderer & shadow state so deactivation restores exact lower-mode behavior
       this._savedState = {
         toneMapping: this.renderer.toneMapping,
         toneMappingExposure: this.renderer.toneMappingExposure,
@@ -967,13 +1535,14 @@ export class SuperPipeline {
     }
 
     this.active = true;
+    // Always reset TAA & velocity history on mode switch so zero stale frames or flicker occur!
+    this.resetTemporalHistory();
 
-    // Linear HDR + Cinematic AgX Tone Mapping (applied in OutputPass after bloom!)
+    // Linear HDR + Cinematic AgX Tone Mapping (applied in SuperOutputPass strictly AFTER bloom!)
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.04;
 
-    // High-resolution crisp contact shadows on directional sun
     if (this.sunLight && this.sunLight.shadow) {
       const targetSize = isMobile ? 1024 : 2048;
       if (this.sunLight.shadow.mapSize.width !== targetSize) {
@@ -1009,14 +1578,14 @@ export class SuperPipeline {
     if (!this.active) return;
     this.active = false;
 
-    // Restore every upgraded material back to its exact pre-Super state
+    // Reset temporal history immediately so re-entering Super later starts completely fresh
+    this.resetTemporalHistory();
     this.restoreSceneMaterials();
 
     if (this._riderShadowMesh) {
       this._riderShadowMesh.visible = false;
     }
 
-    // Restore renderer, environment intensity & shadow state exactly
     if (this._savedState) {
       this.renderer.toneMapping = this._savedState.toneMapping;
       this.renderer.toneMappingExposure = this._savedState.toneMappingExposure;
@@ -1050,13 +1619,12 @@ export class SuperPipeline {
     const key = String(moodKey || 'default');
     if (key === this._activeHdriKey && this._hdriCache.has(key)) {
       this.scene.environment = this._hdriCache.get(key).texture;
-      this.scene.environmentIntensity = 1.24;
+      this.scene.environmentIntensity = 1.26;
       return;
     }
 
     let envRT = this._hdriCache.get(key);
     if (!envRT) {
-      // Keep cache bounded to avoid excessive VRAM across long multi-stage runs
       if (this._hdriCache.size >= 8) {
         const oldestKey = this._hdriCache.keys().next().value;
         const oldestRT = this._hdriCache.get(oldestKey);
@@ -1069,12 +1637,12 @@ export class SuperPipeline {
 
     this._activeHdriKey = key;
     this.scene.environment = envRT.texture;
-    this.scene.environmentIntensity = 1.24;
+    this.scene.environmentIntensity = 1.26;
   }
 
   /**
    * Consistently upgrades every MeshStandardMaterial / MeshPhysicalMaterial in the scene
-   * with tangent-space normal maps & physical roughness maps.
+   * with tangent-space normal maps, physical roughness maps, and calibrated reflection response.
    */
   syncSceneMaterials(force = false, nowSec = 0) {
     if (!this.active || !this._pbrLib) return;
@@ -1086,7 +1654,6 @@ export class SuperPipeline {
     this._lastChildCount = childCount;
 
     this.scene.traverse((obj) => {
-      // Lift unlit NormalBlending snow/spray PointsMaterials to match sunlit Linear HDR snow radiance
       if (obj.isPoints && obj.material && obj.material.isPointsMaterial && obj.material.blending === THREE.NormalBlending) {
         const pm = obj.material;
         if (!this._savedPointMats.has(pm)) {
@@ -1118,7 +1685,6 @@ export class SuperPipeline {
       }
       if (!hasPbr) return;
 
-      // Ensure geometry has valid UVs before binding tangent-space normal & roughness maps
       if (obj.geometry && !obj.geometry.attributes?.uv) {
         ensureGeometryUVs(obj.geometry);
       }
@@ -1198,6 +1764,7 @@ export class SuperPipeline {
       mat.needsUpdate = true;
     }
     this._savedMats.clear();
+
     for (const [pm, orig] of this._savedPointMats.entries()) {
       if (!pm) continue;
       pm.color.setRGB(orig.r, orig.g, orig.b);
@@ -1225,7 +1792,6 @@ export class SuperPipeline {
       }
     }
 
-    // Rider feet sit ~0.92m below physics.pos.y
     const footY = py - 0.9;
     const altitude = Math.max(0, footY - groundY);
     if (altitude > 10.5) {
@@ -1251,25 +1817,36 @@ export class SuperPipeline {
     const rh = Math.max(1, Math.round(h * dpr));
     this._isMobile = Boolean(isMobile);
 
-    if (this._sceneRT) {
-      this._sceneRT.setSize(rw, rh);
+    const sizeChanged = !this._sceneRT || this._sceneRT.width !== rw || this._sceneRT.height !== rh;
+    if (this._sceneRT) this._sceneRT.setSize(rw, rh);
+    if (this._velocityRT) this._velocityRT.setSize(rw, rh);
+    if (this._litRT) this._litRT.setSize(rw, rh);
+    if (this._taaHistory) {
+      this._taaHistory[0].setSize(rw, rh);
+      this._taaHistory[1].setSize(rw, rh);
     }
+
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
 
     if (this.bloomPass) {
       this.bloomPass.setSize(w, h);
     }
+    if (this.outputPass) {
+      this.outputPass.setSize(rw, rh);
+    }
+    if (sizeChanged) {
+      this.resetTemporalHistory();
+    }
   }
 
   render({ nowSec, sunDir, horizonColor, zenithColor, sunColor, refHeight, fogDensity, godRayIntensity }) {
     if (!this.active || !this.composer) return false;
 
-    // Keep newly streamed chunks / finish arenas / remote riders upgraded consistently
     this.syncSceneMaterials(false, nowSec);
 
-    if (this.sceneAtmospherePass) {
-      this.sceneAtmospherePass.updateAtmosphere({
+    if (this.corePass) {
+      this.corePass.updateParams({
         camera: this.camera,
         sunDir,
         horizonColor,
@@ -1316,13 +1893,26 @@ export class SuperPipeline {
       this._riderShadowTex.dispose();
       this._riderShadowMesh = null;
     }
-    if (this.sceneAtmospherePass) this.sceneAtmospherePass.dispose();
+    if (this.corePass) this.corePass.dispose();
     if (this.bloomPass) this.bloomPass.dispose();
     if (this.outputPass) this.outputPass.dispose();
     if (this._sceneRT) {
       this._sceneRT.depthTexture?.dispose();
       this._sceneRT.dispose();
       this._sceneRT = null;
+    }
+    if (this._velocityRT) {
+      this._velocityRT.dispose();
+      this._velocityRT = null;
+    }
+    if (this._litRT) {
+      this._litRT.dispose();
+      this._litRT = null;
+    }
+    if (this._taaHistory) {
+      this._taaHistory[0].dispose();
+      this._taaHistory[1].dispose();
+      this._taaHistory = null;
     }
     if (this.composer) {
       this.composer.dispose();
