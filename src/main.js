@@ -1451,14 +1451,30 @@ class AlpineSurfGame {
     this._bindMultiplayerUI();
   }
 
+  _generateSnowName() {
+    const adjs = [
+      'FROST', 'POWDER', 'ALPINE', 'ICE', 'SNOW', 'DRIFT', 'GLACIER', 'PEAK',
+      'CRISP', 'CHILL', 'YETI', 'SUMMIT', 'RIDGE', 'TUNDRA', 'ARCTIC', 'SHRED',
+      'FLURRY', 'SLOPE', 'MIST', 'POLAR',
+    ];
+    const nouns = [
+      'FOX', 'HAWK', 'WOLF', 'BEAR', 'OWL', 'CARVER', 'RIDER', 'SURFER',
+      'VIPER', 'BLADE', 'CREST', 'BOLT', 'PINE', 'EDGE', 'GHOST', 'SKIER',
+      'DUST', 'COMET', 'LYNX', 'DASH',
+    ];
+    const adj = adjs[Math.floor(Math.random() * adjs.length)];
+    const noun = nouns[Math.floor(Math.random() * nouns.length)];
+    return `${adj} ${noun}`.slice(0, 16);
+  }
+
   _loadMpName() {
     try {
       const saved = (localStorage.getItem(MP_NAME_STORAGE_KEY) || '').trim();
-      if (saved) return saved.slice(0, 16);
+      if (saved && saved !== 'RIDER') return saved.slice(0, 16);
     } catch {
       // ignore storage errors
     }
-    return `RIDER${Math.floor(10 + Math.random() * 89)}`;
+    return this._generateSnowName();
   }
 
   _loadMpColor() {
@@ -1874,7 +1890,7 @@ class AlpineSurfGame {
       nameInput.value = this._mpName;
       nameInput.addEventListener('input', () => {
         const cleaned = nameInput.value.trim().slice(0, 16);
-        this._mpName = cleaned || 'RIDER';
+        this._mpName = cleaned || this._generateSnowName();
         try {
           localStorage.setItem(MP_NAME_STORAGE_KEY, this._mpName);
         } catch {

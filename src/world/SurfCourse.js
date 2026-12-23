@@ -904,13 +904,14 @@ export class SurfCourse {
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
     if ((this.raceConfig || this._debugFinishThemeIdx !== null) && this.finishZ !== null && z < this.finishZ + 125) {
-      const lastRaceIdx = this.raceConfig.totalStages * 2 - 1;
-      const lastRaceCh = this.chunkTimeline[lastRaceIdx];
+      const totalStages = this.raceConfig ? this.raceConfig.totalStages : 1;
+      const lastRaceIdx = this.raceConfig ? totalStages * 2 - 1 : -1;
+      const lastRaceCh = lastRaceIdx >= 0 ? this.chunkTimeline[lastRaceIdx] : null;
       const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
       return {
         index: lastRaceIdx + 1,
-        stageIdx: this.raceConfig.totalStages,
-        stageNum: this.raceConfig.totalStages,
+        stageIdx: totalStages,
+        stageNum: totalStages,
         kind: 'downhill',
         zStart: this.finishZ + 125,
         zEnd: this.finishZ - 2000,
