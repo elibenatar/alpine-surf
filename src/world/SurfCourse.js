@@ -2758,13 +2758,13 @@ export class SurfCourse {
 
   _rollRockScale(roll, isBoulderField) {
     if (isBoulderField) {
-      if (roll < 0.26) return 0.85 + (roll / 0.26) * 0.55; // small scree 0.85–1.4x
-      if (roll < 0.72) return 1.5 + ((roll - 0.26) / 0.46) * 1.1; // medium 1.5–2.6x
-      return 2.9 + ((roll - 0.72) / 0.28) * 1.5; // monumental landmarks 2.9–4.4x
+      if (roll < 0.30) return 0.72 + (roll / 0.30) * 0.58; // small/regular 0.72–1.30x
+      if (roll < 0.76) return 1.30 + ((roll - 0.30) / 0.46) * 0.70; // medium 1.30–2.00x
+      return 2.00 + ((roll - 0.76) / 0.24) * 0.65; // hero landmarks 2.00–2.65x
     }
-    if (roll < 0.36) return 0.75 + (roll / 0.36) * 0.55; // small scree 0.75–1.3x
-    if (roll < 0.84) return 1.4 + ((roll - 0.36) / 0.48) * 1.1; // medium 1.4–2.5x
-    return 2.8 + ((roll - 0.84) / 0.16) * 1.3; // landmark boulders 2.8–4.1x
+    if (roll < 0.42) return 0.65 + (roll / 0.42) * 0.55; // regular rocks 0.65–1.20x
+    if (roll < 0.86) return 1.20 + ((roll - 0.42) / 0.44) * 0.75; // medium 1.20–1.95x
+    return 1.95 + ((roll - 0.86) / 0.14) * 0.60; // hero landmarks 1.95–2.55x
   }
 
   _getBiomeScatterProfile(mode, themeIdx) {
@@ -2981,8 +2981,16 @@ export class SurfCourse {
 
     for (let z = zStart; z > zEnd; z -= stepZ) {
       const valleyX = this.terrain.getValleyCenterX(z);
-      const basePad = mode === 'chute_slalom' ? 7.8 : mode === 'dense_timber' ? 9.4 : 9.6;
-      const pad = Math.max(5.6, basePad - diff * 2.8);
+      const isBoulderRun = mode === 'boulder_field' || themeIdx === 2;
+      const basePad = isBoulderRun
+        ? 10.4
+        : mode === 'chute_slalom'
+        ? 8.2
+        : mode === 'dense_timber'
+        ? 9.4
+        : 9.6;
+      const minPad = isBoulderRun ? 8.0 : 6.6;
+      const pad = Math.max(minPad, basePad - diff * 2.4);
 
       for (let i = 0; i < perRow; i++) {
         const r1 = hash(z, i, 1);
@@ -3021,6 +3029,10 @@ export class SurfCourse {
 
         if (isRock) {
           const rock = this.props.createRock(propKind, scale, r1, r2, isEnhanced);
+          // Validate true returned radius against every trail corridor, ramp/rail & spacing grid
+          if (isInCorridor(x, zOff, pad + rock.radius + 1.4)) continue;
+          if (this._isNearAnyRamp(x, zOff, 9.5 + rock.radius)) continue;
+          if (!spacing.canPlace(x, zOff, 'rock', rock.radius)) continue;
           rock.mesh.position.set(x, y, zOff);
           rock.mesh.rotation.y = yaw;
           this.scene.add(rock.mesh);
@@ -3037,6 +3049,10 @@ export class SurfCourse {
           });
         } else {
           const tree = this.props.createTree(propKind, scale, r1, r2, isEnhanced);
+          // Validate true returned radius against every trail corridor, ramp/rail & spacing grid
+          if (isInCorridor(x, zOff, pad + tree.radius + 1.4)) continue;
+          if (this._isNearAnyRamp(x, zOff, 9.5 + tree.radius)) continue;
+          if (!spacing.canPlace(x, zOff, 'tree', tree.radius)) continue;
           tree.mesh.position.set(x, y, zOff);
           tree.mesh.rotation.order = 'YXZ';
           tree.mesh.rotation.y = yaw;
@@ -4038,7 +4054,7 @@ export class SurfCourse {
   checkObstacleCollision(pos, playerRadius = 0.65) {
     for (let i = 0; i < this.obstacles.length; i++) {
       const o = this.obstacles[i];
-      if (Math.abs(pos.z - o.z) > 6) continue;
+      if (Math.abs(pos.z - o.z) > o.radius + playerRadius + 1.5) continue;
       if (pos.y > o.y + o.height) continue;
 
       const dx = pos.x - o.x;
@@ -4132,40 +4148,48 @@ export class SurfCourse {
         if (theme === 'crystal' && !isRock) {
           // Neon Citadel crystal monolith spires
           const scale = 0.9 + r1 * 0.95;
+          const spireRadius = 1.05 * scale;
+          if (zOff > -65 && Math.abs(offsetX) < 26 + spireRadius) continue;
+          if (this._isNearAnyRamp(x, zOff, Math.max(rampPad, 9.5 + spireRadius))) continue;
+          if (!spacing.canPlace(x, zOff, 'tree', spireRadius)) continue;
           const spire = new THREE.Mesh(this.spireGeo, this.crystalMat);
           spire.position.set(x, y + 3.2 * scale, zOff);
           spire.scale.set(scale, scale * 1.15, scale);
           spire.rotation.y = r2 * Math.PI;
           spire.castShadow = true;
           this.scene.add(spire);
-          spacing.add(x, zOff, 'tree', 1.05 * scale);
+          spacing.add(x, zOff, 'tree', spireRadius);
 
           this.obstacles.push({
             type: 'crystal',
             x,
             y,
             z: zOff,
-            radius: 1.05 * scale,
+            radius: spireRadius,
             height: 8.5 * scale,
             mesh: spire,
           });
         } else if (theme === 'arctic' && r2 > 0.55 && !isRock) {
           // Aurora Summit glowing emerald ice spires mixed with arctic pines
           const scale = 0.85 + r1 * 0.8;
+          const spireRadius = 1.0 * scale;
+          if (zOff > -65 && Math.abs(offsetX) < 26 + spireRadius) continue;
+          if (this._isNearAnyRamp(x, zOff, Math.max(rampPad, 9.5 + spireRadius))) continue;
+          if (!spacing.canPlace(x, zOff, 'tree', spireRadius)) continue;
           const spire = new THREE.Mesh(this.spireGeo, this.iceCrystalMat);
           spire.position.set(x, y + 3.0 * scale, zOff);
           spire.scale.set(scale, scale, scale);
           spire.rotation.y = r2 * Math.PI;
           spire.castShadow = true;
           this.scene.add(spire);
-          spacing.add(x, zOff, 'tree', 1.0 * scale);
+          spacing.add(x, zOff, 'tree', spireRadius);
 
           this.obstacles.push({
             type: 'crystal',
             x,
             y,
             z: zOff,
-            radius: 1.0 * scale,
+            radius: spireRadius,
             height: 8.0 * scale,
             mesh: spire,
           });
@@ -4173,6 +4197,10 @@ export class SurfCourse {
           const rockKind = this._pickWeighted(r3, rockTable);
           const scale = this._rollRockScale(r4, theme === 'canyon');
           const rock = this.props.createRock(rockKind, scale, r1, r2, isEnhanced);
+          // Validate true returned radius against spawn clearance, ramps/rails & spacing grid
+          if (zOff > -65 && Math.abs(offsetX) < 26 + rock.radius) continue;
+          if (this._isNearAnyRamp(x, zOff, Math.max(rampPad, 9.5 + rock.radius))) continue;
+          if (!spacing.canPlace(x, zOff, 'rock', rock.radius)) continue;
           rock.mesh.position.set(x, y, zOff);
           rock.mesh.rotation.y = r3 * Math.PI * 2;
           this.scene.add(rock.mesh);
@@ -4191,6 +4219,10 @@ export class SurfCourse {
           const treeKind = this._pickWeighted(r3, treeTable);
           const treeScale = this._rollTreeScale(r4, treeKind);
           const tree = this.props.createTree(treeKind, treeScale, r1, r2, isEnhanced);
+          // Validate true returned radius against spawn clearance, ramps/rails & spacing grid
+          if (zOff > -65 && Math.abs(offsetX) < 26 + tree.radius) continue;
+          if (this._isNearAnyRamp(x, zOff, Math.max(rampPad, 9.5 + tree.radius))) continue;
+          if (!spacing.canPlace(x, zOff, 'tree', tree.radius)) continue;
           tree.mesh.position.set(x, y, zOff);
           tree.mesh.rotation.order = 'YXZ';
           tree.mesh.rotation.y = r3 * Math.PI * 2;
@@ -4226,32 +4258,41 @@ export class SurfCourse {
         return true;
       }
     }
+    const railExtra = Math.max(0, pad - 9.5);
     for (let i = 0; i < this.rails.length; i++) {
       const r = this.rails[i];
       // Fast broad-phase check covering rail body + approach + 48m exit landing cone
-      if (x < r.clearMinX || x > r.clearMaxX || z < r.clearMinZ || z > r.clearMaxZ) continue;
+      if (
+        x < r.clearMinX - railExtra ||
+        x > r.clearMaxX + railExtra ||
+        z < r.clearMinZ - railExtra ||
+        z > r.clearMaxZ + railExtra
+      ) {
+        continue;
+      }
 
       // 1. Directional exit landing cone straight ahead of the rail lip (48m long, widening 7m -> 11.5m half-width)
       const exDx = x - r.exitPt.x;
       const exDz = z - r.exitPt.z;
       const alongExit = exDx * r.exitDirX + exDz * r.exitDirZ;
-      if (alongExit >= -2 && alongExit <= r.exitRunwayLen) {
+      if (alongExit >= -2 - railExtra && alongExit <= r.exitRunwayLen + railExtra) {
         const perpExit = Math.abs(-exDx * r.exitDirZ + exDz * r.exitDirX);
-        const coneHalfW = 7.0 + (alongExit / r.exitRunwayLen) * 4.5;
-        if (perpExit <= coneHalfW) return true;
+        const coneHalfW = 7.0 + (Math.max(0, Math.min(r.exitRunwayLen, alongExit)) / r.exitRunwayLen) * 4.5;
+        if (perpExit <= coneHalfW + railExtra) return true;
       }
 
       // 2. Approach setup corridor behind points[0] (18m long, 6.5m half-width)
       const enDx = x - r.entryPt.x;
       const enDz = z - r.entryPt.z;
       const alongEntry = -(enDx * r.entryDirX + enDz * r.entryDirZ);
-      if (alongEntry >= -2 && alongEntry <= r.entryRunwayLen) {
+      if (alongEntry >= -2 - railExtra && alongEntry <= r.entryRunwayLen + railExtra) {
         const perpEntry = Math.abs(-enDx * r.entryDirZ + enDz * r.entryDirX);
-        if (perpEntry <= 6.5) return true;
+        if (perpEntry <= 6.5 + railExtra) return true;
       }
 
       // 3. Exact distance along every segment of the rail (handles straight, C-rail, & S-rail curves!)
-      const bodyPadSq = 6.2 * 6.2;
+      const bodyPad = 6.2 + railExtra;
+      const bodyPadSq = bodyPad * bodyPad;
       for (let s = 0; s < r.segData.length; s++) {
         const seg = r.segData[s];
         const abx = seg.b.x - seg.a.x;

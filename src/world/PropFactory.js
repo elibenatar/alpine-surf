@@ -663,12 +663,14 @@ export class PropFactory {
     const group = new THREE.Group();
     const enh = !!isEnhanced;
     const s = Math.max(0.2, scale);
-    let baseRadius = 2.4;
+    let hitRadius = 0.52;
+    let shadowRadius = 2.7;
     let baseHeight = 10.5;
 
     switch (kind) {
       case 'tall_spruce': {
-        baseRadius = 2.3;
+        hitRadius = 0.52;
+        shadowRadius = 2.7;
         baseHeight = 13.0;
 
         const trunk = this._makeMesh(this.spruceTrunkGeo, this.trunkMat);
@@ -709,7 +711,8 @@ export class PropFactory {
       }
 
       case 'broad_fir': {
-        baseRadius = 3.15;
+        hitRadius = 0.60;
+        shadowRadius = 3.4;
         baseHeight = 9.0;
 
         const trunk = this._makeMesh(this.firTrunkGeo, this.trunkMat);
@@ -754,7 +757,8 @@ export class PropFactory {
       }
 
       case 'snow_hemlock': {
-        baseRadius = 2.65;
+        hitRadius = 0.56;
+        shadowRadius = 2.95;
         baseHeight = 8.9;
 
         const trunk = this._makeMesh(this.firTrunkGeo, this.trunkMat);
@@ -788,7 +792,8 @@ export class PropFactory {
 
       case 'alpine_birch': {
         const isTwin = r1 > 0.44;
-        baseRadius = isTwin ? 2.75 : 2.35;
+        hitRadius = isTwin ? 0.64 : 0.46;
+        shadowRadius = isTwin ? 2.8 : 2.3;
         baseHeight = 9.0;
 
         // Deterministic autumn foliage tone
@@ -846,7 +851,8 @@ export class PropFactory {
       }
 
       case 'dead_snag': {
-        baseRadius = 1.55;
+        hitRadius = 0.44;
+        shadowRadius = 1.7;
         baseHeight = 8.25;
 
         const trunk = this._makeMesh(this.snagTrunkGeo, this.snagBarkMat);
@@ -885,7 +891,8 @@ export class PropFactory {
       }
 
       case 'mountain_juniper': {
-        baseRadius = 2.05;
+        hitRadius = 0.68;
+        shadowRadius = 2.2;
         baseHeight = 1.25;
 
         const m1 = this._makeMesh(this.juniperPuffMainGeo, this.juniperMat);
@@ -930,7 +937,8 @@ export class PropFactory {
       }
 
       case 'pine_stump': {
-        baseRadius = 1.25;
+        hitRadius = 0.72;
+        shadowRadius = 1.5;
         baseHeight = 1.8;
 
         const body = this._makeMesh(this.stumpBodyGeo, this.trunkMat);
@@ -969,7 +977,8 @@ export class PropFactory {
     group.scale.setScalar(s);
     return {
       mesh: group,
-      radius: baseRadius * s,
+      radius: hitRadius * s,
+      shadowRadius: shadowRadius * s,
       height: baseHeight * s,
       type: 'tree',
       groundOffset: 0,
@@ -980,12 +989,16 @@ export class PropFactory {
     const group = new THREE.Group();
     const enh = !!isEnhanced;
     const s = Math.max(0.2, scale);
-    let baseRadius = 2.5;
+    let hitRadius = 1.42;
+    let shadowRadius = 2.24;
+    let visualScale = 1.0;
     let baseHeight = 2.6;
 
     switch (kind) {
       case 'granite_boulder': {
-        baseRadius = 2.55;
+        visualScale = 0.80;
+        hitRadius = 1.42;
+        shadowRadius = 2.8 * visualScale;
         baseHeight = 2.5;
 
         const mainMat = r1 > 0.5 ? this.rockMat : this.graniteAltMat;
@@ -1008,12 +1021,14 @@ export class PropFactory {
         chip.rotation.set(0.2, r1 * 4, 0.3);
         group.add(chip);
 
-        this._addContactShadow(group, 5.6, s, enh);
+        this._addContactShadow(group, 5.6, s * visualScale, enh);
         break;
       }
 
       case 'slate_slab': {
-        baseRadius = 3.25;
+        visualScale = 0.72;
+        hitRadius = 1.44;
+        shadowRadius = 3.4 * visualScale;
         baseHeight = 2.9;
 
         const slab = this._makeMesh(this.slateSlabGeo, this.slateMat);
@@ -1032,12 +1047,14 @@ export class PropFactory {
         snowRidge.rotation.set(0.32, r2 * Math.PI * 2, -0.18);
         group.add(snowRidge);
 
-        this._addContactShadow(group, 6.8, s, enh);
+        this._addContactShadow(group, 6.8, s * visualScale, enh);
         break;
       }
 
       case 'jagged_spire': {
-        baseRadius = 1.9;
+        visualScale = 0.90;
+        hitRadius = 1.12;
+        shadowRadius = 2.2 * visualScale;
         baseHeight = 5.35;
 
         const base = this._makeMesh(this.spireBaseGeo, this.slateMat);
@@ -1055,12 +1072,14 @@ export class PropFactory {
         notchSnow.rotation.set(0.18, r1 * 4.5, -0.24);
         group.add(notchSnow);
 
-        this._addContactShadow(group, 4.4, s, enh);
+        this._addContactShadow(group, 4.4, s * visualScale, enh);
         break;
       }
 
       case 'boulder_cluster': {
-        baseRadius = 3.15;
+        visualScale = 0.82;
+        hitRadius = 1.50;
+        shadowRadius = 3.2 * visualScale;
         baseHeight = 2.25;
 
         const hero = this._makeMesh(this.graniteHeroGeo, this.rockMat);
@@ -1094,12 +1113,14 @@ export class PropFactory {
         c3.rotation.set(0.3, r2 * 5.1, 0.14);
         group.add(c3);
 
-        this._addContactShadow(group, 6.4, s, enh);
+        this._addContactShadow(group, 6.4, s * visualScale, enh);
         break;
       }
 
       case 'glacial_erratic': {
-        baseRadius = 2.4;
+        visualScale = 0.92;
+        hitRadius = 1.24;
+        shadowRadius = 2.6 * visualScale;
         baseHeight = 3.25;
 
         const erratic = this._makeMesh(this.erraticGeo, this.erraticMat);
@@ -1112,12 +1133,14 @@ export class PropFactory {
         iceCrust.rotation.set(0.18, r2 * Math.PI * 2 + 0.35, -0.2);
         group.add(iceCrust);
 
-        this._addContactShadow(group, 5.2, s, enh);
+        this._addContactShadow(group, 5.2, s * visualScale, enh);
         break;
       }
 
       case 'snow_drift_rock': {
-        baseRadius = 3.0;
+        visualScale = 0.68;
+        hitRadius = 1.50;
+        shadowRadius = 3.1 * visualScale;
         baseHeight = 1.9;
 
         const mound = this._makeMesh(this.driftMoundGeo, this.snowCrustMat);
@@ -1137,7 +1160,7 @@ export class PropFactory {
         face.rotation.set(0.12, 0.6 + r1 * Math.PI * 0.4, -0.26);
         group.add(face);
 
-        this._addContactShadow(group, 6.2, s, enh);
+        this._addContactShadow(group, 6.2, s * visualScale, enh);
         break;
       }
 
@@ -1145,11 +1168,13 @@ export class PropFactory {
         return this.createRock('granite_boulder', scale, r1, r2, isEnhanced);
     }
 
-    group.scale.setScalar(s);
+    const effScale = s * visualScale;
+    group.scale.setScalar(effScale);
     return {
       mesh: group,
-      radius: baseRadius * s,
-      height: baseHeight * s,
+      radius: hitRadius * s,
+      shadowRadius: shadowRadius * s,
+      height: baseHeight * effScale,
       type: 'rock',
       groundOffset: 0,
     };
