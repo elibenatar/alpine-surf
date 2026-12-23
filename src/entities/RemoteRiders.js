@@ -252,6 +252,25 @@ export class RemoteRiders {
     starAura.userData.isSharedGeo = true;
     riderMesh.root.add(starAura);
 
+    // Jet Rocket exhaust flame cone FX
+    const rocketGroup = new THREE.Group();
+    const rocketFlameGeo = new THREE.ConeGeometry(0.45, 2.6, 8);
+    rocketFlameGeo.rotateX(Math.PI / 2);
+    const rocketFlameMat = new THREE.MeshBasicMaterial({
+      color: 0xffae2b,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const rocketFlame = new THREE.Mesh(rocketFlameGeo, rocketFlameMat);
+    rocketFlame.position.set(0, -0.3, 2.2);
+    rocketFlame.userData.isRemoteFx = true;
+    rocketGroup.add(rocketFlame);
+    rocketGroup.visible = false;
+    rocketGroup.userData.isRemoteFx = true;
+    riderMesh.root.add(rocketGroup);
+
     applyRiderTint(riderMesh, color);
 
     const nameplate = createNameplateSprite(name, color, isBot);
@@ -275,6 +294,8 @@ export class RemoteRiders {
       shieldMesh,
       shieldWire,
       starAura,
+      rocketGroup,
+      rocketFlame,
       nameplate,
       hasState: false,
       targetPos,
@@ -288,6 +309,7 @@ export class RemoteRiders {
       targetFlipAngle: 0,
       shielded: false,
       starActive: false,
+      rocketActive: false,
       boosting: false,
       spinout: false,
       spinoutAngle: 0,
@@ -485,6 +507,7 @@ export class RemoteRiders {
 
     entry.shielded = Boolean(snapshot.shielded);
     entry.starActive = Boolean(snapshot.starActive);
+    entry.rocketActive = Boolean(snapshot.rocketActive);
     entry.boosting = Boolean(snapshot.boosting);
     const nextSpinout = Boolean(snapshot.spinout);
     if (!nextSpinout && entry.spinout) {
@@ -567,6 +590,17 @@ export class RemoteRiders {
         entry.shieldGroup.rotation.x += safeDt * 0.6;
         const sp = 1 + Math.sin(t * 5 + entry.fxPhase) * 0.04;
         entry.shieldGroup.scale.setScalar(sp);
+      }
+
+      // Jet Rocket exhaust flame FX
+      if (entry.rocketGroup) {
+        if (entry.rocketGroup.visible !== entry.rocketActive) {
+          entry.rocketGroup.visible = entry.rocketActive;
+        }
+        if (entry.rocketActive) {
+          const flick = 0.85 + Math.sin(t * 42 + entry.fxPhase) * 0.25;
+          entry.rocketFlame.scale.set(1.0, flick, 1.0);
+        }
       }
 
       // Aurora Star rainbow aura FX

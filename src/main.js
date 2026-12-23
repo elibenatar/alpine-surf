@@ -1413,6 +1413,7 @@ class AlpineSurfGame {
     if (kind === 'red_snowball' || kind === 'snowball') return 'SEEKER BALL';
     if (kind === 'green_snowball') return 'FROST BALL';
     if (kind === 'aurora_star') return 'AURA STAR';
+    if (kind === 'rocket_flight') return 'JET ROCKET';
     if (kind === 'slush') return 'SLUSH';
     return 'SNOWBALL';
   }
@@ -1424,7 +1425,12 @@ class AlpineSurfGame {
       this._seenRaceHitIds.add(projId);
     }
     const label = this._itemLabelForKind(kind);
-    if (this.physics.isStarActive?.() || this.itemSystem?.isStarActive?.()) {
+    if (
+      this.physics.isStarActive?.() ||
+      this.itemSystem?.isStarActive?.() ||
+      this.physics.isRocketActive?.() ||
+      this.itemSystem?.isRocketActive?.()
+    ) {
       this.sound.playSurfCatch(3);
       this.particles.burst(this.physics.pos, 26, 0xff4fd8, 13);
       this.particles.burst(this.physics.pos, 18, 0x4dffb8, 11);
@@ -2291,6 +2297,12 @@ class AlpineSurfGame {
           this.particles.burst(this.physics.pos, 28, 0x4dffb8, 14);
           this._triggerCameraShake(0.18, 0.24);
           this.hud.pushToast('🌈 AURA STAR!', 'mint');
+        } else if (item?.id === 'rocket_flight') {
+          this.sound.playRingBoost();
+          this.particles.burst(this.physics.pos, 40, 0xffae2b, 16);
+          this.particles.burst(this.physics.pos, 28, 0xff3b4e, 14);
+          this._triggerCameraShake(0.22, 0.28);
+          this.hud.pushToast('🚀 JET ROCKET FLIGHT!', 'gold');
         } else if (item?.id === 'green_snowball') {
           this.sound.playJump();
           this.particles.burst(this.physics.pos, 16, 0x4dff88, 9);
@@ -2373,6 +2385,9 @@ class AlpineSurfGame {
     } else if (res && (res.type === 'aurora_star' || res.type === 'star')) {
       this.physics.applyStarPower(res.duration || 7.0, res.strength || 22);
       this.sound.playRingBoost();
+    } else if (res && res.type === 'rocket_flight') {
+      this.physics.applyRocketFlight(res.duration || 4.6, res.speed || 64);
+      this.sound.playRingBoost();
     }
     this.physics.setShielded(this.itemSystem.isShielded());
     this.hud.setRaceItem(this.itemSystem.getHeldItem(), this.touch.isMobile);
@@ -2395,6 +2410,7 @@ class AlpineSurfGame {
       isGrabbing: Boolean(this.physics.isGrabbing),
       shielded: Boolean(this.itemSystem?.isShielded()),
       starActive: Boolean(this.physics.isStarActive?.() || this.itemSystem?.isStarActive?.()),
+      rocketActive: Boolean(this.physics.isRocketActive?.() || this.itemSystem?.isRocketActive?.()),
       boosting: Boolean(this.physics.isBoosting?.()),
       spinout: (this.physics.spinoutTimer || 0) > 0,
       isBot: false,
@@ -3087,6 +3103,9 @@ class AlpineSurfGame {
 
           this.physics.setShielded(this.itemSystem.isShielded());
           this.hud.setRaceItem(this.itemSystem.getHeldItem(), this.touch.isMobile);
+          if (this.physics.isRocketActive?.() && Math.random() < 0.65) {
+            this.particles.burst(this.physics.pos, 5, Math.random() < 0.5 ? 0xffae2b : 0xff4d3b, 9);
+          }
         }
 
         // Host-authoritative AI Bot tick & relay

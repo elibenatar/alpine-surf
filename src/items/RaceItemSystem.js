@@ -29,6 +29,8 @@ const SHIELD_DURATION = 8.0;
 
 const AURORA_STAR_DURATION = 7.0;
 const AURORA_STAR_STRENGTH = 22.0;
+const ROCKET_FLIGHT_DURATION = 4.6;
+const ROCKET_FLIGHT_SPEED = 64.0;
 const STAR_BUMP_DIST = 3.2;
 const STAR_BUMP_DIST_SQ = STAR_BUMP_DIST * STAR_BUMP_DIST;
 const STAR_BUMP_COOLDOWN = 1.8;
@@ -39,7 +41,7 @@ const DRAFT_MAX_DX = 4.8;
 const DRAFT_MAX_DY = 10.0;
 
 const ITEM_DEFS = {
-  turbo: { id: 'turbo', name: 'TURBO WAX', icon: '🚀' },
+  turbo: { id: 'turbo', name: 'TURBO WAX', icon: '⚡' },
   triple_turbo: { id: 'triple_turbo', name: 'TRIPLE WAX', icon: '🔥', charges: 3 },
   shield: { id: 'shield', name: 'ICE SHIELD', icon: '🛡️' },
   slush: { id: 'slush', name: 'SLUSH DROP', icon: '💧' },
@@ -47,6 +49,7 @@ const ITEM_DEFS = {
   red_snowball: { id: 'red_snowball', name: 'SEEKER BALL', icon: '🔴' },
   blue_avalanche: { id: 'blue_avalanche', name: 'AVALANCHE ORB', icon: '🔵' },
   aurora_star: { id: 'aurora_star', name: 'AURA STAR', icon: '🌈' },
+  rocket_flight: { id: 'rocket_flight', name: 'JET ROCKET', icon: '🚀' },
 };
 
 function normalizeProjectileKind(kind) {
@@ -204,6 +207,7 @@ export class RaceItemSystem {
     this.heldItem = null;
     this.shieldTimer = 0;
     this.starTimer = 0;
+    this.rocketTimer = 0;
     this.draftCharge = 0;
     this.hazardCooldown = 0;
     this.snowballHitCooldown = 0;
@@ -225,6 +229,9 @@ export class RaceItemSystem {
     this._starRing = null;
     this._starShellMat = null;
     this._starRingMat = null;
+    this.rocketMesh = null;
+    this._rocketFlame = null;
+    this._rocketFlameMat = null;
   }
 
   setLocalId(id) {
@@ -461,6 +468,66 @@ export class RaceItemSystem {
     this._starRing = null;
   }
 
+  _ensureRocketMesh() {
+    if (this.rocketMesh) return this.rocketMesh;
+    const group = new THREE.Group();
+
+    const bodyGeo = new THREE.CylinderGeometry(0.32, 0.42, 2.1, 10);
+    bodyGeo.rotateX(Math.PI / 2);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xff3b4e,
+      emissive: 0x6b0b18,
+      emissiveIntensity: 0.45,
+      roughness: 0.25,
+      metalness: 0.45,
+    });
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.position.set(0, -0.35, 0.35);
+
+    const noseGeo = new THREE.ConeGeometry(0.32, 0.72, 10);
+    noseGeo.rotateX(-Math.PI / 2);
+    const noseMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fbff,
+      roughness: 0.2,
+      metalness: 0.3,
+    });
+    const nose = new THREE.Mesh(noseGeo, noseMat);
+    nose.position.set(0, -0.35, -1.02);
+
+    const flameGeo = new THREE.ConeGeometry(0.46, 2.8, 10);
+    flameGeo.rotateX(Math.PI / 2);
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0xffae2b,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const flame = new THREE.Mesh(flameGeo, flameMat);
+    flame.position.set(0, -0.35, 2.75);
+
+    group.add(body, nose, flame);
+    group.visible = false;
+    this.scene.add(group);
+
+    this.rocketMesh = group;
+    this._rocketFlame = flame;
+    this._rocketFlameMat = flameMat;
+    return this.rocketMesh;
+  }
+
+  _disposeRocketMesh() {
+    if (!this.rocketMesh) return;
+    this.scene.remove(this.rocketMesh);
+    this.rocketMesh.traverse((child) => {
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) child.material.dispose();
+    });
+    this.rocketMesh = null;
+    this._rocketFlame = null;
+    this._rocketFlameMat = null;
+  }
+
   _removeObjectClean(obj) {
     if (!obj) return;
     this.scene.remove(obj);
@@ -491,10 +558,12 @@ export class RaceItemSystem {
     this.seenHitIds.clear();
     this._starBumpCooldowns.clear();
     this._disposeStarMesh();
+    this._disposeRocketMesh();
 
     this.heldItem = null;
     this.shieldTimer = 0;
     this.starTimer = 0;
+    this.rocketTimer = 0;
     this.draftCharge = 0;
     this.hazardCooldown = 0;
     this.snowballHitCooldown = 0;
@@ -597,21 +666,23 @@ export class RaceItemSystem {
       else if (r < 0.84) id = 'green_snowball';
       else id = 'turbo';
     } else if (placeFrac >= 0.72 && total >= 2) {
-      // Back pack: triple_turbo 26%, aurora_star 18%, blue_avalanche 16%, red_snowball 22%, turbo 18%
-      if (r < 0.26) id = 'triple_turbo';
-      else if (r < 0.44) id = 'aurora_star';
-      else if (r < 0.60) id = 'blue_avalanche';
-      else if (r < 0.82) id = 'red_snowball';
+      // Back pack: rocket_flight 20%, triple_turbo 20%, aurora_star 16%, blue_avalanche 16%, red_snowball 16%, turbo 12%
+      if (r < 0.20) id = 'rocket_flight';
+      else if (r < 0.40) id = 'triple_turbo';
+      else if (r < 0.56) id = 'aurora_star';
+      else if (r < 0.72) id = 'blue_avalanche';
+      else if (r < 0.88) id = 'red_snowball';
       else id = 'turbo';
     } else {
-      // Middle pack: green_snowball 22%, red_snowball 24%, turbo 16%, shield 14%, slush 10%, triple_turbo 8%, aurora_star 6%
-      if (r < 0.22) id = 'green_snowball';
-      else if (r < 0.46) id = 'red_snowball';
-      else if (r < 0.62) id = 'turbo';
-      else if (r < 0.76) id = 'shield';
-      else if (r < 0.86) id = 'slush';
-      else if (r < 0.94) id = 'triple_turbo';
-      else id = 'aurora_star';
+      // Middle pack: green_snowball 20%, red_snowball 22%, turbo 16%, shield 14%, slush 10%, triple_turbo 8%, aurora_star 6%, rocket_flight 4%
+      if (r < 0.20) id = 'green_snowball';
+      else if (r < 0.42) id = 'red_snowball';
+      else if (r < 0.58) id = 'turbo';
+      else if (r < 0.72) id = 'shield';
+      else if (r < 0.82) id = 'slush';
+      else if (r < 0.90) id = 'triple_turbo';
+      else if (r < 0.96) id = 'aurora_star';
+      else id = 'rocket_flight';
     }
 
     const def = ITEM_DEFS[id];
@@ -906,6 +977,39 @@ export class RaceItemSystem {
       this.starMesh.visible = false;
     }
 
+    // 2c. Update Jet Rocket booster mesh & rival bump collision
+    if (this.rocketTimer > 0) {
+      this.rocketTimer = Math.max(0, this.rocketTimer - safeDt);
+    }
+    const rocketActive = this.rocketTimer > 0 || Boolean(
+      hasPhysics && typeof physics.isRocketActive === 'function' && physics.isRocketActive()
+    );
+    if (rocketActive && hasPhysics) {
+      const rMesh = this._ensureRocketMesh();
+      rMesh.visible = true;
+      rMesh.position.set(px, py, pz);
+      rMesh.rotation.set(0.08, Number.isFinite(physics.yaw) ? physics.yaw : 0, -(physics.carveLean || 0) * 0.35);
+      const flick = 0.88 + Math.sin(this._elapsed * 46) * 0.24;
+      this._rocketFlame.scale.set(0.95 + Math.sin(this._elapsed * 32) * 0.12, flick, 0.95 + Math.cos(this._elapsed * 38) * 0.12);
+      this._rocketFlameMat.color.setHex(Math.sin(this._elapsed * 30) > 0 ? 0xffae2b : 0xff5a1f);
+
+      if (alive && riders.length > 0) {
+        for (let rIdx = 0; rIdx < riders.length; rIdx++) {
+          const r = riders[rIdx];
+          if (!r || !r.id || this._starBumpCooldowns.has(r.id)) continue;
+          const dx = r.x - px;
+          const dy = r.y - py;
+          const dz = r.z - pz;
+          if (dx * dx + dy * dy + dz * dz < 3.6 * 3.6) {
+            this._starBumpCooldowns.set(r.id, STAR_BUMP_COOLDOWN);
+            cbs.onHitTarget?.(r.id, 'rocket_flight', this._nextProjId('rocket'));
+          }
+        }
+      }
+    } else if (this.rocketMesh && this.rocketMesh.visible) {
+      this.rocketMesh.visible = false;
+    }
+
     // 3. Slipstream drafting behind rivals (downhill is -Z)
     let drafting = false;
     let bestAlign = 0;
@@ -1182,6 +1286,9 @@ export class RaceItemSystem {
       case 'aurora_star':
         return { type: 'aurora_star', duration: AURORA_STAR_DURATION, strength: AURORA_STAR_STRENGTH };
 
+      case 'rocket_flight':
+        return { type: 'rocket_flight', duration: ROCKET_FLIGHT_DURATION, speed: ROCKET_FLIGHT_SPEED };
+
       case 'green_snowball': {
         const grade = (this.terrain.map && this.terrain.map.slopeGrade) || 0.215;
         const { dirX, dirZ } = this._getForwardDownhillDir(yaw);
@@ -1376,6 +1483,16 @@ export class RaceItemSystem {
         return { type: 'aurora_star', duration: AURORA_STAR_DURATION, strength: AURORA_STAR_STRENGTH };
       }
 
+      case 'rocket_flight': {
+        this.heldItem = null;
+        this.rocketTimer = Math.max(this.rocketTimer, ROCKET_FLIGHT_DURATION);
+        const rMesh = this._ensureRocketMesh();
+        rMesh.visible = true;
+        rMesh.position.copy(physics.pos);
+        if (cbs.onUse) cbs.onUse(usedItem);
+        return { type: 'rocket_flight', duration: ROCKET_FLIGHT_DURATION, speed: ROCKET_FLIGHT_SPEED };
+      }
+
       case 'green_snowball':
       case 'red_snowball':
       case 'snowball':
@@ -1455,5 +1572,9 @@ export class RaceItemSystem {
 
   isStarActive() {
     return this.starTimer > 0;
+  }
+
+  isRocketActive() {
+    return this.rocketTimer > 0;
   }
 }

@@ -88,6 +88,7 @@ function sanitizeSnapshot(s, fallbackPlayer) {
     crashed: Boolean(s?.crashed),
     shielded: Boolean(s?.shielded),
     starActive: Boolean(s?.starActive),
+    rocketActive: Boolean(s?.rocketActive),
     boosting: Boolean(s?.boosting),
     spinout: Boolean(s?.spinout),
     isBot: Boolean(s?.isBot ?? fallbackPlayer?.isBot),

@@ -102,7 +102,8 @@ function writeSnapshot(bot, out) {
   out.finishTimeMs = bot.finishTimeMs;
   out.shielded = bot.shieldTimer > 0;
   out.starActive = bot.starTimer > 0;
-  out.boosting = bot.boostTimer > 0 || bot.starTimer > 0;
+  out.rocketActive = bot.rocketTimer > 0;
+  out.boosting = bot.boostTimer > 0 || bot.starTimer > 0 || bot.rocketTimer > 0;
   out.spinout = bot.spinoutTimer > 0;
   out.isBot = true;
 }
@@ -226,6 +227,7 @@ export class BotController {
         boostTimer: 0,
         shieldTimer: 0,
         starTimer: 0,
+        rocketTimer: 0,
         spinoutTimer: 0,
         boxCooldown: 0,
         lastHitBy: null,
@@ -288,7 +290,7 @@ export class BotController {
     const bot = this._botMap.get(botId);
     if (!bot) return null;
 
-    if (bot.starTimer > 0) {
+    if (bot.starTimer > 0 || bot.rocketTimer > 0) {
       return 'star_deflected';
     }
     if (bot.shieldTimer > 0) {
@@ -373,6 +375,7 @@ export class BotController {
       if (bot.boostTimer > 0) bot.boostTimer = Math.max(0, bot.boostTimer - safeDt);
       if (bot.shieldTimer > 0) bot.shieldTimer = Math.max(0, bot.shieldTimer - safeDt);
       if (bot.starTimer > 0) bot.starTimer = Math.max(0, bot.starTimer - safeDt);
+      if (bot.rocketTimer > 0) bot.rocketTimer = Math.max(0, bot.rocketTimer - safeDt);
       if (bot.spinoutTimer > 0) bot.spinoutTimer = Math.max(0, bot.spinoutTimer - safeDt);
       if (bot.boxCooldown > 0) bot.boxCooldown = Math.max(0, bot.boxCooldown - safeDt);
 
@@ -396,7 +399,9 @@ export class BotController {
         targetSpeed += rubber;
       }
 
-      if (bot.starTimer > 0) {
+      if (bot.rocketTimer > 0) {
+        targetSpeed += 22.0;
+      } else if (bot.starTimer > 0) {
         targetSpeed += 14.5;
       } else if (bot.boostTimer > 0) {
         targetSpeed += 16.0;
@@ -531,6 +536,11 @@ export class BotController {
         bot.state = isSurf ? 'SURFING' : 'RIDING';
       }
 
+      if (bot.rocketTimer > 0) {
+        const easeOut = Math.min(1, bot.rocketTimer / 0.65);
+        baseY += 2.0 + easeOut * 5.2;
+        bot.state = 'AIR';
+      }
       bot.y = baseY;
 
       // Update derived vertical velocity & rider orientation
@@ -682,10 +692,11 @@ export class BotController {
 
     if (frac >= 0.72) {
       // Trailing comeback pool
-      if (r < 0.24) return 'aurora_star';
-      if (r < 0.48) return 'triple_turbo';
-      if (r < 0.68) return 'blue_avalanche';
-      if (r < 0.86) return 'red_snowball';
+      if (r < 0.22) return 'rocket_flight';
+      if (r < 0.42) return 'aurora_star';
+      if (r < 0.62) return 'triple_turbo';
+      if (r < 0.80) return 'blue_avalanche';
+      if (r < 0.92) return 'red_snowball';
       return 'turbo';
     }
 
@@ -806,6 +817,13 @@ export class BotController {
 
       case 'aurora_star':
         bot.starTimer = 6.5;
+        bot.spinoutTimer = 0;
+        bot.heldItem = null;
+        bot.itemCharges = 0;
+        break;
+
+      case 'rocket_flight':
+        bot.rocketTimer = 4.6;
         bot.spinoutTimer = 0;
         bot.heldItem = null;
         bot.itemCharges = 0;

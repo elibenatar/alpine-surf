@@ -92,6 +92,8 @@ export class SurfPhysics {
     this.boostTimer = 0;
     this.boostStrength = 0;
     this.starTimer = 0;
+    this.rocketTimer = 0;
+    this.rocketSpeed = 64;
     this.spinoutTimer = 0;
     this.shielded = false;
     this.disableAirFlips = false;
@@ -160,6 +162,8 @@ export class SurfPhysics {
     this.boostTimer = 0;
     this.boostStrength = 0;
     this.starTimer = 0;
+    this.rocketTimer = 0;
+    this.rocketSpeed = 64;
     this.spinoutTimer = 0;
     this.shielded = false;
     this.disableAirFlips = false;
@@ -198,6 +202,8 @@ export class SurfPhysics {
     this.boostTimer = 0;
     this.boostStrength = 0;
     this.starTimer = 0;
+    this.rocketTimer = 0;
+    this.rocketSpeed = 64;
     this.spinoutTimer = 0;
     this.coyoteTimer = 0.2;
     this.prevOnKicker = false;
@@ -253,16 +259,34 @@ export class SurfPhysics {
     this._emit('star_power', { duration, strength });
   }
 
+  applyRocketFlight(duration = 4.6, speed = 64) {
+    this.rocketTimer = Math.max(this.rocketTimer, duration);
+    this.rocketSpeed = Math.max(52, speed || 64);
+    this.boostTimer = Math.max(this.boostTimer, duration);
+    this.boostStrength = Math.max(this.boostStrength, 20);
+    this.onRail = false;
+    this.railRef = null;
+    this.onStartDeck = false;
+    this.trickFlipAngle = 0;
+    this.spinoutTimer = 0;
+    this.state = 'AIRBORNE';
+    this._emit('rocket_flight', { duration, speed: this.rocketSpeed });
+  }
+
+  isRocketActive() {
+    return this.rocketTimer > 0;
+  }
+
   isStarActive() {
     return this.starTimer > 0;
   }
 
   isBoosting() {
-    return this.boostTimer > 0;
+    return this.boostTimer > 0 || this.rocketTimer > 0;
   }
 
   applySpinout(duration = 0.95) {
-    if (this.starTimer > 0) return;
+    if (this.starTimer > 0 || this.rocketTimer > 0) return;
     this.spinoutTimer = duration;
     this.vel.x *= 0.58;
     this.vel.z *= 0.58;
@@ -351,6 +375,60 @@ export class SurfPhysics {
     const starActive = this.starTimer > 0;
     if (starActive) {
       this.starTimer = Math.max(0, this.starTimer - dt);
+    }
+
+    // Jet Rocket flight override: high-speed low-altitude flight above trees, boulders & chasms!
+    if (this.rocketTimer > 0) {
+      this.rocketTimer = Math.max(0, this.rocketTimer - dt);
+      const strafeInput =
+        input.touchActive && Math.abs(input.touchX) > 0.08
+          ? input.touchX
+          : (input.right ? 1 : 0) - (input.left ? 1 : 0);
+
+      const aheadZ = this.pos.z - 16;
+      const centerX =
+        typeof this.terrain?.getValleyCenterX === 'function'
+          ? this.terrain.getValleyCenterX(aheadZ)
+          : 0;
+      const desiredX = centerX + strafeInput * 14.0;
+      const steerVx = Math.max(-26, Math.min(26, (desiredX - this.pos.x) * 3.4));
+
+      const slopeGrade = (this.terrain?.map && this.terrain.map.slopeGrade) || WORLD.SLOPE_GRADE;
+      const isSurf = this.course?.getChunkAtZ?.(this.pos.z)?.kind === 'surf';
+      const groundY = isSurf
+        ? this.pos.z * slopeGrade
+        : this.terrain.getHeight(this.pos.x, this.pos.z);
+      const slopeY = this.pos.z * slopeGrade;
+      const easeOut = Math.min(1, this.rocketTimer / 0.65);
+      const hoverH = 2.8 + easeOut * 5.2;
+      const targetY = Math.max(groundY, slopeY) + hoverH;
+      const targetVy = Math.max(-22, Math.min(24, (targetY - this.pos.y) * 5.2));
+
+      const cruiseSpd = this.rocketSpeed * (0.78 + 0.22 * easeOut);
+      this.vel.x += (steerVx - this.vel.x) * Math.min(1, dt * 8);
+      this.vel.y += (targetVy - this.vel.y) * Math.min(1, dt * 8);
+      this.vel.z += (-cruiseSpd - this.vel.z) * Math.min(1, dt * 8);
+
+      this.pos.addScaledVector(this.vel, dt);
+
+      const targetYaw = Math.atan2(-this.vel.x, -this.vel.z);
+      const yawDiff = Math.atan2(Math.sin(targetYaw - this.yaw), Math.cos(targetYaw - this.yaw));
+      this.yaw += yawDiff * Math.min(1, dt * 10);
+      this.carveLean += (strafeInput * 0.65 - this.carveLean) * Math.min(1, dt * 9);
+      this.tuckAmount += (1.0 - this.tuckAmount) * Math.min(1, dt * 10);
+      this.trickFlipAngle *= Math.max(0, 1 - dt * 10);
+      this.state = 'AIRBORNE';
+      this.prevState = 'AIRBORNE';
+      this.airTime = 0.2;
+      this.distance = Math.max(this.distance, -this.pos.z);
+      this.speed = this.vel.length();
+      this.speedKmh = this.speed * 3.6;
+      if (this.speedKmh > this.topSpeedKmh) this.topSpeedKmh = this.speedKmh;
+
+      if (this.rocketTimer <= 0) {
+        this.respawnInvuln = Math.max(this.respawnInvuln, 1.35);
+      }
+      return;
     }
 
     const spinningOut = this.spinoutTimer > 0;
