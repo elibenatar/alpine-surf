@@ -677,7 +677,7 @@ export class SurfCourse {
           while (this.chunkTimeline.length <= finishChunkIdx) {
             this._ensureTimelineToZ(this.nextTimelineZ - 2200);
           }
-          this.finishZ = this.chunkTimeline[finishChunkIdx].zEnd - 28;
+          this.finishZ = this.chunkTimeline[finishChunkIdx].zEnd - 125;
         }
         this._addStagePortal(this.terrain.getValleyCenterX(-6), -6, 'downhill');
       }
@@ -896,7 +896,7 @@ export class SurfCourse {
 
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
-    if (this.raceConfig && this.finishZ !== null && z < this.finishZ + 28) {
+    if (this.raceConfig && this.finishZ !== null && z < this.finishZ + 125) {
       const lastRaceIdx = this.raceConfig.totalStages * 2 - 1;
       const lastRaceCh = this.chunkTimeline[lastRaceIdx];
       const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
@@ -905,9 +905,9 @@ export class SurfCourse {
         stageIdx: this.raceConfig.totalStages,
         stageNum: this.raceConfig.totalStages,
         kind: 'downhill',
-        zStart: this.finishZ + 28,
+        zStart: this.finishZ + 125,
         zEnd: this.finishZ - 2000,
-        length: 2028,
+        length: 2125,
         diff: lastRaceCh ? lastRaceCh.diff : 0.5,
         downhillThemeIdx: 0,
         downhillTheme: arenaName,
@@ -938,7 +938,7 @@ export class SurfCourse {
     if (!found) {
       found = this.chunkTimeline[this.chunkTimeline.length - 1] || null;
     }
-    if (found && this.raceConfig && this.finishZ !== null && z < this.finishZ + 95) {
+    if (found && this.raceConfig && this.finishZ !== null && z < this.finishZ + 125) {
       const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
       return {
         ...found,
