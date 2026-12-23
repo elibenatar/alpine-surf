@@ -51,6 +51,7 @@ export class SurfCourse {
     this.runSeed = Math.random() * 10000;
     this.forcedSeed = null;
     this.raceConfig = null;
+    this._debugFinishThemeIdx = null;
     this.finishZ = null;
     this._finishArchBuilt = false;
     this._finishArena = null;
@@ -85,6 +86,10 @@ export class SurfCourse {
 
   setForcedSeed(seed) {
     this.forcedSeed = typeof seed === 'number' && Number.isFinite(seed) ? seed : null;
+  }
+
+  setDebugFinish(themeIdx) {
+    this._debugFinishThemeIdx = Number.isInteger(themeIdx) ? themeIdx : null;
   }
 
   setRaceConfig(cfg) {
@@ -672,7 +677,9 @@ export class SurfCourse {
       } else {
         // Pre-populate timeline well ahead of terrain chunks before spawning the starting gate!
         this._ensureTimelineToZ(this.raceConfig ? -7500 : -3400);
-        if (this.raceConfig) {
+        if (this._debugFinishThemeIdx !== null) {
+          this.finishZ = -135;
+        } else if (this.raceConfig) {
           const finishChunkIdx = this.raceConfig.totalStages * 2 - 1;
           while (this.chunkTimeline.length <= finishChunkIdx) {
             this._ensureTimelineToZ(this.nextTimelineZ - 2200);
@@ -884,7 +891,7 @@ export class SurfCourse {
     if (this._finishArena && this._finishArena.theme) {
       return this._finishArena.theme;
     }
-    const rawIdx = this.raceConfig?.finishThemeIdx;
+    const rawIdx = this._debugFinishThemeIdx !== null ? this._debugFinishThemeIdx : this.raceConfig?.finishThemeIdx;
     if (Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < FINISH_THEMES.length) {
       return FINISH_THEMES[rawIdx];
     }
@@ -896,7 +903,7 @@ export class SurfCourse {
 
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
-    if (this.raceConfig && this.finishZ !== null && z < this.finishZ + 125) {
+    if ((this.raceConfig || this._debugFinishThemeIdx !== null) && this.finishZ !== null && z < this.finishZ + 125) {
       const lastRaceIdx = this.raceConfig.totalStages * 2 - 1;
       const lastRaceCh = this.chunkTimeline[lastRaceIdx];
       const arenaName = this._getFinishTheme()?.name || 'FINISH ARENA';
@@ -1099,7 +1106,7 @@ export class SurfCourse {
         this.nextSpawnChunkIdx < this.chunkTimeline.length &&
         this.chunkTimeline[this.nextSpawnChunkIdx].zStart > spawnHorizon
       ) {
-        if (this.raceConfig && this.nextSpawnChunkIdx >= this.raceConfig.totalStages * 2) {
+        if (this._debugFinishThemeIdx !== null || (this.raceConfig && this.nextSpawnChunkIdx >= this.raceConfig.totalStages * 2)) {
           break;
         }
         const ch = this.chunkTimeline[this.nextSpawnChunkIdx++];
@@ -1110,7 +1117,7 @@ export class SurfCourse {
         }
       }
       if (
-        this.raceConfig &&
+        (this.raceConfig || this._debugFinishThemeIdx !== null) &&
         this.finishZ !== null &&
         !this._finishArchBuilt &&
         this.finishZ > spawnHorizon
@@ -2697,7 +2704,7 @@ export class SurfCourse {
       this._finishElapsed = 0;
     }
 
-    const rawIdx = this.raceConfig?.finishThemeIdx;
+    const rawIdx = this._debugFinishThemeIdx !== null ? this._debugFinishThemeIdx : this.raceConfig?.finishThemeIdx;
     const themeIdx =
       Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < FINISH_THEMES.length
         ? rawIdx

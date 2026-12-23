@@ -183,6 +183,7 @@
 
     <!-- Mode Select Landing Overlay -->
     <div id="mode-select-overlay" class="overlay">
+      <button id="btn-debug-open" class="debug-gear-btn" type="button" title="Debug / Single-Chunk Tester" aria-label="Open Debug Chunk Tester">⚙</button>
       <div class="modal-card mode-select-card">
         <div class="brand-badge">FREERIDE × CS-SURF</div>
         <h1 class="game-title mode-select-title">ALPINE <span>SURF</span></h1>
@@ -208,8 +209,41 @@
 
         <div class="menu-footer mode-select-footer">
           <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
-          <span class="mono" style="opacity:0.65">v1.54</span>
+          <span class="mono" style="opacity:0.65">v1.55</span>
         </div>
+      </div>
+    </div>
+
+    <!-- Debug / Single-Chunk Test Launcher Overlay -->
+    <div id="debug-overlay" class="overlay hidden">
+      <div class="modal-card debug-modal-card">
+        <div class="mp-header">
+          <div>
+            <div class="brand-badge debug-badge">DEBUG · SINGLE CHUNK</div>
+            <h2>CHUNK TESTER</h2>
+          </div>
+          <button id="btn-debug-close" class="icon-btn mp-close-btn" type="button" aria-label="Close Debug Tester">✕</button>
+        </div>
+
+        <div class="debug-toolbar">
+          <div class="debug-rider-toggle">
+            <button id="btn-debug-snowboard" class="chunk-pill active" type="button">🏂 BOARD</button>
+            <button id="btn-debug-skier" class="chunk-pill" type="button">⛷️ SKIER</button>
+          </div>
+          <label class="debug-check">
+            <input id="chk-debug-skip-intro" type="checkbox" checked />
+            <span>Skip intro</span>
+          </label>
+        </div>
+
+        <div class="adv-group-label">DOWNHILL CHUNKS (CLICK TO DROP IN)</div>
+        <div id="debug-downhill-grid" class="chunk-pill-grid debug-grid"></div>
+
+        <div class="adv-group-label">SURF CHASM CHUNKS</div>
+        <div id="debug-surf-grid" class="chunk-pill-grid debug-grid"></div>
+
+        <div class="adv-group-label">FINISH LINE ARENAS (125M RUNWAY)</div>
+        <div id="debug-finish-grid" class="chunk-pill-grid debug-grid"></div>
       </div>
     </div>
 
@@ -318,7 +352,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.54</span>
+          <span class="mono" style="opacity:0.65">v1.55</span>
         </div>
       </div>
     </div>

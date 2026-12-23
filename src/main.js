@@ -9,7 +9,7 @@ import {
   updateGodRaysUniforms,
   VolumetricAtmosphere,
 } from './graphics/VolumetricLighting.js';
-import { MAPS, GAUNTLET_CHUNKS } from './config.js';
+import { MAPS, GAUNTLET_CHUNKS, FINISH_ARENAS } from './config.js';
 import { AlpineTerrain } from './world/Terrain.js';
 import { SurfCourse } from './world/SurfCourse.js';
 import { SurfPhysics } from './physics/SurfPhysics.js';
@@ -1185,6 +1185,8 @@ class AlpineSurfGame {
           }
         } else if ((e.code === 'KeyP' || e.code === 'Escape') && this.gameState === 'paused') {
           this.resumeGame();
+        } else if (e.code === 'Escape' && this.gameState === 'debug') {
+          this.openModeSelect();
         }
         if (e.code === 'KeyH' && this.gameState === 'playing') {
           this.hud.toggleControlsHint();
@@ -1272,6 +1274,7 @@ class AlpineSurfGame {
 
     // Advanced Chunk Test Selector (auto-populated from GAUNTLET_CHUNKS so future chunks appear automatically!)
     this._bindAdvancedChunkSelector();
+    this._bindDebugLauncher(selectRider);
 
     document.getElementById('btn-rider-snowboard').addEventListener('click', () => selectRider('snowboard'));
     document.getElementById('btn-rider-skier').addEventListener('click', () => selectRider('skier'));
@@ -2101,6 +2104,7 @@ class AlpineSurfGame {
   openModeSelect() {
     this._exitPointerLock();
     this._finishAvalancheIntro();
+    this.course.setDebugFinish(null);
     this.touch.setPlaying(false);
     this.gameState = 'mode_select';
     this.hud.showScreen('mode_select');
@@ -2510,6 +2514,83 @@ class AlpineSurfGame {
     };
   }
 
+  _bindDebugLauncher(selectRider) {
+    const btnOpen = document.getElementById('btn-debug-open');
+    const btnClose = document.getElementById('btn-debug-close');
+    const btnBoard = document.getElementById('btn-debug-snowboard');
+    const btnSkier = document.getElementById('btn-debug-skier');
+    const chkSkip = document.getElementById('chk-debug-skip-intro');
+    const downGrid = document.getElementById('debug-downhill-grid');
+    const surfGrid = document.getElementById('debug-surf-grid');
+    const finGrid = document.getElementById('debug-finish-grid');
+
+    if (btnOpen) {
+      btnOpen.addEventListener('click', () => {
+        this.sound.init();
+        this.gameState = 'debug';
+        this.hud.showScreen('debug');
+        if (btnBoard && btnSkier) {
+          btnBoard.classList.toggle('active', this.selectedRider === 'snowboard');
+          btnSkier.classList.toggle('active', this.selectedRider === 'skier');
+        }
+      });
+    }
+    if (btnClose) {
+      btnClose.addEventListener('click', () => this.openModeSelect());
+    }
+    if (btnBoard && btnSkier) {
+      btnBoard.addEventListener('click', () => {
+        selectRider('snowboard');
+        btnBoard.classList.add('active');
+        btnSkier.classList.remove('active');
+      });
+      btnSkier.addEventListener('click', () => {
+        selectRider('skier');
+        btnSkier.classList.add('active');
+        btnBoard.classList.remove('active');
+      });
+    }
+
+    const launchSingle = ({ kind, themeIdx, label }) => {
+      this.sound.init();
+      this.selectedMap = 'gauntlet';
+      this._applyMapTheme(MAPS.gauntlet);
+      this.hud.setSelectedMap('gauntlet');
+      if (kind === 'finish') {
+        this.course.setChunkLock(null);
+        this.course.setDebugFinish(themeIdx);
+      } else {
+        this.course.setDebugFinish(null);
+        this.course.setChunkLock({ kind, themeIdx });
+      }
+      this.startRun(!this.touch.isMobile, Boolean(chkSkip ? chkSkip.checked : true));
+      this.hud.pushToast(`DEBUG · ${label}`, 'gold');
+    };
+
+    const makeBtn = (item, kind) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chunk-pill';
+      b.textContent = `${item.icon} ${item.name}`;
+      b.title = item.desc || item.name;
+      b.addEventListener('click', () => launchSingle({ kind, themeIdx: item.idx, label: item.name }));
+      return b;
+    };
+
+    if (downGrid) {
+      downGrid.innerHTML = '';
+      for (const item of GAUNTLET_CHUNKS.downhill) downGrid.appendChild(makeBtn(item, 'downhill'));
+    }
+    if (surfGrid) {
+      surfGrid.innerHTML = '';
+      for (const item of GAUNTLET_CHUNKS.surf) surfGrid.appendChild(makeBtn(item, 'surf'));
+    }
+    if (finGrid) {
+      finGrid.innerHTML = '';
+      for (const item of FINISH_ARENAS) finGrid.appendChild(makeBtn(item, 'finish'));
+    }
+  }
+
   _bindAdvancedChunkSelector() {
     const btnAdv = document.getElementById('btn-advanced-toggle');
     const panel = document.getElementById('advanced-chunk-panel');
@@ -2646,7 +2727,7 @@ class AlpineSurfGame {
     }
   }
 
-  startRun(tryLock = false) {
+  startRun(tryLock = false, skipIntro = false) {
     this.sound.init();
     this.keys.clear();
     this.mouseDeltaX = 0;
@@ -2668,21 +2749,26 @@ class AlpineSurfGame {
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
 
-    // Reset roaring avalanche behind the rider & trigger dramatic look-back intro!
+    // Reset roaring avalanche behind the rider & trigger dramatic look-back intro (unless skipped in debug mode)!
     if (this.avalanche) {
-      this.avalanche.reset(this.physics.pos.z, 34);
-      this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: true });
+      this.avalanche.reset(this.physics.pos.z, skipIntro ? 54 : 34);
+      this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: !skipIntro });
     }
-    this._startAvalancheIntro(2.4, false);
-
-    // Snap camera to initial look-back shot cleanly
-    const soloAvPos = this.avalanche ? this.avalanche.getPosition() : null;
-    this.camPos.set(this.physics.pos.x + 3.6, this.physics.pos.y + 2.6, this.physics.pos.z - 10.5);
-    this.camLookAt.set(
-      soloAvPos ? soloAvPos.x : this.physics.pos.x,
-      soloAvPos ? soloAvPos.y + 6.2 : this.physics.pos.y + 10.5,
-      soloAvPos ? soloAvPos.z - 4.0 : this.physics.pos.z + 30.0
-    );
+    if (skipIntro) {
+      this._finishAvalancheIntro();
+      this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
+      this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
+    } else {
+      this._startAvalancheIntro(2.4, false);
+      // Snap camera to initial look-back shot cleanly
+      const soloAvPos = this.avalanche ? this.avalanche.getPosition() : null;
+      this.camPos.set(this.physics.pos.x + 3.6, this.physics.pos.y + 2.6, this.physics.pos.z - 10.5);
+      this.camLookAt.set(
+        soloAvPos ? soloAvPos.x : this.physics.pos.x,
+        soloAvPos ? soloAvPos.y + 6.2 : this.physics.pos.y + 10.5,
+        soloAvPos ? soloAvPos.z - 4.0 : this.physics.pos.z + 30.0
+      );
+    }
     this.camRoll = 0;
     this.camImpactDip = 0;
     this.camImpactVel = 0;
@@ -2800,7 +2886,7 @@ class AlpineSurfGame {
   }
 
   _updateCamera(dt) {
-    if (this.gameState === 'mode_select' || this.gameState === 'menu' || this.gameState === 'mp_lobby') {
+    if (this.gameState === 'mode_select' || this.gameState === 'debug' || this.gameState === 'menu' || this.gameState === 'mp_lobby') {
       // Cinematic slow orbit around the rider overlooking the alpine surf valley!
       this.menuOrbitAngle += dt * 0.22;
       const p = this.physics.pos;
@@ -3204,7 +3290,7 @@ class AlpineSurfGame {
       }
     } else {
       this.sound.updateContinuous(this.physics, false);
-      if (this.gameState === 'mode_select' || this.gameState === 'menu' || this.gameState === 'mp_lobby') {
+      if (this.gameState === 'mode_select' || this.gameState === 'debug' || this.gameState === 'menu' || this.gameState === 'mp_lobby') {
         this.rider.update(this.physics, frameDt);
         this.particles.update(this.physics, frameDt);
         if (this.avalanche) {

@@ -9,6 +9,7 @@ export class HUD {
     this.el = {
       hud: document.getElementById('hud'),
       modeSelectOverlay: document.getElementById('mode-select-overlay'),
+      debugOverlay: document.getElementById('debug-overlay'),
       menuOverlay: document.getElementById('menu-overlay'),
       pauseOverlay: document.getElementById('pause-overlay'),
       crashOverlay: document.getElementById('crash-overlay'),
@@ -217,6 +218,9 @@ export class HUD {
     if (this.el.modeSelectOverlay) {
       this.el.modeSelectOverlay.classList.toggle('hidden', mode !== 'mode_select');
     }
+    if (this.el.debugOverlay) {
+      this.el.debugOverlay.classList.toggle('hidden', mode !== 'debug');
+    }
     this.el.menuOverlay.classList.toggle('hidden', mode !== 'menu');
     this.el.pauseOverlay.classList.toggle('hidden', mode !== 'paused');
     this.el.crashOverlay.classList.toggle('hidden', mode !== 'crashed');
@@ -226,7 +230,7 @@ export class HUD {
     if (this.el.mpFinishOverlay) {
       this.el.mpFinishOverlay.classList.toggle('hidden', mode !== 'mp_finish');
     }
-    const hideHud = mode === 'mode_select' || mode === 'menu' || mode === 'mp_lobby';
+    const hideHud = mode === 'mode_select' || mode === 'debug' || mode === 'menu' || mode === 'mp_lobby';
     this.el.hud.classList.toggle('hidden', hideHud);
 
     if (hideHud) {
