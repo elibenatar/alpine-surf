@@ -20,8 +20,11 @@ export class HUD {
       speedVignette: document.getElementById('speed-vignette'),
       speedLines: document.getElementById('speed-lines'),
 
+      racePlaceCorner: document.getElementById('race-place-corner'),
+      racePlaceNum: document.getElementById('race-place-num'),
+      racePlaceSuffix: document.getElementById('race-place-suffix'),
+      racePlaceTotal: document.getElementById('race-place-total'),
       raceProgressWrap: document.getElementById('race-progress-wrap'),
-      racePlaceBadge: document.getElementById('race-place-badge'),
       raceProgressBar: document.getElementById('race-progress-bar'),
       raceCountdown: document.getElementById('race-countdown'),
       raceRespawnPill: document.getElementById('race-respawn-pill'),
@@ -322,13 +325,20 @@ export class HUD {
   }
 
   setRaceHudVisible(visible) {
+    const show = Boolean(visible);
+    if (this.el.hud) {
+      this.el.hud.classList.toggle('is-racing', show);
+    }
+    if (this.el.racePlaceCorner) {
+      this.el.racePlaceCorner.classList.toggle('hidden', !show);
+    }
     if (this.el.raceProgressWrap) {
-      this.el.raceProgressWrap.classList.toggle('hidden', !visible);
+      this.el.raceProgressWrap.classList.toggle('hidden', !show);
     }
     if (this.el.raceItemSlot) {
-      this.el.raceItemSlot.classList.toggle('hidden', !visible);
+      this.el.raceItemSlot.classList.toggle('hidden', !show);
     }
-    if (!visible) {
+    if (!show) {
       this.updateRaceCountdown(null);
       this.setRaceRespawning(false);
       this.setRaceDrafting(false, 0);
@@ -418,11 +428,21 @@ export class HUD {
   }
 
   updateRaceProgress(rankings, selfId) {
-    if (!this.el.raceProgressWrap || !this.el.raceProgressBar || !this.el.racePlaceBadge) return;
+    if (!this.el.raceProgressWrap || !this.el.raceProgressBar) return;
     const total = Math.max(1, rankings.length);
     const selfIdx = rankings.findIndex((p) => p.id === selfId);
     const place = selfIdx >= 0 ? selfIdx + 1 : 1;
-    this.el.racePlaceBadge.textContent = `${this.formatOrdinal(place)} / ${total}`;
+
+    if (this.el.racePlaceCorner) {
+      const ord = this.formatOrdinal(place);
+      const suffix = ord.slice(String(place).length);
+      if (this.el.racePlaceNum) this.el.racePlaceNum.textContent = String(place);
+      if (this.el.racePlaceSuffix) this.el.racePlaceSuffix.textContent = suffix;
+      if (this.el.racePlaceTotal) this.el.racePlaceTotal.textContent = `/ ${total}`;
+      this.el.racePlaceCorner.classList.toggle('place-1', place === 1);
+      this.el.racePlaceCorner.classList.toggle('place-2', place === 2);
+      this.el.racePlaceCorner.classList.toggle('place-3', place === 3);
+    }
 
     const aliveIds = new Set();
     for (const p of rankings) {
@@ -436,7 +456,7 @@ export class HUD {
         this._progressDots.set(p.id, dot);
       }
       const pct = Math.max(0, Math.min(100, (p.finished ? 1 : p.progress || 0) * 100));
-      dot.style.left = `${pct.toFixed(1)}%`;
+      dot.style.bottom = `${pct.toFixed(1)}%`;
       dot.style.setProperty('--dot-color', p.color || '#38e8ff');
       dot.classList.toggle('is-self', p.id === selfId);
       dot.classList.toggle('is-finished', Boolean(p.finished));

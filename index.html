@@ -32,15 +32,17 @@
           </div>
         </div>
 
+        <!-- Top-Left Large Place Counter (Race Mode only) -->
+        <div id="race-place-corner" class="race-place-corner hidden" aria-label="Race position">
+          <div class="race-place-main">
+            <span id="race-place-num" class="race-place-num mono">1</span>
+            <span id="race-place-suffix" class="race-place-suffix">ST</span>
+          </div>
+          <div id="race-place-total" class="race-place-total mono">/ 1</div>
+        </div>
+
         <div class="hud-center-status">
           <div id="stage-pill" class="stage-pill hidden">🌲 STAGE 1 · DOWNHILL</div>
-          <div id="race-progress-wrap" class="race-progress-wrap hidden">
-            <div id="race-place-badge" class="race-place-badge mono">1ST / 1</div>
-            <div id="race-progress-bar" class="race-progress-bar" aria-label="Race progress">
-              <div class="race-progress-track"></div>
-              <div class="race-progress-finish" title="Finish"></div>
-            </div>
-          </div>
           <div id="race-respawn-pill" class="race-respawn-pill hidden">↻ RESPAWNING...</div>
           <div id="race-draft-pill" class="race-draft-pill hidden">💨 SLIPSTREAM</div>
           <div id="surf-badge" class="status-pill surf-pill hidden">
@@ -91,18 +93,42 @@
         </div>
       </div>
 
+      <!-- Vertical Race Progress Bar along Left Side (Race Mode only) -->
+      <div id="race-progress-wrap" class="race-progress-wrap hidden" aria-label="Race progress">
+        <div class="race-progress-finish" title="Finish"></div>
+        <div id="race-progress-bar" class="race-progress-bar">
+          <div class="race-progress-track"></div>
+        </div>
+        <div class="race-progress-start mono">START</div>
+      </div>
+
       <!-- Race Start Countdown -->
       <div id="race-countdown" class="race-countdown hidden" aria-live="assertive">3</div>
 
-      <!-- Race Held Item Slot (Race Mode only) -->
-      <button id="race-item-slot" class="race-item-slot hidden is-empty" type="button" aria-label="Use held race item">
-        <span id="race-item-icon" class="race-item-icon">?</span>
-        <span class="race-item-meta">
-          <span id="race-item-name" class="race-item-name">NO ITEM</span>
-          <span id="race-item-key" class="race-item-key mono">C</span>
-        </span>
-        <span id="race-item-charges" class="race-item-charges mono hidden">×3</span>
-      </button>
+      <!-- Bottom-Center Prominent Dock: Speedometer + Held Item Slot -->
+      <div id="hud-center-dock" class="hud-center-dock">
+        <div class="speed-widget">
+          <div class="speed-main">
+            <span id="hud-speed-kmh" class="speed-number mono">0</span>
+            <span class="speed-unit">KM/H</span>
+          </div>
+          <div class="speed-source mono">
+            <span id="hud-speed-ups">0</span> <span class="u-label">u/s</span>
+          </div>
+          <div class="speed-bar-track">
+            <div id="hud-speed-bar" class="speed-bar-fill"></div>
+          </div>
+        </div>
+
+        <button id="race-item-slot" class="race-item-slot hidden is-empty" type="button" aria-label="Use held race item">
+          <span id="race-item-icon" class="race-item-icon">?</span>
+          <span class="race-item-meta">
+            <span id="race-item-name" class="race-item-name">NO ITEM</span>
+            <span id="race-item-key" class="race-item-key mono">C</span>
+          </span>
+          <span id="race-item-charges" class="race-item-charges mono hidden">×3</span>
+        </button>
+      </div>
 
       <!-- Floating Single-Touch Joystick Visual & Mobile Action Pills -->
       <div id="touch-pad-visual" class="touch-pad-visual hidden">
@@ -159,20 +185,6 @@
               <span id="kv-sp" class="kv wide">POP</span>
             </div>
           </div>
-
-          <!-- Speedometer -->
-          <div class="speed-widget">
-            <div class="speed-main">
-              <span id="hud-speed-kmh" class="speed-number mono">0</span>
-              <span class="speed-unit">KM/H</span>
-            </div>
-            <div class="speed-source mono">
-              <span id="hud-speed-ups">0</span> <span class="u-label">u/s</span>
-            </div>
-            <div class="speed-bar-track">
-              <div id="hud-speed-bar" class="speed-bar-fill"></div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -212,7 +224,7 @@
 
         <div class="menu-footer mode-select-footer">
           <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
-          <span class="mono" style="opacity:0.65">v1.64</span>
+          <span class="mono" style="opacity:0.65">v1.65</span>
         </div>
       </div>
     </div>
@@ -355,7 +367,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.64</span>
+          <span class="mono" style="opacity:0.65">v1.65</span>
         </div>
       </div>
     </div>
