@@ -864,11 +864,200 @@ const AURORA_ABYSS_FRAG = /* glsl */ `
   }
 `;
 
+// Theme 4: Sky Bridge — golden/peach stratospheric cloud sea, warm crests, periwinkle troughs
+const SKY_BRIDGE_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec2 vUv;
+  ${GLSL_NOISE_LIB}
+
+  float skyH(vec2 p, float t) {
+    float a = fbm4(p + vec2(t * 0.10, -t * 0.06));
+    float b = fbm4(p * 1.9 + vec2(-t * 0.07, t * 0.12) + a * 0.7);
+    return clamp(mix(a, b, 0.5), 0.0, 1.0);
+  }
+
+  void main() {
+    vec2 p = vWorldPos.xz * 0.013;
+    float t = uTime;
+    float h = skyH(p, t);
+    float hx = skyH(p + vec2(0.16, 0.0), t);
+    float hz = skyH(p + vec2(0.0, 0.16), t);
+    vec3 n = normalize(vec3((h - hx) * 4.5, 1.0, (h - hz) * 4.5));
+    vec3 sunDir = normalize(vec3(0.3, 0.45, -0.85));
+    float ndl = clamp(dot(n, sunDir), 0.0, 1.0);
+
+    float billow = smoothstep(0.2, 0.82, h);
+    vec3 trough = vec3(0.50, 0.55, 0.86);
+    vec3 mid = vec3(1.0, 0.76, 0.64);
+    vec3 crest = vec3(1.0, 0.90, 0.62);
+    vec3 col = mix(trough, mid, billow);
+    col = mix(col, crest, smoothstep(0.35, 0.95, billow * 0.65 + ndl * 0.55));
+    col += vec3(1.0, 0.82, 0.5) * pow(max(billow * ndl, 0.0001), 3.0) * 0.25;
+
+    float dist = length(vWorldPos - cameraPosition);
+    float fogT = smoothstep(130.0, 440.0, dist);
+    col = mix(col, vec3(1.0, 0.84, 0.70), fogT);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// Theme 5: Crystal Canyon — prismatic Voronoi crystal facets
+const CRYSTAL_CANYON_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec2 vUv;
+  ${GLSL_NOISE_LIB}
+
+  vec2 hash22(vec2 p) {
+    return vec2(hash21(p + 1.7), hash21(p + 41.3));
+  }
+
+  void main() {
+    float t = uTime;
+    vec2 p = vWorldPos.xz * 0.05;
+    vec2 ip = floor(p);
+    vec2 fp = fract(p);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    vec2 cell = vec2(0.0);
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 o = hash22(ip + g);
+        o = 0.5 + 0.4 * sin(t * 0.5 + 6.2831 * o);
+        float d = length(g + o - fp);
+        if (d < d1) { d2 = d1; d1 = d; cell = ip + g; }
+        else if (d < d2) { d2 = d; }
+      }
+    }
+    float id = hash21(cell);
+    float edge = 1.0 - smoothstep(0.0, 0.09, d2 - d1);
+
+    vec3 magenta = vec3(0.95, 0.22, 0.80);
+    vec3 cyan = vec3(0.18, 0.88, 0.98);
+    vec3 violet = vec3(0.45, 0.28, 0.95);
+    vec3 col = mix(violet, magenta, smoothstep(0.0, 0.5, id));
+    col = mix(col, cyan, smoothstep(0.5, 1.0, id));
+    col *= 0.35 + 0.55 * (1.0 - d1);
+    float glint = pow(max(0.0, sin(t * 1.6 + id * 40.0)), 12.0);
+    col += vec3(1.0) * glint * 0.35;
+    col += vec3(0.8, 0.95, 1.0) * edge * 0.7;
+    col += vec3(0.05, 0.02, 0.12);
+
+    float dist = length(vWorldPos - cameraPosition);
+    float fogT = smoothstep(130.0, 440.0, dist);
+    col = mix(col, vec3(0.20, 0.12, 0.38), fogT);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// Theme 6: Storm Abyss — slate-indigo storm clouds with cyan lightning veins
+const STORM_ABYSS_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec2 vUv;
+  ${GLSL_NOISE_LIB}
+
+  void main() {
+    float t = uTime;
+    vec2 p = vWorldPos.xz * 0.014;
+    float a = fbm4(p + vec2(t * 0.12, -t * 0.05));
+    float b = fbm4(p * 1.8 + vec2(-t * 0.09, t * 0.1) + a);
+    float h = mix(a, b, 0.55);
+    vec3 dark = vec3(0.06, 0.07, 0.15);
+    vec3 light = vec3(0.30, 0.34, 0.54);
+    vec3 col = mix(dark, light, smoothstep(0.2, 0.85, h));
+
+    // Lightning veins along ridged noise
+    float w = fbm4(p * 2.6 + vec2(t * 0.05, 0.0));
+    float vein = pow(max(1.0 - abs(w - 0.5) * 7.0, 0.0001), 6.0);
+    float pulse = pow(max(0.0, sin(t * 1.9 + floor(vWorldPos.x * 0.004) * 3.0)), 10.0);
+    pulse = 0.18 + 0.82 * pulse;
+    col += vec3(0.30, 0.90, 1.0) * vein * pulse * 0.8;
+    col += vec3(0.15, 0.35, 0.55) * pulse * smoothstep(0.5, 0.9, h) * 0.12;
+
+    float dist = length(vWorldPos - cameraPosition);
+    float fogT = smoothstep(130.0, 440.0, dist);
+    col = mix(col, vec3(0.12, 0.14, 0.26), fogT);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// Theme 7: Golden Spiral — amber/terracotta/gold sunset mist waves
+const GOLDEN_SPIRAL_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec2 vUv;
+  ${GLSL_NOISE_LIB}
+
+  void main() {
+    float t = uTime;
+    vec2 p = vWorldPos.xz * 0.016;
+    float warp = fbm4(p * 1.1 + vec2(t * 0.06, -t * 0.09)) * 2.6;
+    float w1 = 0.5 + 0.5 * sin(p.x * 2.2 + p.y * 0.9 + warp + t * 0.5);
+    float w2 = 0.5 + 0.5 * sin(p.x * 1.4 - p.y * 1.3 - warp * 0.8 - t * 0.35 + 2.0);
+    float mist = fbm4(p * 0.9 + vec2(-t * 0.05, t * 0.04));
+
+    vec3 terracotta = vec3(0.55, 0.20, 0.14);
+    vec3 amber = vec3(0.98, 0.58, 0.16);
+    vec3 gold = vec3(1.0, 0.86, 0.40);
+    vec3 col = mix(terracotta, amber, w1);
+    col = mix(col, gold, pow(w2, 3.0) * 0.8);
+    col = mix(col, col * 1.15 + vec3(0.12, 0.05, 0.02), mist * 0.5);
+    col += gold * pow(w1 * w2, 4.0) * 0.3;
+
+    float dist = length(vWorldPos - cameraPosition);
+    float fogT = smoothstep(130.0, 440.0, dist);
+    col = mix(col, vec3(0.95, 0.55, 0.30), fogT);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// Theme 8: Zero-G Rings — starfield and drifting cosmic nebula
+const ZERO_G_RINGS_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec2 vUv;
+  ${GLSL_NOISE_LIB}
+
+  void main() {
+    float t = uTime;
+    vec2 p = vWorldPos.xz * 0.011;
+    float n1 = fbm4(p + vec2(t * 0.02, t * 0.015));
+    float n2 = fbm4(p * 1.7 + vec2(-t * 0.025, t * 0.02) + n1 * 1.2);
+    vec3 col = vec3(0.01, 0.01, 0.05);
+    col += vec3(0.16, 0.10, 0.52) * smoothstep(0.30, 0.80, n1) * 0.9;
+    col += vec3(0.04, 0.50, 0.55) * smoothstep(0.35, 0.85, n2) * 0.7;
+    col += vec3(0.45, 0.18, 0.70) * pow(smoothstep(0.4, 0.9, n1 * n2 * 1.8), 2.0) * 0.6;
+
+    // Twinkling stars at two scales
+    vec2 sp = vWorldPos.xz * 0.35;
+    float r1 = hash21(floor(sp));
+    float tw1 = 0.5 + 0.5 * sin(t * 3.0 + r1 * 60.0);
+    col += vec3(0.85, 0.92, 1.0) * step(0.985, r1) * tw1;
+    vec2 sp2 = vWorldPos.xz * 0.9;
+    float r2 = hash21(floor(sp2) + 17.0);
+    float tw2 = 0.5 + 0.5 * sin(t * 4.5 + r2 * 90.0);
+    col += vec3(1.0, 0.9, 0.8) * step(0.993, r2) * tw2 * 0.8;
+
+    float dist = length(vWorldPos - cameraPosition);
+    float fogT = smoothstep(130.0, 440.0, dist);
+    col = mix(col, vec3(0.04, 0.04, 0.16), fogT);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
 const CHASM_FRAG_SHADERS = [
   CLOUD_CHASM_FRAG,
   NEON_VOID_FRAG,
   LAVA_RIFT_FRAG,
   AURORA_ABYSS_FRAG,
+  SKY_BRIDGE_FRAG,
+  CRYSTAL_CANYON_FRAG,
+  STORM_ABYSS_FRAG,
+  GOLDEN_SPIRAL_FRAG,
+  ZERO_G_RINGS_FRAG,
 ];
 
 export function createChasmShaderMaterial(themeIdx = 0) {

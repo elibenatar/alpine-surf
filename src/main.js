@@ -63,6 +63,61 @@ const STAGE_MOODS = {
     hemiSky: 0x8fffdf, hemiGround: 0x18384a, hemiInt: 0.94, sun: 0x73ffd4, sunInt: 1.48,
     sunDir: [-0.25, 0.34, -0.91], aurora: true,
   },
+  'HALFPIPE CANYON': {
+    top: 0x1a4f9c, mid: 0xe09a6a, horizon: 0xffd9a8, bg: 0xd9a27c, fog: 0xe8b890, fogMul: 0.96,
+    hemiSky: 0xffe6cc, hemiGround: 0x6e5444, hemiInt: 0.98, sun: 0xffd09a, sunInt: 2.0,
+    sunDir: [0.5, 0.4, -0.77], aurora: false,
+  },
+  'RAIL YARD': {
+    top: 0x24407a, mid: 0x7fa6d4, horizon: 0xdfe8f2, bg: 0x8aa8c8, fog: 0xb4c6d8, fogMul: 0.9,
+    hemiSky: 0xeaf0fa, hemiGround: 0x5a6a80, hemiInt: 1.0, sun: 0xfff4e0, sunInt: 1.9,
+    sunDir: [0.3, 0.55, -0.78], aurora: false,
+  },
+  'GLACIER MOGULS': {
+    top: 0x0f5fa8, mid: 0x6fd2f2, horizon: 0xe6fcff, bg: 0x86dcf4, fog: 0xbdeef8, fogMul: 0.92,
+    hemiSky: 0xe0fbff, hemiGround: 0x5a96b0, hemiInt: 1.08, sun: 0xf0fcff, sunInt: 2.0,
+    sunDir: [-0.3, 0.5, -0.81], aurora: false,
+  },
+  'MEGA AIRLINE': {
+    top: 0x0a4cc0, mid: 0x4fb4ff, horizon: 0xffffff, bg: 0x5cbcff, fog: 0xcdeaff, fogMul: 0.8,
+    hemiSky: 0xf8fcff, hemiGround: 0x7aa4cc, hemiInt: 1.12, sun: 0xffffff, sunInt: 2.3,
+    sunDir: [0.2, 0.75, -0.63], aurora: false,
+  },
+  'BIRCH RUN': {
+    top: 0x2a5a96, mid: 0xe0b070, horizon: 0xffe2a0, bg: 0xcfb078, fog: 0xe0c898, fogMul: 1.0,
+    hemiSky: 0xfff0d0, hemiGround: 0x7a6a48, hemiInt: 0.98, sun: 0xffd890, sunInt: 1.98,
+    sunDir: [0.55, 0.32, -0.77], aurora: false,
+  },
+  'NIGHT SLALOM': {
+    top: 0x040c24, mid: 0x12306a, horizon: 0x4a78b8, bg: 0x0e2450, fog: 0x1c3c70, fogMul: 1.1,
+    hemiSky: 0x9cc0ff, hemiGround: 0x1a2c4c, hemiInt: 0.86, sun: 0xb8d4ff, sunInt: 1.4,
+    sunDir: [-0.4, 0.4, -0.82], aurora: true,
+  },
+  'SKY BRIDGE': {
+    top: 0x3a6ec0, mid: 0xffb98a, horizon: 0xffe4a8, bg: 0xf0b890, fog: 0xffd8a8, fogMul: 0.8,
+    hemiSky: 0xfff0d8, hemiGround: 0xb08a78, hemiInt: 1.08, sun: 0xffd88a, sunInt: 2.1,
+    sunDir: [0.3, 0.42, -0.85], aurora: false,
+  },
+  'CRYSTAL CANYON': {
+    top: 0x1a0f4a, mid: 0x5a3ab0, horizon: 0x7ae0f0, bg: 0x3a2a7c, fog: 0x5a4a98, fogMul: 0.95,
+    hemiSky: 0xd0c0ff, hemiGround: 0x3a2a68, hemiInt: 0.98, sun: 0xe8b8ff, sunInt: 1.7,
+    sunDir: [-0.3, 0.45, -0.84], aurora: false,
+  },
+  'STORM ABYSS': {
+    top: 0x070a1a, mid: 0x1e2a50, horizon: 0x4a6a98, bg: 0x141c38, fog: 0x2a3858, fogMul: 1.05,
+    hemiSky: 0x7a9cd8, hemiGround: 0x1a2240, hemiInt: 0.85, sun: 0x8cd8ff, sunInt: 1.35,
+    sunDir: [0.1, 0.3, -0.95], aurora: false,
+  },
+  'GOLDEN SPIRAL': {
+    top: 0x3a2060, mid: 0xc0602c, horizon: 0xffb840, bg: 0xb86030, fog: 0xe08840, fogMul: 0.96,
+    hemiSky: 0xffc890, hemiGround: 0x6a3a28, hemiInt: 0.98, sun: 0xffa648, sunInt: 2.05,
+    sunDir: [0.55, 0.2, -0.81], aurora: false,
+  },
+  'ZERO-G RINGS': {
+    top: 0x02020e, mid: 0x14106a, horizon: 0x2a6a9a, bg: 0x08083a, fog: 0x14145a, fogMul: 1.0,
+    hemiSky: 0xa0a8ff, hemiGround: 0x1a1a4a, hemiInt: 0.9, sun: 0xb8a0ff, sunInt: 1.5,
+    sunDir: [-0.2, 0.35, -0.91], aurora: true,
+  },
 };
 
 function loadGraphicsMode() {
@@ -665,6 +720,16 @@ class AlpineSurfGame {
               ? '⚡'
               : data.surfTheme === 'AURORA ABYSS'
               ? '🌌'
+              : data.surfTheme === 'SKY BRIDGE'
+              ? '🌉'
+              : data.surfTheme === 'CRYSTAL CANYON'
+              ? '💎'
+              : data.surfTheme === 'STORM ABYSS'
+              ? '⛈️'
+              : data.surfTheme === 'GOLDEN SPIRAL'
+              ? '🌀'
+              : data.surfTheme === 'ZERO-G RINGS'
+              ? '🪐'
               : '☁️';
           const burstCol =
             data.surfTheme === 'LAVA RIFT'
@@ -690,6 +755,18 @@ class AlpineSurfGame {
               ? '🏔️'
               : dTheme === 'CHUTE SLALOM'
               ? '❄️'
+              : dTheme === 'HALFPIPE CANYON'
+              ? '🛹'
+              : dTheme === 'RAIL YARD'
+              ? '🛠️'
+              : dTheme === 'GLACIER MOGULS'
+              ? '🧊'
+              : dTheme === 'MEGA AIRLINE'
+              ? '🚀'
+              : dTheme === 'BIRCH RUN'
+              ? '🍂'
+              : dTheme === 'NIGHT SLALOM'
+              ? '🌙'
               : '🌲';
           this.particles.burst(this.physics.pos, 36, 0xffbe3b, 15);
           this.hud.pushToast(`${dIcon} STAGE ${data.stageNum} · ${dTheme}! +${data.bonus}`, 'gold');

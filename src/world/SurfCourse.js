@@ -7,6 +7,8 @@ import {
   createContactShadowTexture,
   createChasmShaderMaterial,
 } from '../graphics/ProceduralTextures.js';
+import { buildExtraDownhillChunk } from './DownhillChunks.js';
+import { buildExtraSurfChunk } from './SurfChunks.js';
 
 /**
  * Generates and manages map-themed CS-Surf courses:
@@ -346,18 +348,33 @@ export class SurfCourse {
     this.neonShaderMat = createChasmShaderMaterial(1);
     this.lavaShaderMat = createChasmShaderMaterial(2);
     this.auroraShaderMat = createChasmShaderMaterial(3);
+    this.skyBridgeShaderMat = createChasmShaderMaterial(4);
+    this.crystalCanyonShaderMat = createChasmShaderMaterial(5);
+    this.stormAbyssShaderMat = createChasmShaderMaterial(6);
+    this.goldenSpiralShaderMat = createChasmShaderMaterial(7);
+    this.zeroGRingsShaderMat = createChasmShaderMaterial(8);
 
     this._chasmShaderMats = [
       this.cloudShaderMat,
       this.neonShaderMat,
       this.lavaShaderMat,
       this.auroraShaderMat,
+      this.skyBridgeShaderMat,
+      this.crystalCanyonShaderMat,
+      this.stormAbyssShaderMat,
+      this.goldenSpiralShaderMat,
+      this.zeroGRingsShaderMat,
     ];
     this._chasmClassicMats = [
       this.cloudMat,
       this.neonVoidMat,
       this.lavaMat,
       this.auroraVoidMat,
+      this.cloudMat,
+      this.neonVoidMat,
+      this.auroraVoidMat,
+      this.lavaMat,
+      this.neonVoidMat,
     ];
 
     this._enhancedMatConfigs = [
@@ -1012,7 +1029,19 @@ export class SurfCourse {
 
     const trailCorridors = [];
 
-    if (downhillThemeIdx === 0) {
+    if (
+      downhillThemeIdx >= 5 &&
+      buildExtraDownhillChunk(this, ch, {
+        rand,
+        playLen,
+        zPlayEnd,
+        safeStart,
+        curSide,
+        trailCorridors,
+      })
+    ) {
+      // Handled by DownhillChunks.js (5..10)
+    } else if (downhillThemeIdx === 0) {
       // 0: TIMBERLINE GLADES — Dense pine woods + flagged trail + fallen timber logs to grind!
       const mainTrail = [];
       const gateStep = Math.round(44 - diff * 10);
@@ -1518,6 +1547,27 @@ export class SurfCourse {
 
     while (zCur > zStopFilling) {
       const remaining = zCur - zStopFilling;
+
+      if (surfThemeIdx >= 4) {
+        const res = buildExtraSurfChunk(this, ch, {
+          rand,
+          grade,
+          nomY,
+          rampHalfW,
+          rampPeakH,
+          gapScale,
+          sideSpread,
+          zCur,
+          side,
+          zStopFilling,
+        });
+        if (res) {
+          zCur = res.zCur;
+          side = res.side;
+          segIdx++;
+          continue;
+        }
+      }
 
       if (surfThemeIdx === 0) {
         // CLOUD CHASM: Alternating floating surf walls
@@ -2287,6 +2337,68 @@ export class SurfCourse {
         spire.position.set(cx, cy, cz);
         spire.scale.set(3.2, 3.0, 3.2);
         group.add(spire);
+      }
+    } else if (themeIdx >= 4) {
+      // Extended surf chasms (4: Sky Bridge, 5: Crystal Canyon, 6: Storm Abyss, 7: Golden Spiral, 8: Zero-G Rings)
+      const shaderMat = this._chasmShaderMats[themeIdx] || this.auroraShaderMat;
+      const classicMat = this._chasmClassicMats[themeIdx] || this.auroraVoidMat;
+      group.add(
+        this._buildAbyssFloorMesh(
+          zStart + 10,
+          zEnd - 10,
+          grade,
+          48,
+          84,
+          isEnhanced ? shaderMat : classicMat,
+          themeIdx
+        )
+      );
+
+      const propCount = themeIdx === 4 || themeIdx === 7 ? 20 : 16;
+      for (let i = 0; i < propCount; i++) {
+        const s1 = Math.sin(this.runSeed + i * 59.3 + themeIdx * 17.7) * 43758.5453;
+        const r1 = s1 - Math.floor(s1);
+        const s2 = Math.sin(this.runSeed + i * 97.1 + themeIdx * 29.3) * 43758.5453;
+        const r2 = s2 - Math.floor(s2);
+        const cz = zStart - (i / propCount) * spanLen;
+        const side = i % 2 === 0 ? 1 : -1;
+        const cx = this.terrain.getValleyCenterX(cz) + side * (30 + r1 * 34);
+        const cy = cz * grade - 36 - r2 * 12;
+
+        if (themeIdx === 4 || themeIdx === 7) {
+          // Sunlit golden cloudbanks (Sky Bridge / Golden Spiral)
+          const puff = new THREE.Mesh(this.cloudGeo, this.cloudMat);
+          puff.position.set(cx, cy, cz);
+          puff.scale.set(16 + r1 * 18, 4.5 + r2 * 4.5, 14 + r2 * 16);
+          group.add(puff);
+        } else if (themeIdx === 5) {
+          // Glowing alternating magenta/cyan crystal monoliths (Crystal Canyon)
+          const spire = new THREE.Mesh(
+            this.spireGeo,
+            i % 2 === 0 ? this.crystalMat : this.iceCrystalMat
+          );
+          spire.position.set(cx, cy, cz);
+          spire.scale.set(2.5, 3.3, 2.5);
+          spire.rotation.set(r1 * 0.28, r1 * 3.1, side * 0.18);
+          group.add(spire);
+        } else if (themeIdx === 6) {
+          // Jagged storm rock pillars (Storm Abyss)
+          const spire = new THREE.Mesh(this.spireGeo, this.rockMat);
+          spire.position.set(cx, cy - 3, cz);
+          spire.scale.set(3.0, 3.6, 3.0);
+          spire.rotation.y = r2 * Math.PI;
+          group.add(spire);
+        } else {
+          // Floating cosmic prism monoliths (Zero-G Rings)
+          const spire = new THREE.Mesh(
+            this.spireGeo,
+            i % 2 === 0 ? this.steelRailCyanMat : this.steelRailMagentaMat
+          );
+          spire.position.set(cx, cy + 4 + r2 * 10, cz);
+          spire.scale.set(1.6, 2.4, 1.6);
+          spire.rotation.set(r1 * 1.4, r2 * 3.1, r1 * 1.2);
+          group.add(spire);
+        }
       }
     } else {
       // Aurora Abyss: glowing emerald aurora floor 48m below the slope + outer icy crystal monoliths!
