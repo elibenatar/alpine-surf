@@ -3593,7 +3593,7 @@ export class SurfCourse {
             mesh: rock.mesh,
           });
         } else {
-          const tree = this.props.createTree(propKind, scale, r1, r2, isEnhanced);
+          const tree = this.props.createTree(propKind, scale, r1, r2, isEnhanced, isLabyrinth);
           // Validate true returned radius against every trail corridor, ramp/rail & spacing grid
           const treeTrailPad = isLabyrinth ? pad + tree.radius * 0.6 + 0.45 : pad + tree.radius + 1.4;
           if (isInCorridor(x, zOff, treeTrailPad)) continue;

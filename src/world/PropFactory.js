@@ -667,7 +667,7 @@ export class PropFactory {
     }
   }
 
-  createTree(kind = 'tall_spruce', scale = 1, r1 = 0.5, r2 = 0.5, isEnhanced = true) {
+  createTree(kind = 'tall_spruce', scale = 1, r1 = 0.5, r2 = 0.5, isEnhanced = true, highCanopy = false) {
     const group = new THREE.Group();
     const enh = !!isEnhanced;
     const s = Math.max(0.2, scale);
@@ -689,6 +689,7 @@ export class PropFactory {
         const leanZ = (r2 - 0.5) * 0.06;
 
         for (let i = 0; i < this.spruceTiers.length; i++) {
+          if (highCanopy && i === 0) continue;
           const mat = i % 2 === 0 ? this.spruceMat : this.spruceMatDark;
           const isBottom = i === 0;
           const tier = this._makeMesh(this.spruceTiers[i], mat, {
@@ -729,6 +730,7 @@ export class PropFactory {
 
         const yOffsets = [2.25, 4.1, 5.85, 7.55];
         for (let i = 0; i < this.firTiers.length; i++) {
+          if (highCanopy && i === 0) continue;
           const mat = i % 2 === 0 ? this.firMat : this.firMatDark;
           const tier = this._makeMesh(this.firTiers[i], mat, {
             cast: i === 1,
@@ -756,11 +758,13 @@ export class PropFactory {
         p1.rotation.set(0.18, r1 * 3.1, -0.22);
         group.add(p1);
 
-        const p2 = this._makeMesh(this.firPillowGeo, this.snowCrustMat, { enhancedOnly: true, isEnhanced: enh });
-        p2.position.set(-1.15, 3.25, -0.62);
-        p2.scale.setScalar(1.08);
-        p2.rotation.set(-0.2, r2 * 3.4, 0.24);
-        group.add(p2);
+        if (!highCanopy) {
+          const p2 = this._makeMesh(this.firPillowGeo, this.snowCrustMat, { enhancedOnly: true, isEnhanced: enh });
+          p2.position.set(-1.15, 3.25, -0.62);
+          p2.scale.setScalar(1.08);
+          p2.rotation.set(-0.2, r2 * 3.4, 0.24);
+          group.add(p2);
+        }
 
         this._addContactShadow(group, 6.8, s, enh);
         break;
@@ -779,6 +783,7 @@ export class PropFactory {
         const yOffsets = [2.15, 3.95, 5.75, 7.45];
 
         for (let i = 0; i < this.hemlockTiers.length; i++) {
+          if (highCanopy && i === 0) continue;
           const bough = this._makeMesh(this.hemlockTiers[i], this.hemlockMat, {
             cast: i === 1,
             enhancedOnly: i === 0,
