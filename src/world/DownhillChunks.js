@@ -155,25 +155,32 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
         course._addHalfpipeRimMarkers(zStart, ctx.zPlayEnd);
       }
 
+      // Exact chord yaw so long 55-80m superpipe walls, spines & rails stay 100% parallel to the meandering U-pipe!
+      const pipeRot = (z, len) => {
+        const vx0 = T.getValleyCenterX(z);
+        const vx1 = T.getValleyCenterX(z - len);
+        return Math.atan2(-(vx1 - vx0), len);
+      };
+
       // Helper: spawns an INWARD-facing banked superpipe ice wall flush with the sculpted snow trough!
       // side = -1 (LEFT wall) -> 'right_ramp' (sloped face points +X inward!)
       // side = +1 (RIGHT wall) -> 'left_ramp' (sloped face points -X inward!)
       const addPipeWall = (z, side, {
-        length = 68,
-        wallOffset = 21.0,
-        halfWidth = 9.8,
+        length = 64,
+        wallOffset = 22.0,
+        halfWidth = 10.0,
         peakHeight = 10.8,
         lipLift = 1.15,
         ringFracs = [0.68],
       } = {}) => {
         const vx = T.getValleyCenterX(z);
         const x = vx + side * wallOffset;
-        const rot = rotAt(course, z);
+        const rot = pipeRot(z, length);
         const toeX = vx + side * (wallOffset - halfWidth);
         const toeY = T.getHeight(toeX, z);
         const wallY = T.getHeight(x, z);
         // Anchor the inner ramp toe cleanly at the snow floor while keeping the full ice wall proud of the snow bank
-        const elevOffset = (toeY - wallY) + 0.12;
+        const elevOffset = (toeY - wallY) + 0.05;
         const endZ = z - length;
 
         if (!placed.free(z, endZ, x, halfWidth, 18)) return false;
@@ -211,15 +218,14 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
       while (d <= playLen - 115) {
         const z = zStart - d;
         const vx = T.getValleyCenterX(z);
-        const rot = rotAt(course, z);
         const pattern = secIdx % 3;
 
         if (pattern === 0) {
           // SETPIECE A: Twin Superpipe Corridor (paired inward walls + dual lip rings + optional center spine!)
-          const len = 66 + Math.floor(rand(d + 7) * 14);
-          const peak = 10.8 + rand(d + 11) * 1.6;
-          addPipeWall(z, -1, { length: len, peakHeight: peak, lipLift: 1.1, ringFracs: [0.42, 0.84] });
-          addPipeWall(z - 8, 1, { length: len, peakHeight: peak, lipLift: 1.1, ringFracs: [0.56, 0.90] });
+          const len = 62 + Math.floor(rand(d + 7) * 12);
+          const peak = 10.6 + rand(d + 11) * 1.4;
+          addPipeWall(z, -1, { length: len, peakHeight: peak, lipLift: 1.15, ringFracs: [0.42, 0.84] });
+          addPipeWall(z - 8, 1, { length: len, peakHeight: peak, lipLift: 1.15, ringFracs: [0.56, 0.90] });
 
           // Every other twin corridor adds a sleek centerline spine wedge for wall-to-spine transfers!
           if ((secIdx % 6) === 0 && placed.free(z - 18, z - 56, vx, 5.5, 16)) {
@@ -233,7 +239,7 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
               halfWidth: 5.2,
               peakHeight: 4.1,
               elevOffset: -0.3,
-              rotY: rotAt(course, spineZ),
+              rotY: pipeRot(spineZ, 34),
               lipLift: 0.75,
             });
             placed.add(spineZ, spineZ - 34, spineX, 5.2);
@@ -241,10 +247,10 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
           d += len + 48;
         } else if (pattern === 1) {
           // SETPIECE B: Staggered S-Wall Flow + Centerline Hip Transfer Kicker
-          const len1 = 56 + Math.floor(rand(d + 13) * 12);
+          const len1 = 54 + Math.floor(rand(d + 13) * 10);
           addPipeWall(z, leadSide, {
             length: len1,
-            peakHeight: 11.4,
+            peakHeight: 11.2,
             lipLift: 1.2,
             ringFracs: [0.55, 0.88],
           });
@@ -256,7 +262,7 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
             length: 22,
             halfWidth: 6.8,
             peakHeight: 6.2,
-            rot: rotAt(course, kickZ) - leadSide * 0.08,
+            rot: pipeRot(kickZ, 22) - leadSide * 0.08,
             rings: 2,
             ringY: 10.4,
           }, 26);
@@ -264,10 +270,10 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
           // Catch wall on the opposite side downstream!
           const wall2Z = z - len1 - 14;
           if (d + len1 + 78 <= playLen - 55) {
-            const len2 = 54 + Math.floor(rand(d + 23) * 12);
+            const len2 = 52 + Math.floor(rand(d + 23) * 10);
             addPipeWall(wall2Z, -leadSide, {
               length: len2,
-              peakHeight: 11.4,
+              peakHeight: 11.2,
               lipLift: 1.2,
               ringFracs: [0.55, 0.88],
             });
@@ -278,11 +284,11 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
           leadSide *= -1;
         } else {
           // SETPIECE C: Banked Wall + Coping / Spine Steel Rail Choice
-          const wallLen = 58 + Math.floor(rand(d + 31) * 12);
+          const wallLen = 56 + Math.floor(rand(d + 31) * 10);
           addPipeWall(z, leadSide, {
             length: wallLen,
-            peakHeight: 11.0,
-            lipLift: 1.05,
+            peakHeight: 10.8,
+            lipLift: 1.1,
             ringFracs: [0.64],
           });
 
@@ -302,7 +308,7 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
             z: railZ,
             length: railLen,
             height: railOnDeck ? 1.35 : 1.2,
-            rotY: rotAt(course, railZ),
+            rotY: pipeRot(railZ, railLen),
           }, 4.0, 24);
 
           leadSide *= -1;
