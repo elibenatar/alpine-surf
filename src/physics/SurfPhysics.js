@@ -576,7 +576,7 @@ export class SurfPhysics {
       this.strafeSync = Math.min(1, this.strafeSync + dt * 4.0);
       // Store A/D balance input in carveLean (used by RiderMesh for upper-body counter-balance sway!)
       this.carveLean += (strafeInput * 0.75 - this.carveLean) * Math.min(1, dt * 10);
-      this.tuckAmount += (0 - this.tuckAmount) * Math.min(1, dt * 10);
+      this.tuckAmount += ((input.tuck ? 0.85 : 0) - this.tuckAmount) * Math.min(1, dt * 10);
     } else if (this.state === 'GROUND') {
       this._stepGround(dt, input, strafeInput, fwdX, fwdZ, rightX, rightZ, onKicker);
       this.pos.addScaledVector(this.vel, dt);
@@ -618,7 +618,17 @@ export class SurfPhysics {
         }
         const targetLean = -this.surfFaceSide * 0.85;
         this.carveLean += (targetLean - this.carveLean) * Math.min(1, dt * 11);
-        this.tuckAmount += (0.25 - this.tuckAmount) * Math.min(1, dt * 8);
+        const surfTuck = Boolean(input.tuck);
+        if (surfTuck) {
+          const sLen = this.vel.length();
+          if (sLen > 1.0) {
+            const sBoost = 9.0 * this.profile.tuckBonus * dt;
+            this.vel.x += (this.vel.x / sLen) * sBoost;
+            this.vel.y += (this.vel.y / sLen) * sBoost * 0.4;
+            this.vel.z += (this.vel.z / sLen) * sBoost;
+          }
+        }
+        this.tuckAmount += ((surfTuck ? 1.0 : 0.25) - this.tuckAmount) * Math.min(1, dt * 9);
       } else {
         // Pure airborne tricks (W/S flips, Shift/RMB grabs, spins)
         this._stepAirTricks(dt, input, strafeInput, actualYawRate);
@@ -980,8 +990,15 @@ export class SurfPhysics {
 
     // Low-end snow acceleration curve: scales smoothly with linear difficulty so Stage 1 feels approachable
     // and deeper stages ramp into blistering high-speed downhill runs!
+    const isShiftTuck = Boolean(input.tuck);
+    const isTucking = Boolean(input.forward || isShiftTuck);
     const dynGroove = SURF_PHYSICS.GROOVE_SPEED - 2.0 + this.difficulty * 7.0;
-    const dynMaxSnow = SURF_PHYSICS.MAX_SNOW_SPEED - 3.0 + this.difficulty * 10.0 + (this.boostTimer > 0 ? this.boostStrength * 0.7 : 0);
+    const dynMaxSnow =
+      SURF_PHYSICS.MAX_SNOW_SPEED -
+      3.0 +
+      this.difficulty * 10.0 +
+      (this.boostTimer > 0 ? this.boostStrength * 0.7 : 0) +
+      (isShiftTuck ? 8.5 : 0);
     const curSnowSpd = this.vel.length();
     if (!this.onStartDeck && !input.back && curSnowSpd < dynGroove) {
       const deficit = 1 - curSnowSpd / dynGroove;
@@ -994,8 +1011,8 @@ export class SurfPhysics {
     if (this.onStartDeck) {
       this.vel.z -= 7.0 * dt;
       if (this.vel.z < -23) this.vel.z = -23;
-    } else if (input.forward) {
-      const boost = SURF_PHYSICS.TUCK_BOOST * this.profile.tuckBonus;
+    } else if (isTucking) {
+      const boost = SURF_PHYSICS.TUCK_BOOST * this.profile.tuckBonus * (isShiftTuck ? 1.15 : 1.0);
       this.vel.x += fwdX * boost * dt;
       this.vel.z += fwdZ * boost * dt;
     } else if (input.back && !onKicker) {
@@ -1019,7 +1036,8 @@ export class SurfPhysics {
     const spd = this.vel.length();
     if (spd > 18) {
       const dragScale = Math.min(1, (spd - 18) / 18);
-      const drag = SURF_PHYSICS.SNOW_BASE_DRAG * spd * dragScale * dt;
+      const tuckAeroMul = isShiftTuck ? 0.58 : 1.0;
+      const drag = SURF_PHYSICS.SNOW_BASE_DRAG * spd * dragScale * tuckAeroMul * dt;
       this.vel.multiplyScalar(Math.max(0, 1 - drag));
     }
     if (spd > dynMaxSnow && !onKicker) {
@@ -1029,8 +1047,8 @@ export class SurfPhysics {
     this.strafeSync = Math.max(0, this.strafeSync - dt * 4.0);
     const targetLean = strafeInput * 0.78;
     this.carveLean += (targetLean - this.carveLean) * Math.min(1, dt * 11);
-    const targetTuck = input.forward ? 1.0 : input.back ? -0.35 : 0.0;
-    this.tuckAmount += (targetTuck - this.tuckAmount) * Math.min(1, dt * 9);
+    const targetTuck = isTucking ? 1.0 : input.back ? -0.35 : 0.0;
+    this.tuckAmount += (targetTuck - this.tuckAmount) * Math.min(1, dt * 10);
   }
 
   _finishGrind(addExitPop) {

@@ -180,6 +180,7 @@ class AlpineSurfGame {
       jump: false,
       jumpPressed: false,
       grab: false,
+      tuck: false,
       mouseDeltaX: 0,
       mouseDrag: false,
       pointerLocked: false,
@@ -2664,6 +2665,7 @@ class AlpineSurfGame {
         this.keys.has('KeyF') ||
         this.mouseButtons.has(2) ||
         this.touch.grabHeld,
+      tuck: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
       mouseDeltaX: this.mouseDeltaX,
       mouseDrag: this.mouseButtons.has(0),
       pointerLocked: this.pointerLocked,
@@ -2940,6 +2942,7 @@ class AlpineSurfGame {
         subInput.turnRight = input.turnRight;
         subInput.jump = input.jump;
         subInput.grab = input.grab;
+        subInput.tuck = input.tuck;
         subInput.mouseDeltaX = perStepMouse;
         subInput.mouseDrag = input.mouseDrag;
         subInput.pointerLocked = input.pointerLocked;

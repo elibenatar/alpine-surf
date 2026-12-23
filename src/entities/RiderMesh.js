@@ -422,7 +422,8 @@ export class RiderMesh {
     const { body, torsoGroup, armL, armR, skiL, skiR, boardGroup, headGroup } = this.parts;
 
     const grindCrouch = isGrinding ? 0.18 + Math.sin(this._grindTime * 11) * 0.025 : 0;
-    const crouch = physics.crouchBounce * 0.22 + (physics.isGrabbing ? 0.26 : 0) + grindCrouch;
+    const tuckCrouch = Math.max(0, physics.tuckAmount || 0) * 0.24;
+    const crouch = physics.crouchBounce * 0.22 + (physics.isGrabbing ? 0.26 : 0) + grindCrouch + tuckCrouch;
     body.position.y = -crouch;
 
     // Dynamic balance wobble + player A/D counter-balance sway on upper torso during rail grinds
