@@ -1,5 +1,12 @@
 import * as THREE from 'three';
 import { WORLD, MAPS, GAUNTLET_CHUNKS } from '../config.js';
+import {
+  createRockMaps,
+  createBarkMaps,
+  createBrushedMetalMaps,
+  createContactShadowTexture,
+  createChasmShaderMaterial,
+} from '../graphics/ProceduralTextures.js';
 
 /**
  * Generates and manages map-themed CS-Surf courses:
@@ -38,6 +45,12 @@ export class SurfCourse {
     this.patternIndex = 0;
     this.patternBag = [];
     this.runSeed = Math.random() * 10000;
+    this.graphicsMode = 'enhanced';
+
+    // Reusable scratch vectors for slope-aligning contact shadows (zero per-prop allocs)
+    this._upVec = new THREE.Vector3(0, 1, 0);
+    this._tmpNormal = new THREE.Vector3();
+    this._tmpQuat = new THREE.Quaternion();
 
     this._initMaterials();
     this._initSharedGeometries();
@@ -57,6 +70,42 @@ export class SurfCourse {
 
   setChunkLock(lock) {
     this.chunkLock = lock || null;
+  }
+
+  setGraphicsMode(mode) {
+    const nextMode = mode === 'classic' ? 'classic' : 'enhanced';
+    this.graphicsMode = nextMode;
+    const isEnhanced = nextMode === 'enhanced';
+
+    this._applyGraphicsModeMaterials();
+    this._updatePineAltColor();
+
+    // Update live abyss chasm floor meshes and boulder AO shadow discs immediately
+    for (let i = 0; i < this.decorations.length; i++) {
+      const dec = this.decorations[i];
+      dec.mesh.traverse((c) => {
+        if (c.userData && typeof c.userData.abyssThemeIdx === 'number') {
+          const idx = c.userData.abyssThemeIdx;
+          if (idx === 0) {
+            c.visible = isEnhanced;
+          }
+          c.material = isEnhanced ? this._chasmShaderMats[idx] : this._chasmClassicMats[idx];
+        }
+        if (c.userData && c.userData.isContactShadow) {
+          c.visible = isEnhanced;
+        }
+      });
+    }
+
+    // Update live pine tree extra tiers and grounded contact shadows immediately
+    for (let i = 0; i < this.obstacles.length; i++) {
+      const obs = this.obstacles[i];
+      obs.mesh.traverse((c) => {
+        if (c.userData && (c.userData.isContactShadow || c.userData.enhancedOnly)) {
+          c.visible = isEnhanced;
+        }
+      });
+    }
   }
 
   _buildSurfTexture(rc) {
@@ -160,8 +209,10 @@ export class SurfCourse {
     });
 
     // Obstacle materials (updated dynamically per biome)
+    this._basePineHex = 0x1d4d3e;
     this.trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3426, roughness: 0.9 });
     this.pineMat = new THREE.MeshStandardMaterial({ color: 0x1d4d3e, roughness: 0.82, flatShading: true });
+    this.pineMatAlt = new THREE.MeshStandardMaterial({ color: 0x153d31, roughness: 0.85, flatShading: true });
     this.pineSnowMat = new THREE.MeshStandardMaterial({ color: 0xeef7ff, roughness: 0.72, flatShading: true });
     this.rockMat = new THREE.MeshStandardMaterial({ color: 0x5c6b7c, roughness: 0.88, flatShading: true });
     this.crystalMat = new THREE.MeshStandardMaterial({
@@ -274,6 +325,82 @@ export class SurfCourse {
       roughness: 0.88,
       flatShading: true,
     });
+
+    // Procedural PBR surface maps & animated chasm GLSL shaders ('enhanced' mode)
+    this._rockMaps = createRockMaps();
+    this._barkMaps = createBarkMaps();
+    this._metalMaps = createBrushedMetalMaps();
+
+    this.contactShadowTex = createContactShadowTexture();
+    this.contactShadowMat = new THREE.MeshBasicMaterial({
+      map: this.contactShadowTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+
+    this.cloudShaderMat = createChasmShaderMaterial(0);
+    this.neonShaderMat = createChasmShaderMaterial(1);
+    this.lavaShaderMat = createChasmShaderMaterial(2);
+    this.auroraShaderMat = createChasmShaderMaterial(3);
+
+    this._chasmShaderMats = [
+      this.cloudShaderMat,
+      this.neonShaderMat,
+      this.lavaShaderMat,
+      this.auroraShaderMat,
+    ];
+    this._chasmClassicMats = [
+      this.cloudMat,
+      this.neonVoidMat,
+      this.lavaMat,
+      this.auroraVoidMat,
+    ];
+
+    this._enhancedMatConfigs = [
+      { mat: this.steelRailMat, maps: this._metalMaps, classic: { roughness: 0.22, metalness: 0.72 }, enhanced: { roughness: 0.88, metalness: 0.82, bumpScale: 0.06 } },
+      { mat: this.steelRailCyanMat, maps: this._metalMaps, classic: { roughness: 0.22, metalness: 0.72 }, enhanced: { roughness: 0.88, metalness: 0.82, bumpScale: 0.06 } },
+      { mat: this.steelRailMagentaMat, maps: this._metalMaps, classic: { roughness: 0.22, metalness: 0.72 }, enhanced: { roughness: 0.88, metalness: 0.82, bumpScale: 0.06 } },
+      { mat: this.steelRailMintMat, maps: this._metalMaps, classic: { roughness: 0.22, metalness: 0.72 }, enhanced: { roughness: 0.88, metalness: 0.82, bumpScale: 0.06 } },
+      { mat: this.steelPostMat, maps: this._metalMaps, classic: { roughness: 0.55, metalness: 0.6 }, enhanced: { roughness: 1.0, metalness: 0.7, bumpScale: 0.06 } },
+      { mat: this.boxDeckMat, maps: this._metalMaps, classic: { roughness: 0.28, metalness: 0.35 }, enhanced: { roughness: 0.95, metalness: 0.45, bumpScale: 0.06 } },
+      { mat: this.logBarkMat, maps: this._barkMaps, classic: { roughness: 0.88, metalness: 0.0 }, enhanced: { roughness: 1.0, metalness: 0.0, bumpScale: 0.14 } },
+      { mat: this.trunkMat, maps: this._barkMaps, classic: { roughness: 0.9, metalness: 0.0 }, enhanced: { roughness: 1.0, metalness: 0.0, bumpScale: 0.14 } },
+      { mat: this.rockMat, maps: this._rockMaps, classic: { roughness: 0.88, metalness: 0.0 }, enhanced: { roughness: 1.0, metalness: 0.0, bumpScale: 0.18 } },
+    ];
+
+    this._applyGraphicsModeMaterials();
+  }
+
+  _applyGraphicsModeMaterials() {
+    const isEnhanced = this.graphicsMode === 'enhanced';
+    for (const cfg of this._enhancedMatConfigs) {
+      const m = cfg.mat;
+      if (isEnhanced) {
+        m.bumpMap = cfg.maps.bumpMap;
+        m.roughnessMap = cfg.maps.roughnessMap;
+        m.bumpScale = cfg.enhanced.bumpScale;
+        m.roughness = cfg.enhanced.roughness;
+        m.metalness = cfg.enhanced.metalness;
+      } else {
+        m.bumpMap = null;
+        m.roughnessMap = null;
+        m.bumpScale = 0;
+        m.roughness = cfg.classic.roughness;
+        m.metalness = cfg.classic.metalness;
+      }
+      m.needsUpdate = true;
+    }
+  }
+
+  _updatePineAltColor() {
+    this.pineMatAlt.color.setHex(this._basePineHex);
+    if (this.graphicsMode === 'enhanced') {
+      this.pineMatAlt.color.multiplyScalar(0.8);
+    }
   }
 
   _applyMapMaterials() {
@@ -298,32 +425,41 @@ export class SurfCourse {
     this.pineSnowMat.color.setHex(this.map.terrainColors.bright);
 
     if (this.map.obstacleTheme === 'canyon') {
-      this.pineMat.color.setHex(0x3a4a2e);
+      this._basePineHex = 0x3a4a2e;
+      this.pineMat.color.setHex(this._basePineHex);
       this.kickerLipMat.color.setHex(0xffd166);
       this.kickerLipMat.emissive.setHex(0xff8800);
     } else if (this.map.obstacleTheme === 'arctic') {
-      this.pineMat.color.setHex(0x13424a);
+      this._basePineHex = 0x13424a;
+      this.pineMat.color.setHex(this._basePineHex);
       this.kickerLipMat.color.setHex(0x4dffb8);
       this.kickerLipMat.emissive.setHex(0x16b87c);
     } else if (this.map.obstacleTheme === 'crystal') {
-      this.pineMat.color.setHex(0x2d1a54);
+      this._basePineHex = 0x2d1a54;
+      this.pineMat.color.setHex(this._basePineHex);
       this.kickerLipMat.color.setHex(0xff4fd8);
       this.kickerLipMat.emissive.setHex(0xc81ea8);
     } else {
-      this.pineMat.color.setHex(0x1d4d3e);
+      this._basePineHex = 0x1d4d3e;
+      this.pineMat.color.setHex(this._basePineHex);
       this.kickerLipMat.color.setHex(0xff8c2b);
       this.kickerLipMat.emissive.setHex(0xff6200);
     }
+    this._updatePineAltColor();
   }
 
   _initSharedGeometries() {
     this.ringGeo = new THREE.TorusGeometry(4.6, 0.32, 10, 28);
     this.trunkGeo = new THREE.CylinderGeometry(0.32, 0.62, 5.4, 6);
+    this.cone0Geo = new THREE.ConeGeometry(3.05, 3.7, 8);
     this.cone1Geo = new THREE.ConeGeometry(2.6, 4.4, 7);
     this.cone2Geo = new THREE.ConeGeometry(2.05, 3.8, 7);
     this.cone3Geo = new THREE.ConeGeometry(1.35, 3.0, 7);
     this.rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
     this.spireGeo = new THREE.ConeGeometry(1.4, 9.5, 5);
+    this.cloudGeo = new THREE.DodecahedronGeometry(1.0, 1);
+    this.shadowDiscGeo = new THREE.PlaneGeometry(1, 1);
+    this.shadowDiscGeo.rotateX(-Math.PI / 2);
   }
 
   reset() {
@@ -415,11 +551,14 @@ export class SurfCourse {
     return (
       geo === this.ringGeo ||
       geo === this.trunkGeo ||
+      geo === this.cone0Geo ||
       geo === this.cone1Geo ||
       geo === this.cone2Geo ||
       geo === this.cone3Geo ||
       geo === this.rockGeo ||
-      geo === this.spireGeo
+      geo === this.spireGeo ||
+      geo === this.cloudGeo ||
+      geo === this.shadowDiscGeo
     );
   }
 
@@ -783,6 +922,15 @@ export class SurfCourse {
       ring.mesh.rotation.z += dt * (ring.collected ? 6.5 : 1.5);
       if (ring.collected) {
         ring.mesh.scale.multiplyScalar(1 + dt * 2.8);
+      }
+    }
+
+    if (this.graphicsMode === 'enhanced' && this._chasmShaderMats) {
+      for (let i = 0; i < this._chasmShaderMats.length; i++) {
+        const sm = this._chasmShaderMats[i];
+        if (sm && sm.uniforms && sm.uniforms.uTime) {
+          sm.uniforms.uTime.value += dt;
+        }
       }
     }
 
@@ -1680,6 +1828,7 @@ export class SurfCourse {
       const halfW = meta.width * 0.5;
       const deckThick = shape === 'battleship' ? 0.55 : 0.48;
       const positions = [];
+      const uvs = [];
       const indices = [];
 
       for (let i = 0; i < points.length; i++) {
@@ -1692,12 +1841,14 @@ export class SurfCourse {
         // Horizontal right vector perpendicular to local tangent
         const rx = -tz / tLen;
         const rz = tx / tLen;
+        const vCoord = (i / Math.max(1, points.length - 1)) * (length / 4.0);
 
         // 4 cross-section vertices per slice (top-L, top-R, bot-L, bot-R)
         positions.push(p.x - rx * halfW, p.y, p.z - rz * halfW);
         positions.push(p.x + rx * halfW, p.y, p.z + rz * halfW);
         positions.push(p.x - rx * halfW, p.y - deckThick, p.z - rz * halfW);
         positions.push(p.x + rx * halfW, p.y - deckThick, p.z + rz * halfW);
+        uvs.push(0, vCoord, 1, vCoord, 0, vCoord, 1, vCoord);
 
         if (i > 0) {
           const b = (i - 1) * 4;
@@ -1712,6 +1863,7 @@ export class SurfCourse {
       }
       const deckGeo = new THREE.BufferGeometry();
       deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       deckGeo.setIndex(indices);
       deckGeo.computeVertexNormals();
       const deckMesh = new THREE.Mesh(deckGeo, this.boxDeckMat);
@@ -2011,17 +2163,22 @@ export class SurfCourse {
    * - 1: Neon Void (glowing synthwave plasma energy sheet & suspended crystal monoliths)
    * - 2: Volcanic Rift (glowing molten lava riverbed & rising ember spires)
    */
-  _buildAbyssFloorMesh(zStart, zEnd, grade, depthBelow, halfWidth, mat) {
-    const segs = 24;
+  _buildAbyssFloorMesh(zStart, zEnd, grade, depthBelow, halfWidth, mat, themeIdx = -1) {
+    const segs = 32;
     const positions = [];
+    const uvs = [];
     const indices = [];
+    const spanZ = Math.max(1, zStart - zEnd);
+    const uvScaleZ = spanZ / (halfWidth * 2);
     for (let i = 0; i <= segs; i++) {
       const t = i / segs;
-      const z = zStart - t * (zStart - zEnd);
+      const z = zStart - t * spanZ;
       const cx = this.terrain.getValleyCenterX(z);
       const y = z * grade - depthBelow;
       positions.push(cx - halfWidth, y, z);
       positions.push(cx + halfWidth, y, z);
+      uvs.push(0, t * uvScaleZ);
+      uvs.push(1, t * uvScaleZ);
       if (i > 0) {
         const a = (i - 1) * 2;
         const b = a + 1;
@@ -2032,18 +2189,36 @@ export class SurfCourse {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
-    return new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    if (themeIdx >= 0) {
+      mesh.userData.abyssThemeIdx = themeIdx;
+    }
+    return mesh;
   }
 
   _addAbyssBackdrop(zStart, zEnd, themeIdx, grade) {
     const group = new THREE.Group();
     const spanLen = zStart - zEnd;
+    const isEnhanced = this.graphicsMode === 'enhanced';
 
     if (themeIdx === 0) {
+      // Animated sunlit cloud sea floor 48m below ramps ('enhanced' mode only; safely clear of all ramps)
+      const cloudFloor = this._buildAbyssFloorMesh(
+        zStart + 10,
+        zEnd - 10,
+        grade,
+        48,
+        88,
+        isEnhanced ? this.cloudShaderMat : this.cloudMat,
+        0
+      );
+      cloudFloor.visible = isEnhanced;
+      group.add(cloudFloor);
+
       // Sea of sunlit low-poly alpine cloudbanks floating 32-48m below the ramps
-      const cloudGeo = new THREE.DodecahedronGeometry(1.0, 1);
       for (let i = 0; i < 24; i++) {
         const s1 = Math.sin(this.runSeed + i * 37.1) * 43758.5453;
         const r1 = s1 - Math.floor(s1);
@@ -2053,14 +2228,24 @@ export class SurfCourse {
         const cx = this.terrain.getValleyCenterX(cz) + (r1 - 0.5) * 115;
         const cy = cz * grade - 34 - r2 * 16;
 
-        const puff = new THREE.Mesh(cloudGeo, this.cloudMat);
+        const puff = new THREE.Mesh(this.cloudGeo, this.cloudMat);
         puff.position.set(cx, cy, cz);
         puff.scale.set(16 + r1 * 18, 5 + r2 * 4.5, 14 + r2 * 16);
         group.add(puff);
       }
     } else if (themeIdx === 1) {
       // Glowing Neon Plasma Abyss ribbon following the valley floor 48m below the slope!
-      group.add(this._buildAbyssFloorMesh(zStart + 10, zEnd - 10, grade, 48, 78, this.neonVoidMat));
+      group.add(
+        this._buildAbyssFloorMesh(
+          zStart + 10,
+          zEnd - 10,
+          grade,
+          48,
+          78,
+          isEnhanced ? this.neonShaderMat : this.neonVoidMat,
+          1
+        )
+      );
 
       for (let i = 0; i < 16; i++) {
         const s1 = Math.sin(this.runSeed + i * 53.7) * 43758.5453;
@@ -2078,7 +2263,17 @@ export class SurfCourse {
       }
     } else if (themeIdx === 2) {
       // Molten Lava Rift glowing 48m below the slope + outer volcanic spires
-      group.add(this._buildAbyssFloorMesh(zStart + 10, zEnd - 10, grade, 48, 78, this.lavaMat));
+      group.add(
+        this._buildAbyssFloorMesh(
+          zStart + 10,
+          zEnd - 10,
+          grade,
+          48,
+          78,
+          isEnhanced ? this.lavaShaderMat : this.lavaMat,
+          2
+        )
+      );
 
       for (let i = 0; i < 14; i++) {
         const s1 = Math.sin(this.runSeed + i * 73.1) * 43758.5453;
@@ -2095,7 +2290,17 @@ export class SurfCourse {
       }
     } else {
       // Aurora Abyss: glowing emerald aurora floor 48m below the slope + outer icy crystal monoliths!
-      group.add(this._buildAbyssFloorMesh(zStart + 10, zEnd - 10, grade, 48, 78, this.auroraVoidMat));
+      group.add(
+        this._buildAbyssFloorMesh(
+          zStart + 10,
+          zEnd - 10,
+          grade,
+          48,
+          78,
+          isEnhanced ? this.auroraShaderMat : this.auroraVoidMat,
+          3
+        )
+      );
 
       for (let i = 0; i < 18; i++) {
         const s1 = Math.sin(this.runSeed + i * 61.9) * 43758.5453;
@@ -2359,6 +2564,10 @@ export class SurfCourse {
           mesh.receiveShadow = true;
           this.scene.add(mesh);
 
+          if (this.graphicsMode === 'enhanced') {
+            this._addContactShadow(x, y, zOff, scale * 1.45);
+          }
+
           this.obstacles.push({
             type: 'rock',
             x,
@@ -2369,7 +2578,8 @@ export class SurfCourse {
             mesh,
           });
         } else {
-          const tree = this._createPineTree(0.95 + r1 * 0.85);
+          const treeScale = 0.95 + r1 * 0.85;
+          const tree = this._createPineTree(treeScale, x, zOff);
           tree.position.set(x, y - 1.15, zOff);
           this.scene.add(tree);
 
@@ -2379,7 +2589,7 @@ export class SurfCourse {
             y,
             z: zOff,
             radius: 0.95,
-            height: 7.5 * (0.95 + r1 * 0.85),
+            height: 7.5 * treeScale,
             mesh: tree,
           });
         }
@@ -3372,6 +3582,10 @@ export class SurfCourse {
           mesh.receiveShadow = true;
           this.scene.add(mesh);
 
+          if (this.graphicsMode === 'enhanced') {
+            this._addContactShadow(x, y, zOff, scale * 1.4);
+          }
+
           this.obstacles.push({
             type: 'rock',
             x,
@@ -3382,7 +3596,8 @@ export class SurfCourse {
             mesh,
           });
         } else {
-          const tree = this._createPineTree(0.85 + r1 * 0.65);
+          const treeScale = 0.85 + r1 * 0.65;
+          const tree = this._createPineTree(treeScale, x, zOff);
           tree.position.set(x, y - 1.15, zOff);
           this.scene.add(tree);
 
@@ -3392,7 +3607,7 @@ export class SurfCourse {
             y,
             z: zOff,
             radius: 0.95,
-            height: 7.5 * (0.85 + r1 * 0.65),
+            height: 7.5 * treeScale,
             mesh: tree,
           });
         }
@@ -3454,28 +3669,74 @@ export class SurfCourse {
     return false;
   }
 
-  _createPineTree(scale) {
+  _computeSlopeQuat(x, z) {
+    const eps = 1.2;
+    const hx0 = this.terrain.getHeight(x - eps, z);
+    const hx1 = this.terrain.getHeight(x + eps, z);
+    const hz0 = this.terrain.getHeight(x, z - eps);
+    const hz1 = this.terrain.getHeight(x, z + eps);
+    this._tmpNormal.set(hx0 - hx1, eps * 2, hz0 - hz1).normalize();
+    return this._tmpQuat.setFromUnitVectors(this._upVec, this._tmpNormal);
+  }
+
+  _addContactShadow(x, y, z, radius) {
+    const disc = new THREE.Mesh(this.shadowDiscGeo, this.contactShadowMat);
+    disc.position.set(x, y + 0.08, z);
+    disc.quaternion.copy(this._computeSlopeQuat(x, z));
+    const diam = radius * 2;
+    disc.scale.set(diam, 1, diam);
+    disc.userData.isContactShadow = true;
+    disc.visible = this.graphicsMode === 'enhanced';
+    this.scene.add(disc);
+    this.decorations.push({ z, mesh: disc });
+    return disc;
+  }
+
+  _createPineTree(scale, x = null, z = null) {
     const group = new THREE.Group();
+    const isEnhanced = this.graphicsMode === 'enhanced';
 
     const trunk = new THREE.Mesh(this.trunkGeo, this.trunkMat);
     trunk.position.y = 0.7;
     trunk.castShadow = true;
     group.add(trunk);
 
+    // Richer lower evergreen tier visible in 'enhanced' mode for a 4-cone staggered silhouette
+    const c0 = new THREE.Mesh(this.cone0Geo, this.pineMatAlt);
+    c0.position.set(0.06, 2.65, -0.05);
+    c0.rotation.y = 0.42;
+    c0.castShadow = true;
+    c0.userData.enhancedOnly = true;
+    c0.visible = isEnhanced;
+    group.add(c0);
+
     const c1 = new THREE.Mesh(this.cone1Geo, this.pineMat);
     c1.position.y = 4.0;
     c1.castShadow = true;
     group.add(c1);
 
-    const c2 = new THREE.Mesh(this.cone2Geo, this.pineMat);
+    const c2 = new THREE.Mesh(this.cone2Geo, this.pineMatAlt);
     c2.position.y = 6.2;
+    c2.rotation.y = 0.78;
     c2.castShadow = true;
     group.add(c2);
 
     const c3 = new THREE.Mesh(this.cone3Geo, this.pineSnowMat);
     c3.position.y = 8.1;
+    c3.rotation.y = 0.25;
     c3.castShadow = true;
     group.add(c3);
+
+    // Grounded cool-blue radial AO contact shadow resting cleanly at snow level (terrainY + 0.07)
+    const shadow = new THREE.Mesh(this.shadowDiscGeo, this.contactShadowMat);
+    shadow.position.y = 1.22 / Math.max(0.25, scale);
+    if (x !== null && z !== null) {
+      shadow.quaternion.copy(this._computeSlopeQuat(x, z));
+    }
+    shadow.scale.set(6.0, 1, 6.0);
+    shadow.userData.isContactShadow = true;
+    shadow.visible = isEnhanced;
+    group.add(shadow);
 
     group.scale.setScalar(scale);
     return group;

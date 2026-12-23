@@ -5,12 +5,14 @@ const STORAGE_KEY = 'alpine_surf_records_v1';
 export class HUD {
   constructor() {
     this.currentMapId = 'glacier';
+    this.graphicsMode = 'enhanced';
     this.el = {
       hud: document.getElementById('hud'),
       menuOverlay: document.getElementById('menu-overlay'),
       pauseOverlay: document.getElementById('pause-overlay'),
       crashOverlay: document.getElementById('crash-overlay'),
       speedVignette: document.getElementById('speed-vignette'),
+      speedLines: document.getElementById('speed-lines'),
 
       score: document.getElementById('hud-score'),
       best: document.getElementById('hud-best'),
@@ -52,6 +54,7 @@ export class HUD {
       menuTopSpeed: document.getElementById('menu-top-speed'),
       btnRiderSnowboard: document.getElementById('btn-rider-snowboard'),
       btnRiderSkier: document.getElementById('btn-rider-skier'),
+      btnGraphicsToggle: document.getElementById('btn-graphics-toggle'),
       btnSoundToggle: document.getElementById('btn-sound-toggle'),
 
       crashReason: document.getElementById('crash-reason'),
@@ -141,6 +144,27 @@ export class HUD {
     this.el.btnSoundToggle.textContent = enabled ? '🔊 AUDIO ON' : '🔇 AUDIO OFF';
   }
 
+  setGraphicsMode(mode) {
+    const normalized = mode === 'classic' ? 'classic' : 'enhanced';
+    const isEnhanced = normalized === 'enhanced';
+    this.graphicsMode = normalized;
+
+    if (this.el.btnGraphicsToggle) {
+      this.el.btnGraphicsToggle.textContent = isEnhanced ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX';
+      this.el.btnGraphicsToggle.classList.toggle('is-enhanced', isEnhanced);
+    }
+    if (this.el.speedLines) {
+      this.el.speedLines.classList.toggle('enhanced', isEnhanced);
+      if (!isEnhanced) this.el.speedLines.style.opacity = '0';
+    }
+    if (this.el.hud) {
+      this.el.hud.classList.toggle('gfx-enhanced', isEnhanced);
+      this.el.hud.classList.toggle('gfx-classic', !isEnhanced);
+    }
+    document.body.classList.toggle('gfx-enhanced', isEnhanced);
+    document.body.classList.toggle('gfx-classic', !isEnhanced);
+  }
+
   showScreen(mode) {
     this.el.menuOverlay.classList.toggle('hidden', mode !== 'menu');
     this.el.pauseOverlay.classList.toggle('hidden', mode !== 'paused');
@@ -150,6 +174,7 @@ export class HUD {
     if (mode === 'menu') {
       this.syncMenuRecords();
       this.el.speedVignette.style.opacity = '0';
+      if (this.el.speedLines) this.el.speedLines.style.opacity = '0';
     }
   }
 
@@ -269,6 +294,16 @@ export class HUD {
     // High-speed vignette glow
     const vig = Math.max(0, Math.min(1, (physics.speed - 36) / 38));
     this.el.speedVignette.style.opacity = vig.toFixed(2);
+
+    // Enhanced-only crisp radial wind/speed streaks above 54 km/h
+    if (this.el.speedLines) {
+      if (this.graphicsMode === 'enhanced' && kmh > 54) {
+        const lineOpacity = Math.max(0, Math.min(0.55, (kmh - 54) / 210));
+        this.el.speedLines.style.opacity = lineOpacity.toFixed(2);
+      } else {
+        this.el.speedLines.style.opacity = '0';
+      }
+    }
 
     // Surf Lock / Rail Grind Badge + End-of-Rail Perfect Pop Timing Meter!
     if (physics.state === 'GRINDING') {

@@ -60,6 +60,44 @@ html, body, #app {
   z-index: 2;
 }
 
+/* Enhanced Radial Speed / Wind Lines */
+#speed-lines {
+  position: fixed;
+  inset: -12%;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 3;
+  transition: opacity 0.14s ease-out;
+  background:
+    repeating-conic-gradient(
+      from 0deg at 50% 50%,
+      rgba(235, 250, 255, 0) 0deg 2.2deg,
+      rgba(220, 246, 255, 0.36) 2.2deg 2.75deg,
+      rgba(235, 250, 255, 0) 2.75deg 9.5deg,
+      rgba(130, 235, 255, 0.26) 9.5deg 9.95deg,
+      rgba(235, 250, 255, 0) 9.95deg 15deg
+    );
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, transparent 0%, transparent 46%, rgba(0, 0, 0, 0.55) 70%, #000 100%);
+  mask-image: radial-gradient(circle at 50% 50%, transparent 0%, transparent 46%, rgba(0, 0, 0, 0.55) 70%, #000 100%);
+  will-change: opacity, transform;
+}
+
+#speed-lines:not(.enhanced),
+body.gfx-classic #speed-lines {
+  display: none;
+  opacity: 0 !important;
+}
+
+@keyframes speedLineJitter {
+  0% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.035) rotate(0.9deg); }
+  100% { transform: scale(1) rotate(-0.9deg); }
+}
+
+#speed-lines.enhanced {
+  animation: speedLineJitter 0.26s steps(2, end) infinite;
+}
+
 /* HUD Layout */
 #hud {
   position: fixed;
@@ -999,6 +1037,18 @@ kbd {
 .btn-secondary:hover {
   background: rgba(255, 255, 255, 0.15);
   border-color: rgba(255, 255, 255, 0.35);
+}
+
+.btn-gfx.is-enhanced {
+  border-color: rgba(56, 232, 255, 0.5);
+  background: linear-gradient(135deg, rgba(56, 232, 255, 0.16), rgba(255, 190, 59, 0.12));
+  color: #e8fbff;
+  box-shadow: 0 0 18px rgba(56, 232, 255, 0.18);
+}
+
+.btn-gfx.is-enhanced:hover {
+  border-color: rgba(56, 232, 255, 0.78);
+  box-shadow: 0 0 22px rgba(56, 232, 255, 0.3);
 }
 
 .menu-footer {

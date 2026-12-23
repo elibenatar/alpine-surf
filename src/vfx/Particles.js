@@ -1,9 +1,13 @@
 import * as THREE from 'three';
+import {
+  createPowderSpriteTexture,
+  createSparkSpriteTexture,
+} from '../graphics/ProceduralTextures.js';
 
 /**
  * Lightweight high-FPS particle & snow-track system:
- * - Powder carving spray (white/ice-blue particles)
- * - Luminous cyan surf-ramp ice sparks & streaks
+ * - Powder carving spray (billowing puffs in 'enhanced', crisp circles in 'classic')
+ * - Additive hot glowing spark layer in 'enhanced' for rails, surf ice streaks, rings & perfect pops
  * - Burst particles for clean landings, ring boosts, and crashes
  * - Ambient drifting alpine snowflakes
  * - Carved ski/snowboard ribbon tracks on snow
@@ -11,15 +15,15 @@ import * as THREE from 'three';
 export class ParticleSystem {
   constructor(scene) {
     this.scene = scene;
+    this.graphicsMode = 'enhanced';
 
-    // Pool of dynamic spray/spark particles
+    // Pool of dynamic spray/snow particles
     this.maxParticles = 420;
     this.particles = [];
     this.cursor = 0;
 
     const positions = new Float32Array(this.maxParticles * 3);
     const colors = new Float32Array(this.maxParticles * 3);
-    const sizes = new Float32Array(this.maxParticles);
 
     for (let i = 0; i < this.maxParticles; i++) {
       this.particles.push({
@@ -28,7 +32,6 @@ export class ParticleSystem {
         vx: 0, vy: 0, vz: 0,
         life: 0, maxLife: 1,
         r: 1, g: 1, b: 1,
-        size: 1,
       });
       positions[i * 3 + 1] = -9999;
     }
@@ -37,11 +40,14 @@ export class ParticleSystem {
     this.geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     this.geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
-    this.spriteTex = this._createSoftCircleTexture();
+    this.classicSpriteTex = this._createSoftCircleTexture();
+    this.powderSpriteTex = createPowderSpriteTexture();
+    this.sparkSpriteTex = createSparkSpriteTexture();
+    this.spriteTex = this.classicSpriteTex;
 
     this.mat = new THREE.PointsMaterial({
-      size: 1.05,
-      map: this.spriteTex,
+      size: 1.35,
+      map: this.powderSpriteTex,
       vertexColors: true,
       transparent: true,
       opacity: 0.9,
@@ -54,6 +60,44 @@ export class ParticleSystem {
     this.points.frustumCulled = false;
     this.scene.add(this.points);
 
+    // Second lightweight additive spark particle pool ('enhanced' mode only)
+    this.maxSparks = 220;
+    this.sparks = [];
+    this.sparkCursor = 0;
+
+    const sparkPositions = new Float32Array(this.maxSparks * 3);
+    const sparkColors = new Float32Array(this.maxSparks * 3);
+
+    for (let i = 0; i < this.maxSparks; i++) {
+      this.sparks.push({
+        active: false,
+        x: 0, y: -9999, z: 0,
+        vx: 0, vy: 0, vz: 0,
+        life: 0, maxLife: 1,
+        r: 1, g: 1, b: 1,
+      });
+      sparkPositions[i * 3 + 1] = -9999;
+    }
+
+    this.sparkGeo = new THREE.BufferGeometry();
+    this.sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPositions, 3));
+    this.sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkColors, 3));
+
+    this.sparkMat = new THREE.PointsMaterial({
+      size: 1.25,
+      map: this.sparkSpriteTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+
+    this.sparkPoints = new THREE.Points(this.sparkGeo, this.sparkMat);
+    this.sparkPoints.frustumCulled = false;
+    this.sparkPoints.visible = true;
+    this.scene.add(this.sparkPoints);
+
     // Ambient snowfall surrounding camera (dynamically transitions Clear -> Light -> Medium!)
     this._initSnowfall();
     this.targetWeatherIntensity = 0.0; // 0 = clear, 0.42 = light, 1.0 = medium
@@ -62,6 +106,22 @@ export class ParticleSystem {
     // Persistent fading carve ribbon trail behind rider
     this._initTrail();
     this.surfSparkColor = 0x38e8ff;
+  }
+
+  setGraphicsMode(mode) {
+    const next = mode === 'classic' ? 'classic' : 'enhanced';
+    this.graphicsMode = next;
+    if (next === 'enhanced') {
+      this.mat.map = this.powderSpriteTex;
+      this.mat.size = 1.35;
+      this.mat.needsUpdate = true;
+      this.sparkPoints.visible = true;
+    } else {
+      this.mat.map = this.classicSpriteTex;
+      this.mat.size = 1.05;
+      this.mat.needsUpdate = true;
+      this.sparkPoints.visible = false;
+    }
   }
 
   setWeather(mode) {
@@ -119,7 +179,12 @@ export class ParticleSystem {
 
   _initTrail() {
     this.trailMax = 90;
-    this.trailPts = [];
+    this.trailPts = new Array(this.trailMax);
+    for (let i = 0; i < this.trailMax; i++) {
+      this.trailPts[i] = { x: 0, y: 0, z: 0 };
+    }
+    this.trailHead = 0;
+    this.trailCount = 0;
     const positions = new Float32Array(this.trailMax * 3);
     this.trailGeo = new THREE.BufferGeometry();
     this.trailGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -135,12 +200,25 @@ export class ParticleSystem {
   }
 
   reset() {
+    const posArr = this.geo.attributes.position.array;
     for (let i = 0; i < this.maxParticles; i++) {
       this.particles[i].active = false;
-      this.geo.attributes.position.array[i * 3 + 1] = -9999;
+      posArr[i * 3 + 1] = -9999;
     }
     this.geo.attributes.position.needsUpdate = true;
-    this.trailPts = [];
+
+    const sparkPosArr = this.sparkGeo.attributes.position.array;
+    for (let i = 0; i < this.maxSparks; i++) {
+      this.sparks[i].active = false;
+      sparkPosArr[i * 3 + 1] = -9999;
+    }
+    this.sparkGeo.attributes.position.needsUpdate = true;
+
+    this.cursor = 0;
+    this.sparkCursor = 0;
+    this.trailHead = 0;
+    this.trailCount = 0;
+    this._trailTimer = 0;
     this.trailGeo.setDrawRange(0, 0);
   }
 
@@ -156,6 +234,39 @@ export class ParticleSystem {
     p.r = ((colorHex >> 16) & 255) / 255;
     p.g = ((colorHex >> 8) & 255) / 255;
     p.b = (colorHex & 255) / 255;
+  }
+
+  spawnSpark(x, y, z, vx, vy, vz, life, colorHex) {
+    const s = this.sparks[this.sparkCursor];
+    this.sparkCursor = (this.sparkCursor + 1) % this.maxSparks;
+
+    s.active = true;
+    s.x = x; s.y = y; s.z = z;
+    s.vx = vx; s.vy = vy; s.vz = vz;
+    s.life = life;
+    s.maxLife = life;
+    s.r = ((colorHex >> 16) & 255) / 255;
+    s.g = ((colorHex >> 8) & 255) / 255;
+    s.b = (colorHex & 255) / 255;
+  }
+
+  burstSparks(pos, count, colorHex, speed = 12) {
+    if (this.graphicsMode !== 'enhanced') return;
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const up = 0.2 + Math.random() * 0.95;
+      const spd = (0.45 + Math.random() * 0.9) * speed;
+      this.spawnSpark(
+        pos.x + (Math.random() - 0.5) * 0.65,
+        pos.y + (Math.random() - 0.5) * 0.45,
+        pos.z + (Math.random() - 0.5) * 0.65,
+        Math.cos(a) * spd,
+        up * spd,
+        Math.sin(a) * spd,
+        0.28 + Math.random() * 0.36,
+        i % 3 === 0 ? 0xffffff : colorHex
+      );
+    }
   }
 
   burst(pos, count, colorHex, speed = 10) {
@@ -174,11 +285,17 @@ export class ParticleSystem {
         colorHex
       );
     }
+    // Add glowing additive flare sparks for rings, perfect pops, rail locks, surf catches & stage transitions
+    if (this.graphicsMode === 'enhanced' && colorHex !== 0xffffff && colorHex !== 0xeef8ff) {
+      const sparkCount = Math.min(26, Math.max(8, Math.round(count * 0.65)));
+      this.burstSparks(pos, sparkCount, colorHex, speed * 1.18);
+    }
   }
 
   update(physics, dt) {
     const pos = physics.pos;
     const speed = physics.speed;
+    const enhanced = this.graphicsMode === 'enhanced';
 
     // 1. Emit continuous powder spray (GROUND), cyan surf sparks (SURFING), or rail/log grind sparks (GRINDING)!
     if (!physics.crashed && speed > 10) {
@@ -198,6 +315,22 @@ export class ParticleSystem {
             i % 2 === 0 ? c1 : c2
           );
         }
+        if (enhanced) {
+          const s1 = isLog ? 0xffb454 : 0xffcf40;
+          const s2 = isLog ? 0xffe8c2 : 0xfff8d6;
+          for (let i = 0; i < 4; i++) {
+            this.spawnSpark(
+              pos.x + (Math.random() - 0.5) * 0.22,
+              pos.y - 0.86,
+              pos.z + (Math.random() - 0.5) * 0.22,
+              (Math.random() - 0.5) * 10.5,
+              3.0 + Math.random() * 5.8,
+              physics.vel.z * 0.2 + 4.5 + Math.random() * 6.5,
+              0.2 + Math.random() * 0.22,
+              i % 2 === 0 ? s1 : s2
+            );
+          }
+        }
       } else if (physics.state === 'SURFING') {
         const count = physics.strafeSync > 0.35 ? 4 : 2;
         for (let i = 0; i < count; i++) {
@@ -212,6 +345,21 @@ export class ParticleSystem {
             0.35 + Math.random() * 0.3,
             col
           );
+        }
+        if (enhanced) {
+          const sCount = physics.strafeSync > 0.35 ? 3 : 2;
+          for (let i = 0; i < sCount; i++) {
+            this.spawnSpark(
+              pos.x + (Math.random() - 0.5) * 0.45,
+              pos.y - 0.66,
+              pos.z + 0.35,
+              physics.vel.x * 0.24 + physics.surfaceNormal.x * (4 + Math.random() * 4.5) + (Math.random() - 0.5) * 3.5,
+              physics.surfaceNormal.y * (2.6 + Math.random() * 3.8),
+              physics.vel.z * 0.28 + 5 + Math.random() * 5.5,
+              0.24 + Math.random() * 0.22,
+              i % 2 === 0 ? this.surfSparkColor : 0xe4fcff
+            );
+          }
         }
       } else if (physics.state === 'GROUND') {
         const carveIntensity = Math.abs(physics.carveLean);
@@ -232,7 +380,7 @@ export class ParticleSystem {
       }
     }
 
-    // 2. Step dynamic spray/spark particles
+    // 2. Step dynamic spray/snow particles
     const posArr = this.geo.attributes.position.array;
     const colArr = this.geo.attributes.color.array;
 
@@ -263,6 +411,48 @@ export class ParticleSystem {
 
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
+
+    // 2b. Step additive spark particles (lightweight pool, zero allocations)
+    if (enhanced) {
+      const sPosArr = this.sparkGeo.attributes.position.array;
+      const sColArr = this.sparkGeo.attributes.color.array;
+      const drag = Math.max(0, 1 - 1.8 * dt);
+      let anySparkDirty = false;
+
+      for (let i = 0; i < this.maxSparks; i++) {
+        const s = this.sparks[i];
+        if (!s.active) continue;
+        anySparkDirty = true;
+
+        s.life -= dt;
+        if (s.life <= 0) {
+          s.active = false;
+          sPosArr[i * 3 + 1] = -9999;
+          continue;
+        }
+
+        s.vx *= drag;
+        s.vz *= drag;
+        s.vy = s.vy * drag - 12.5 * dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.z += s.vz * dt;
+
+        const fade = s.life / s.maxLife;
+        const glow = fade * (0.75 + 0.55 * fade);
+        sPosArr[i * 3] = s.x;
+        sPosArr[i * 3 + 1] = s.y;
+        sPosArr[i * 3 + 2] = s.z;
+        sColArr[i * 3] = s.r * glow;
+        sColArr[i * 3 + 1] = s.g * glow;
+        sColArr[i * 3 + 2] = s.b * glow;
+      }
+
+      if (anySparkDirty) {
+        this.sparkGeo.attributes.position.needsUpdate = true;
+        this.sparkGeo.attributes.color.needsUpdate = true;
+      }
+    }
 
     // 3. Smoothly transition ambient snowfall between Clear (0), Light (0.42), and Medium (1.0)!
     this.weatherIntensity += (this.targetWeatherIntensity - this.weatherIntensity) * Math.min(1, dt * 0.85);
@@ -303,18 +493,25 @@ export class ParticleSystem {
     this._trailTimer += dt;
     if (this._trailTimer >= 0.024 && !physics.crashed) {
       this._trailTimer = 0;
-      this.trailPts.push(new THREE.Vector3(pos.x, pos.y - 0.72, pos.z));
-      if (this.trailPts.length > this.trailMax) {
-        this.trailPts.shift();
+      const slot = this.trailPts[this.trailHead];
+      slot.x = pos.x;
+      slot.y = pos.y - 0.72;
+      slot.z = pos.z;
+      this.trailHead = (this.trailHead + 1) % this.trailMax;
+      if (this.trailCount < this.trailMax) {
+        this.trailCount++;
       }
+
       const tArr = this.trailGeo.attributes.position.array;
-      for (let i = 0; i < this.trailPts.length; i++) {
-        tArr[i * 3] = this.trailPts[i].x;
-        tArr[i * 3 + 1] = this.trailPts[i].y;
-        tArr[i * 3 + 2] = this.trailPts[i].z;
+      const start = this.trailCount < this.trailMax ? 0 : this.trailHead;
+      for (let i = 0; i < this.trailCount; i++) {
+        const pt = this.trailPts[(start + i) % this.trailMax];
+        tArr[i * 3] = pt.x;
+        tArr[i * 3 + 1] = pt.y;
+        tArr[i * 3 + 2] = pt.z;
       }
       this.trailGeo.attributes.position.needsUpdate = true;
-      this.trailGeo.setDrawRange(0, this.trailPts.length);
+      this.trailGeo.setDrawRange(0, this.trailCount);
 
       // Tint trail gold on rail grinds, active map color on surf, mint on air-strafe, soft white on snow
       if (physics.state === 'GRINDING') {

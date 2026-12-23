@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { WORLD, MAPS } from '../config.js';
+import { createSnowMaps } from '../graphics/ProceduralTextures.js';
 
 /**
  * Deterministic smooth alpine mountain terrain supporting per-map biomes:
  * - Custom slope grade, valley meander amplitude, and roller intensity per map
  * - Custom snow/ice/rock/peak vertex color palettes per biome
  * - Chunked streaming mesh + dramatic flanking mountain peaks
+ * - Live 'classic' vs 'enhanced' graphics modes (world-tiled snow PBR maps + subtle crystal sparkle)
  */
 export class AlpineTerrain {
   constructor(scene) {
@@ -19,19 +21,148 @@ export class AlpineTerrain {
     this.segX = 48;
     this.segZ = 34;
 
-    this.terrainMat = new THREE.MeshStandardMaterial({
+    this.graphicsMode = 'enhanced';
+
+    // Classic faceted alpine materials
+    this.classicTerrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.72,
       metalness: 0.05,
       flatShading: true,
     });
 
-    this.peakMat = new THREE.MeshStandardMaterial({
+    this.classicPeakMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.85,
       metalness: 0.04,
       flatShading: true,
     });
+
+    // Enhanced smooth rolling powder + world-tiled snow bump/roughness + subtle micro-sparkle glint
+    this.snowMaps = createSnowMaps();
+    this.enhancedTerrainMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.62,
+      metalness: 0.08,
+      flatShading: false,
+      bumpMap: this.snowMaps.bumpMap,
+      bumpScale: 0.28,
+      roughnessMap: this.snowMaps.roughnessMap,
+    });
+    this._applySnowSparkleShader(this.enhancedTerrainMat);
+
+    // Keep dramatic alpine rock crags crisp in both modes
+    this.enhancedPeakMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.78,
+      metalness: 0.05,
+      flatShading: true,
+    });
+
+    // Active material pointers used for newly streamed chunks & peaks
+    this.terrainMat = this.enhancedTerrainMat;
+    this.peakMat = this.enhancedPeakMat;
+  }
+
+  _applySnowSparkleShader(material) {
+    material.customProgramCacheKey = () => 'alpine-terrain-sparkle-v1';
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vSparkleWorldPos;
+varying vec3 vSparkleWorldNormal;`
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+vec4 spkWp = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  spkWp = instanceMatrix * spkWp;
+#endif
+spkWp = modelMatrix * spkWp;
+vSparkleWorldPos = spkWp.xyz;
+vSparkleWorldNormal = normalize( mat3( modelMatrix ) * normal );`
+        );
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vSparkleWorldPos;
+varying vec3 vSparkleWorldNormal;
+
+float _spkHash13( vec3 p3 ) {
+  p3 = fract( p3 * 0.1031 );
+  p3 += dot( p3, p3.zyx + 31.32 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
+
+vec3 _spkHash33( vec3 p3 ) {
+  p3 = fract( p3 * vec3( 0.1031, 0.1030, 0.0973 ) );
+  p3 += dot( p3, p3.yxz + 33.33 );
+  return fract( ( p3.xxy + p3.yxx ) * p3.zyx );
+}`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+{
+  vec3 spkToCam = cameraPosition - vSparkleWorldPos;
+  float spkDist = length( spkToCam );
+  float spkDistFade = smoothstep( 84.0, 14.0, spkDist );
+  float spkLuma = dot( diffuseColor.rgb, vec3( 0.299, 0.587, 0.114 ) );
+  float spkSnowMask = smoothstep( 0.30, 0.62, spkLuma ) * smoothstep( 0.56, 0.88, normalize( vSparkleWorldNormal ).y );
+  float spkMask = spkDistFade * spkSnowMask;
+  if ( spkMask > 0.004 ) {
+    vec3 spkV = spkToCam / max( spkDist, 0.001 );
+
+    // Octave 1: delicate sunlit snow crystal glints
+    vec3 spkP1 = vSparkleWorldPos * 2.35;
+    vec3 spkCell1 = floor( spkP1 );
+    vec3 spkF1 = fract( spkP1 );
+    vec3 spkRnd1 = _spkHash33( spkCell1 );
+    float spkPick1 = _spkHash13( spkCell1 + 11.3 );
+    float spkDot1 = 1.0 - smoothstep( 0.05, 0.23, length( spkF1 - ( 0.24 + spkRnd1 * 0.52 ) ) );
+    vec3 spkNrm1 = normalize( vec3( ( spkRnd1.x - 0.5 ) * 1.15, 0.68 + spkRnd1.y * 0.52, ( spkRnd1.z - 0.5 ) * 1.15 ) );
+    float spkSpec1 = pow( max( dot( spkV, spkNrm1 ), 0.0 ), 34.0 ) * step( 0.72, spkPick1 ) * spkDot1;
+
+    // Octave 2: tighter fine diamond micro-glints near the rider
+    vec3 spkP2 = vSparkleWorldPos * 5.1;
+    vec3 spkCell2 = floor( spkP2 );
+    vec3 spkF2 = fract( spkP2 );
+    vec3 spkRnd2 = _spkHash33( spkCell2 + 19.7 );
+    float spkPick2 = _spkHash13( spkCell2 + 3.41 );
+    float spkDot2 = 1.0 - smoothstep( 0.05, 0.24, length( spkF2 - ( 0.22 + spkRnd2 * 0.56 ) ) );
+    vec3 spkNrm2 = normalize( vec3( ( spkRnd2.x - 0.5 ) * 1.35, 0.6 + spkRnd2.y * 0.6, ( spkRnd2.z - 0.5 ) * 1.35 ) );
+    float spkNear = smoothstep( 46.0, 8.0, spkDist );
+    float spkSpec2 = pow( max( dot( spkV, spkNrm2 ), 0.0 ), 46.0 ) * step( 0.76, spkPick2 ) * spkDot2 * spkNear;
+
+    float spkGlint = ( spkSpec1 * 0.75 + spkSpec2 * 0.95 ) * spkMask;
+    totalEmissiveRadiance += vec3( 0.86, 0.96, 1.0 ) * ( spkGlint * 0.24 );
+  }
+}`
+        );
+    };
+  }
+
+  setGraphicsMode(mode) {
+    const next = mode === 'classic' ? 'classic' : 'enhanced';
+    this.graphicsMode = next;
+    this.terrainMat = next === 'enhanced' ? this.enhancedTerrainMat : this.classicTerrainMat;
+    this.peakMat = next === 'enhanced' ? this.enhancedPeakMat : this.classicPeakMat;
+
+    for (const mesh of this.chunks.values()) {
+      mesh.material = this.terrainMat;
+    }
+    for (const grp of this.peakGroups.values()) {
+      grp.traverse((child) => {
+        if (child.isMesh) {
+          child.material = this.peakMat;
+        }
+      });
+    }
   }
 
   setMap(mapConfig) {
@@ -158,6 +289,7 @@ export class AlpineTerrain {
 
     const positions = new Float32Array(vertCount * 3);
     const colors = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
 
     const tc = this.map.terrainColors;
     const colorSnowBright = new THREE.Color(tc.bright);
@@ -186,6 +318,8 @@ export class AlpineTerrain {
         positions[ptr * 3] = x;
         positions[ptr * 3 + 1] = y;
         positions[ptr * 3 + 2] = z;
+        uvs[ptr * 2] = localX / 22;
+        uvs[ptr * 2 + 1] = z / 22;
 
         const absLocal = Math.abs(localX);
         const sparkle = Math.sin(x * 0.17 + z * 0.19) * 0.5 + 0.5;
@@ -236,6 +370,7 @@ export class AlpineTerrain {
 
     geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geom.setIndex(indices);
     geom.computeVertexNormals();
 

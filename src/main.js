@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { MAPS, GAUNTLET_CHUNKS } from './config.js';
 import { AlpineTerrain } from './world/Terrain.js';
 import { SurfCourse } from './world/SurfCourse.js';
@@ -8,6 +12,68 @@ import { ParticleSystem } from './vfx/Particles.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { HUD } from './ui/HUD.js';
 import { TouchController } from './input/TouchController.js';
+import { createSkyEnvMap } from './graphics/ProceduralTextures.js';
+
+const GRAPHICS_STORAGE_KEY = 'alpine_surf_graphics_v1';
+
+// Dynamic time-of-day lighting moods for Alpine Gauntlet chunks in 'enhanced' mode
+const STAGE_MOODS = {
+  'TIMBERLINE GLADES': {
+    top: 0x164e94, mid: 0x6cb8ed, horizon: 0xffe0b2, bg: 0x7cbde9, fog: 0xaad3ef, fogMul: 1.0,
+    hemiSky: 0xe6f4ff, hemiGround: 0x5c7591, hemiInt: 0.96, sun: 0xffebd0, sunInt: 1.95,
+    sunDir: [0.46, 0.36, -0.81], aurora: false,
+  },
+  'TERRAIN PARK': {
+    top: 0x0f56b8, mid: 0x58b5f5, horizon: 0xe6f5ff, bg: 0x66bcf5, fog: 0xbde2fa, fogMul: 0.88,
+    hemiSky: 0xf0f9ff, hemiGround: 0x5e7d9e, hemiInt: 1.05, sun: 0xfffaf0, sunInt: 2.1,
+    sunDir: [0.34, 0.62, -0.71], aurora: false,
+  },
+  'BOULDER RUN': {
+    top: 0x263268, mid: 0xbd6264, horizon: 0xffc67d, bg: 0xb8706e, fog: 0xe09d82, fogMul: 1.02,
+    hemiSky: 0xffd8bc, hemiGround: 0x594252, hemiInt: 0.94, sun: 0xffb366, sunInt: 2.05,
+    sunDir: [0.58, 0.24, -0.78], aurora: false,
+  },
+  'POWDER BOWL': {
+    top: 0x1a5699, mid: 0x82c9f2, horizon: 0xeaf8ff, bg: 0x90d0f5, fog: 0xc2e6fa, fogMul: 0.94,
+    hemiSky: 0xe6f8ff, hemiGround: 0x5e89ab, hemiInt: 1.06, sun: 0xf2faff, sunInt: 1.92,
+    sunDir: [-0.36, 0.52, -0.77], aurora: false,
+  },
+  'CHUTE SLALOM': {
+    top: 0x0c214a, mid: 0x224c85, horizon: 0x7aa4cf, bg: 0x254b7d, fog: 0x456e9c, fogMul: 1.12,
+    hemiSky: 0x9ec6ff, hemiGround: 0x273f5e, hemiInt: 0.88, sun: 0xcbe3ff, sunInt: 1.48,
+    sunDir: [-0.48, 0.28, -0.83], aurora: false,
+  },
+  'CLOUD CHASM': {
+    top: 0x1c63b8, mid: 0x75c7f7, horizon: 0xfff5e4, bg: 0x8ad0f7, fog: 0xc9e8fa, fogMul: 0.78,
+    hemiSky: 0xf5fbff, hemiGround: 0x8fb8d6, hemiInt: 1.1, sun: 0xfff6e0, sunInt: 2.08,
+    sunDir: [0.28, 0.48, -0.83], aurora: false,
+  },
+  'NEON VOID': {
+    top: 0x090724, mid: 0x261452, horizon: 0xa62f8b, bg: 0x1b0f3b, fog: 0x36195e, fogMul: 1.0,
+    hemiSky: 0x8cc2ff, hemiGround: 0x4a1a61, hemiInt: 0.92, sun: 0xff8ce0, sunInt: 1.55,
+    sunDir: [0.22, 0.26, -0.94], aurora: false,
+  },
+  'LAVA RIFT': {
+    top: 0x1f0b18, mid: 0x7a1f1e, horizon: 0xff7b29, bg: 0x5c1a1c, fog: 0x913122, fogMul: 1.08,
+    hemiSky: 0xffb380, hemiGround: 0x541812, hemiInt: 0.96, sun: 0xff943d, sunInt: 1.95,
+    sunDir: [0.42, 0.22, -0.88], aurora: false,
+  },
+  'AURORA ABYSS': {
+    top: 0x030f1c, mid: 0x092a3b, horizon: 0x1b6d6b, bg: 0x082230, fog: 0x0f3b4a, fogMul: 0.98,
+    hemiSky: 0x8fffdf, hemiGround: 0x18384a, hemiInt: 0.94, sun: 0x73ffd4, sunInt: 1.48,
+    sunDir: [-0.25, 0.34, -0.91], aurora: true,
+  },
+};
+
+function loadGraphicsMode() {
+  try {
+    const saved = localStorage.getItem(GRAPHICS_STORAGE_KEY);
+    if (saved === 'classic' || saved === 'enhanced') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'enhanced';
+}
 
 class AlpineSurfGame {
   constructor() {
@@ -15,6 +81,21 @@ class AlpineSurfGame {
     this.gameState = 'menu'; // 'menu' | 'playing' | 'paused' | 'crashed'
     this.selectedRider = 'snowboard';
     this.selectedMap = 'gauntlet';
+    this.graphicsMode = loadGraphicsMode();
+    this.currentEnvMap = null;
+    this._activeMoodKey = null;
+
+    // Pre-allocated scratch objects for zero-GC dynamic stage lighting lerps
+    this._targetTop = new THREE.Color();
+    this._targetMid = new THREE.Color();
+    this._targetHorizon = new THREE.Color();
+    this._targetBg = new THREE.Color();
+    this._targetFog = new THREE.Color();
+    this._targetHemiSky = new THREE.Color();
+    this._targetHemiGround = new THREE.Color();
+    this._targetSun = new THREE.Color();
+    this._targetSunDir = new THREE.Vector3(0.46, 0.36, -0.81).normalize();
+    this._curSunDir = new THREE.Vector3(0.46, 0.36, -0.81).normalize();
 
     // Mobile / Touch controller (auto-detects phone/tablet + activates on first touch)
     this.touch = new TouchController(this.canvas, (isMobile) => {
@@ -24,6 +105,7 @@ class AlpineSurfGame {
 
     this._initRendererAndScene();
     this._initLightingAndSky();
+    this._initPostProcessing();
 
     // Core subsystems
     this.terrain = new AlpineTerrain(this.scene);
@@ -41,11 +123,17 @@ class AlpineSurfGame {
     this.jumpQueued = false;
     this.pointerLocked = false;
 
-    // Camera state
+    // Camera state + enhanced polish impulses
     this.camPos = new THREE.Vector3(0, 12, 16);
     this.camLookAt = new THREE.Vector3(0, 0, -25);
     this.camRoll = 0;
     this.menuOrbitAngle = 0;
+    this.camImpactDip = 0;
+    this.camImpactVel = 0;
+    this.camShakeTime = 0;
+    this.camShakeDuration = 0.001;
+    this.camShakeMag = 0;
+    this.camShakePhase = 0;
 
     // Physics event hooks -> VFX, Audio, & HUD toasts
     this._bindPhysicsEvents();
@@ -53,6 +141,10 @@ class AlpineSurfGame {
     this._bindUI();
 
     // Initial world population so menu background shows live 3D start trail!
+    if (this.terrain?.setGraphicsMode) this.terrain.setGraphicsMode(this.graphicsMode);
+    if (this.course?.setGraphicsMode) this.course.setGraphicsMode(this.graphicsMode);
+    if (this.particles?.setGraphicsMode) this.particles.setGraphicsMode(this.graphicsMode);
+    if (this.hud?.setGraphicsMode) this.hud.setGraphicsMode(this.graphicsMode);
     this._applyMapTheme(MAPS[this.selectedMap]);
     this.hud.setSelectedMap(this.selectedMap);
     this.course.reset();
@@ -96,17 +188,48 @@ class AlpineSurfGame {
     );
 
     const handleResize = () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const maxDpr = this.touch.isMobile ? 1.5 : 2;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+      this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.renderer.setPixelRatio(dpr);
+      this.renderer.setSize(w, h);
+      if (this.composer) {
+        this.composer.setPixelRatio(dpr);
+        this.composer.setSize(w, h);
+      }
+      if (this.bloomPass) {
+        this.bloomPass.setSize(w, h);
+      }
     };
     window.addEventListener('resize', handleResize);
     window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
   }
 
+  _initPostProcessing() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const maxDpr = this.touch.isMobile ? 1.5 : 2;
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.composer.setSize(w, h);
+
+    const renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(renderPass);
+
+    // Subtle selective bloom so rings, neon edges, rails, lava & sparks glow without washing out snow
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.38, 0.86);
+    this.composer.addPass(this.bloomPass);
+
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
+  }
+
   _initLightingAndSky() {
-    // Crisp crisp alpine sky dome gradient (golden horizon -> deep cobalt zenith)
-    const skyGeo = new THREE.SphereGeometry(850, 24, 16);
+    // Crisp alpine sky dome gradient with enhanced sun disc, corona halo & drifting wispy clouds
+    const skyGeo = new THREE.SphereGeometry(850, 32, 20);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -114,6 +237,10 @@ class AlpineSurfGame {
         topColor: { value: new THREE.Color(0x164c8c) },
         midColor: { value: new THREE.Color(0x7ac1eb) },
         horizonColor: { value: new THREE.Color(0xffe1c2) },
+        uSunDir: { value: this._curSunDir.clone() },
+        uSunColor: { value: new THREE.Color(0xfff1dc) },
+        uEnhanced: { value: this.graphicsMode === 'enhanced' ? 1.0 : 0.0 },
+        uTime: { value: 0.0 },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -127,12 +254,79 @@ class AlpineSurfGame {
         uniform vec3 topColor;
         uniform vec3 midColor;
         uniform vec3 horizonColor;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        uniform float uEnhanced;
+        uniform float uTime;
         varying vec3 vWorldPos;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float noise2(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        float fbmClouds(vec2 p) {
+          float v = 0.0;
+          float amp = 0.52;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 4; i++) {
+            v += amp * noise2(p);
+            p = rot * p * 2.06 + vec2(17.1, 31.7);
+            amp *= 0.48;
+          }
+          return v;
+        }
+
         void main() {
-          float h = normalize(vWorldPos).y;
-          vec3 col = mix(horizonColor, midColor, smoothstep(-0.08, 0.28, h));
-          col = mix(col, topColor, smoothstep(0.24, 0.85, h));
-          gl_FragColor = vec4(col, 1.0);
+          vec3 dir = normalize(vWorldPos);
+          float h = dir.y;
+          vec3 classicCol = mix(horizonColor, midColor, smoothstep(-0.08, 0.28, h));
+          classicCol = mix(classicCol, topColor, smoothstep(0.24, 0.85, h));
+
+          if (uEnhanced < 0.01) {
+            gl_FragColor = vec4(classicCol, 1.0);
+            return;
+          }
+
+          vec3 col = classicCol;
+
+          // Richer alpine horizon Mie scatter band
+          float sunDot = max(dot(dir, normalize(uSunDir)), 0.0001);
+          float horizonBand = exp(-abs(h - 0.02) * 7.5);
+          col = mix(col, mix(horizonColor, uSunColor, 0.35), horizonBand * 0.26);
+          col += uSunColor * horizonBand * pow(sunDot, 3.0) * 0.28;
+
+          // Subtle wispy high-altitude cloud strata drifting gently overhead
+          if (h > 0.02) {
+            vec2 cloudUv = dir.xz / (h + 0.16) * 1.15;
+            cloudUv += vec2(uTime * 0.011, -uTime * 0.006);
+            float n = fbmClouds(cloudUv);
+            float wispy = smoothstep(0.49, 0.82, n);
+            float altMask = smoothstep(0.02, 0.19, h) * smoothstep(0.95, 0.32, h);
+            float sunRim = pow(sunDot, 6.0) * 0.45;
+            vec3 cloudCol = mix(mix(midColor, vec3(0.96, 0.98, 1.0), 0.72), uSunColor, 0.28 + sunRim);
+            col = mix(col, cloudCol, wispy * altMask * 0.36);
+          }
+
+          // Crisp glowing sun disc + warm atmospheric corona halo
+          float corona = pow(sunDot, 9.0) * 0.28 + pow(sunDot, 52.0) * 0.48;
+          float disc = smoothstep(0.9968, 0.9987, sunDot);
+          col += uSunColor * corona * smoothstep(-0.08, 0.08, h);
+          col += (uSunColor * 1.35 + vec3(0.28)) * disc * smoothstep(-0.03, 0.05, h);
+
+          gl_FragColor = vec4(mix(classicCol, col, uEnhanced), 1.0);
         }
       `,
     });
@@ -204,8 +398,33 @@ class AlpineSurfGame {
     this.scene.add(this.auroraMesh);
   }
 
-  _applyMapTheme(mapCfg) {
+  _updateSkyEnvMap(palette) {
+    const prev = this.currentEnvMap;
+    if (this.graphicsMode !== 'enhanced') {
+      this.scene.environment = null;
+      this.currentEnvMap = null;
+      if (prev && typeof prev.dispose === 'function') prev.dispose();
+      return;
+    }
+
+    const nextEnv = createSkyEnvMap(this.renderer, {
+      top: palette.top,
+      mid: palette.mid,
+      horizon: palette.horizon,
+      sun: palette.sun,
+    });
+    this.scene.environment = nextEnv;
+    this.currentEnvMap = nextEnv;
+    if (prev && prev !== nextEnv && typeof prev.dispose === 'function') {
+      prev.dispose();
+    }
+  }
+
+  _applyLightingAndEnv(mapCfg) {
     const s = mapCfg.sky;
+    const l = mapCfg.lights;
+    this._activeMoodKey = null;
+
     this.scene.background.setHex(s.bg);
     this.scene.fog.color.setHex(s.fog);
     this.scene.fog.density = s.fogDensity;
@@ -214,9 +433,11 @@ class AlpineSurfGame {
       this.skyMat.uniforms.topColor.value.setHex(s.top);
       this.skyMat.uniforms.midColor.value.setHex(s.mid);
       this.skyMat.uniforms.horizonColor.value.setHex(s.horizon);
+      this.skyMat.uniforms.uSunColor.value.setHex(l.sun);
+      this._curSunDir.set(0.46, 0.36, -0.81).normalize();
+      this.skyMat.uniforms.uSunDir.value.copy(this._curSunDir);
     }
 
-    const l = mapCfg.lights;
     if (this.hemiLight) {
       this.hemiLight.color.setHex(l.hemiSky);
       this.hemiLight.groundColor.setHex(l.hemiGround);
@@ -231,9 +452,154 @@ class AlpineSurfGame {
       this.auroraMesh.visible = Boolean(mapCfg.aurora);
     }
 
+    this._updateSkyEnvMap({ top: s.top, mid: s.mid, horizon: s.horizon, sun: l.sun });
+  }
+
+  _getCurrentMoodPalette() {
+    const mapCfg = MAPS[this.selectedMap] || MAPS.gauntlet;
+    if (this.graphicsMode !== 'enhanced' || mapCfg.mode !== 'staged') {
+      return { key: null, mood: null, fogMul: 1.0 };
+    }
+    const chunk = this.course ? this.course.getChunkAtZ(this.physics.pos.z) : null;
+    let moodName = 'TIMBERLINE GLADES';
+    if (chunk) {
+      moodName = chunk.kind === 'surf' ? chunk.surfTheme : chunk.downhillTheme;
+    } else if (this.course?.chunkLock) {
+      const lock = this.course.chunkLock;
+      const list = lock.kind === 'surf' ? GAUNTLET_CHUNKS.surf : GAUNTLET_CHUNKS.downhill;
+      moodName = list[lock.themeIdx % list.length]?.name || moodName;
+    }
+    const mood = STAGE_MOODS[moodName] || STAGE_MOODS['TIMBERLINE GLADES'];
+    return { key: moodName, mood, fogMul: mood.fogMul || 1.0 };
+  }
+
+  _updateStageLighting(dt, snap = false) {
+    const { key, mood, fogMul } = this._getCurrentMoodPalette();
+    if (!mood) return fogMul;
+
+    const alpha = snap ? 1.0 : 1 - Math.exp(-1.15 * dt);
+
+    this._targetTop.setHex(mood.top);
+    this._targetMid.setHex(mood.mid);
+    this._targetHorizon.setHex(mood.horizon);
+    this._targetBg.setHex(mood.bg);
+    this._targetFog.setHex(mood.fog);
+    this._targetHemiSky.setHex(mood.hemiSky);
+    this._targetHemiGround.setHex(mood.hemiGround);
+    this._targetSun.setHex(mood.sun);
+    this._targetSunDir.set(mood.sunDir[0], mood.sunDir[1], mood.sunDir[2]).normalize();
+
+    this.scene.background.lerp(this._targetBg, alpha);
+    this.scene.fog.color.lerp(this._targetFog, alpha);
+
+    if (this.skyMat) {
+      this.skyMat.uniforms.topColor.value.lerp(this._targetTop, alpha);
+      this.skyMat.uniforms.midColor.value.lerp(this._targetMid, alpha);
+      this.skyMat.uniforms.horizonColor.value.lerp(this._targetHorizon, alpha);
+      this.skyMat.uniforms.uSunColor.value.lerp(this._targetSun, alpha);
+      this._curSunDir.lerp(this._targetSunDir, alpha).normalize();
+      this.skyMat.uniforms.uSunDir.value.copy(this._curSunDir);
+    }
+
+    if (this.hemiLight) {
+      this.hemiLight.color.lerp(this._targetHemiSky, alpha);
+      this.hemiLight.groundColor.lerp(this._targetHemiGround, alpha);
+      this.hemiLight.intensity += (mood.hemiInt - this.hemiLight.intensity) * alpha;
+    }
+
+    if (this.sunLight) {
+      this.sunLight.color.lerp(this._targetSun, alpha);
+      this.sunLight.intensity += (mood.sunInt - this.sunLight.intensity) * alpha;
+    }
+
+    if (this.auroraMesh) {
+      this.auroraMesh.visible = Boolean(mood.aurora);
+    }
+
+    if (key !== this._activeMoodKey) {
+      this._activeMoodKey = key;
+      this._updateSkyEnvMap({
+        top: mood.top,
+        mid: mood.mid,
+        horizon: mood.horizon,
+        sun: mood.sun,
+      });
+    }
+
+    return fogMul;
+  }
+
+  _applyMapTheme(mapCfg) {
+    this._applyLightingAndEnv(mapCfg);
     this.terrain.setMap(mapCfg);
     this.course.setMap(mapCfg);
     this.particles.setMapTheme(mapCfg);
+    if (this.graphicsMode === 'enhanced' && mapCfg.mode === 'staged') {
+      this._updateStageLighting(1, true);
+    }
+  }
+
+  setGraphicsMode(mode, persist = true) {
+    const normalized = mode === 'classic' ? 'classic' : 'enhanced';
+    const isEnhanced = normalized === 'enhanced';
+    this.graphicsMode = normalized;
+
+    if (persist) {
+      try {
+        localStorage.setItem(GRAPHICS_STORAGE_KEY, normalized);
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (this.skyMat) {
+      this.skyMat.uniforms.uEnhanced.value = isEnhanced ? 1.0 : 0.0;
+    }
+    if (this.terrain && typeof this.terrain.setGraphicsMode === 'function') {
+      this.terrain.setGraphicsMode(normalized);
+    }
+    if (this.course && typeof this.course.setGraphicsMode === 'function') {
+      this.course.setGraphicsMode(normalized);
+    }
+    if (this.particles && typeof this.particles.setGraphicsMode === 'function') {
+      this.particles.setGraphicsMode(normalized);
+    }
+    if (this.hud && typeof this.hud.setGraphicsMode === 'function') {
+      this.hud.setGraphicsMode(normalized);
+    }
+
+    if (!isEnhanced) {
+      this.camImpactDip = 0;
+      this.camImpactVel = 0;
+      this.camShakeTime = 0;
+      this.camShakeMag = 0;
+    }
+
+    const mapCfg = MAPS[this.selectedMap] || MAPS.gauntlet;
+    this._applyLightingAndEnv(mapCfg);
+    if (isEnhanced && mapCfg.mode === 'staged') {
+      this._updateStageLighting(1, true);
+    }
+
+    // Refresh live 3D menu preview immediately
+    if (this.gameState === 'menu' && this.terrain && this.course && this.physics) {
+      this.terrain.update(0);
+      this.course.update(0, 0);
+      this.rider.update(this.physics, 0.016);
+      this.particles.update(this.physics, 0.016);
+    }
+  }
+
+  _triggerCameraDip(strength) {
+    if (this.graphicsMode !== 'enhanced') return;
+    this.camImpactVel = Math.max(this.camImpactVel, strength * 5.2);
+  }
+
+  _triggerCameraShake(magnitude, duration) {
+    if (this.graphicsMode !== 'enhanced') return;
+    this.camShakeMag = Math.max(this.camShakeMag, magnitude);
+    this.camShakeDuration = Math.max(duration, 0.01);
+    this.camShakeTime = Math.max(this.camShakeTime, duration);
   }
 
   _bindPhysicsEvents() {
@@ -251,10 +617,12 @@ class AlpineSurfGame {
       } else if (type === 'ring') {
         this.sound.playRingBoost();
         this.particles.burst(this.physics.pos, 32, 0xffcf40, 14);
+        this._triggerCameraShake(0.13, 0.18);
         const trickName = this.rider.triggerRingTrick();
         this.hud.pushToast(`${trickName}! +${data.points}`, 'gold');
       } else if (type === 'rail_start') {
         this.sound.playRailLock(data.type);
+        this._triggerCameraShake(0.11, 0.14);
         this.particles.burst(
           this.physics.pos,
           16,
@@ -335,10 +703,12 @@ class AlpineSurfGame {
       } else if (type === 'trick_banked') {
         this.sound.playTrickBanked(data.multiplier);
         this.particles.burst(this.physics.pos, 24, 0x4dffb8, 10);
+        this._triggerCameraDip(0.46);
         const topLabel = data.labels.slice(0, 2).join(' + ');
         this.hud.pushToast(`${topLabel || 'STYLISH LANDING'} +${data.points.toLocaleString()}`, 'mint');
       } else if (type === 'land_soft') {
         this.particles.burst(this.physics.pos, 14, 0xeef8ff, 7);
+        this._triggerCameraDip(0.28);
       } else if (type === 'crash') {
         this.sound.playCrash();
         this.particles.burst(this.physics.pos, 48, 0xffffff, 16);
@@ -433,6 +803,9 @@ class AlpineSurfGame {
       this.course.update(0, 0);
       this.physics.reset(this.selectedRider);
       this.rider.update(this.physics, 0.016);
+      if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+        this._updateStageLighting(1, true);
+      }
     };
 
     document.querySelectorAll('.map-card').forEach((btn) => {
@@ -449,6 +822,14 @@ class AlpineSurfGame {
       this.sound.init();
       this.startRun(true);
     });
+
+    const btnGfx = document.getElementById('btn-graphics-toggle');
+    if (btnGfx) {
+      btnGfx.addEventListener('click', () => {
+        const next = this.graphicsMode === 'enhanced' ? 'classic' : 'enhanced';
+        this.setGraphicsMode(next, true);
+      });
+    }
 
     document.getElementById('btn-sound-toggle').addEventListener('click', () => {
       this.sound.init();
@@ -518,6 +899,9 @@ class AlpineSurfGame {
       this.terrain.update(0);
       this.physics.reset(this.selectedRider);
       this.rider.update(this.physics, 0.016);
+      if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+        this._updateStageLighting(1, true);
+      }
     };
 
     const makePill = (kind, item) => {
@@ -552,8 +936,19 @@ class AlpineSurfGame {
   }
 
   _applyMobilePerformanceTuning() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const maxDpr = this.touch.isMobile ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     if (this.renderer) {
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.setPixelRatio(dpr);
+    }
+    if (this.composer) {
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.setSize(w, h);
     }
   }
 
@@ -604,6 +999,13 @@ class AlpineSurfGame {
     this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
     this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
     this.camRoll = 0;
+    this.camImpactDip = 0;
+    this.camImpactVel = 0;
+    this.camShakeTime = 0;
+    this.camShakeMag = 0;
+    if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+      this._updateStageLighting(1, true);
+    }
 
     this.gameState = 'playing';
     this.touch.resetStick();
@@ -659,6 +1061,13 @@ class AlpineSurfGame {
     this.terrain.update(0);
     this.physics.reset(this.selectedRider);
     this.rider.setRiderType(this.selectedRider);
+    this.camImpactDip = 0;
+    this.camImpactVel = 0;
+    this.camShakeTime = 0;
+    this.camShakeMag = 0;
+    if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+      this._updateStageLighting(1, true);
+    }
     this.hud.showScreen('menu');
   }
 
@@ -761,6 +1170,27 @@ class AlpineSurfGame {
     this.camLookAt.lerp(desiredLook, lookLerp);
 
     this.camera.position.copy(this.camPos);
+
+    // Enhanced-only gentle landing dip & micro-shake on rail locks / ring boosts
+    if (this.graphicsMode === 'enhanced') {
+      const springK = 140;
+      const damp = 15;
+      const accel = -springK * this.camImpactDip - damp * this.camImpactVel;
+      this.camImpactVel += accel * dt;
+      this.camImpactDip += this.camImpactVel * dt;
+      this.camera.position.y -= Math.max(-0.22, Math.min(0.42, this.camImpactDip));
+
+      if (this.camShakeTime > 0) {
+        this.camShakeTime = Math.max(0, this.camShakeTime - dt);
+        this.camShakePhase += dt * 58;
+        const fade = this.camShakeTime / this.camShakeDuration;
+        const mag = this.camShakeMag * fade;
+        this.camera.position.x += Math.sin(this.camShakePhase * 1.13) * mag;
+        this.camera.position.y += Math.cos(this.camShakePhase * 1.47) * mag * 0.72;
+        if (this.camShakeTime === 0) this.camShakeMag = 0;
+      }
+    }
+
     this.camera.lookAt(this.camLookAt);
 
     // Dynamic subtle camera bank roll when carving & locking onto CS surf walls!
@@ -782,11 +1212,15 @@ class AlpineSurfGame {
 
   _updateEnvironment(nowMs) {
     const p = this.physics.pos;
+    const tSec = nowMs * 0.001;
     this.skyDome.position.copy(p);
+    if (this.skyMat) {
+      this.skyMat.uniforms.uTime.value = tSec;
+    }
 
     if (this.auroraMesh && this.auroraMesh.visible) {
       this.auroraMesh.position.set(p.x, p.y + 115, p.z - 290);
-      this.auroraMat.uniforms.uTime.value = nowMs * 0.001;
+      this.auroraMat.uniforms.uTime.value = tSec;
     }
 
     // Keep directional sun & shadow frustum locked onto rider
@@ -825,10 +1259,11 @@ class AlpineSurfGame {
       this.course.update(this.physics.pos.z, frameDt);
       this.terrain.update(this.physics.pos.z);
 
-      // Smoothly transition snowfall weather & subtle snow fog density per chunk!
+      // Smoothly transition snowfall weather, time-of-day mood & subtle snow fog density per chunk!
       const weather = this.course.getWeatherAtZ(this.physics.pos.z);
       this.particles.setWeather(weather);
-      const baseFog = MAPS[this.selectedMap].sky.fogDensity;
+      const moodFogMul = this._updateStageLighting(frameDt, false) || 1.0;
+      const baseFog = MAPS[this.selectedMap].sky.fogDensity * moodFogMul;
       const targetFog =
         weather === 'medium' ? baseFog * 1.48 : weather === 'light' ? baseFog * 1.15 : baseFog * 0.85;
       this.scene.fog.density += (targetFog - this.scene.fog.density) * Math.min(1, frameDt * 0.8);
@@ -847,7 +1282,11 @@ class AlpineSurfGame {
 
     this._updateCamera(frameDt);
     this._updateEnvironment(now);
-    this.renderer.render(this.scene, this.camera);
+    if (!this.touch.isMobile && this.graphicsMode === 'enhanced' && this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }
 
