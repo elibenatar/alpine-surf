@@ -1397,7 +1397,7 @@ class AlpineSurfGame {
     if (kind === 'blue_avalanche') return 'AVALANCHE ORB';
     if (kind === 'red_snowball' || kind === 'snowball') return 'SEEKER BALL';
     if (kind === 'green_snowball') return 'FROST BALL';
-    if (kind === 'aurora_star') return 'AURORA STAR';
+    if (kind === 'aurora_star') return 'AURA STAR';
     if (kind === 'slush') return 'SLUSH';
     return 'SNOWBALL';
   }
@@ -1450,7 +1450,7 @@ class AlpineSurfGame {
       kind === 'slush'
         ? `SLIPPED IN ${ownerName ? `${ownerName}'S ` : ''}SLUSH!`
         : kind === 'aurora_star'
-        ? `BUMPED BY ${ownerName ? `${ownerName}'S ` : ''}AURORA STAR!`
+        ? `BUMPED BY ${ownerName ? `${ownerName}'S ` : ''}AURA STAR!`
         : `HIT BY ${ownerName ? `${ownerName}'S ` : ''}${label}!`;
     this.hud.pushToast(toast, 'coral');
     if (fromId && !fromId.startsWith('bot-') && this.mp?.sendItemFeedback) {
@@ -2273,7 +2273,7 @@ class AlpineSurfGame {
           this.particles.burst(this.physics.pos, 38, 0xff4fd8, 15);
           this.particles.burst(this.physics.pos, 28, 0x4dffb8, 14);
           this._triggerCameraShake(0.18, 0.24);
-          this.hud.pushToast('🌈 AURORA STAR!', 'mint');
+          this.hud.pushToast('🌈 AURA STAR!', 'mint');
         } else if (item?.id === 'green_snowball') {
           this.sound.playJump();
           this.particles.burst(this.physics.pos, 16, 0x4dff88, 9);
@@ -2353,7 +2353,7 @@ class AlpineSurfGame {
       this.particles.burst(this.physics.pos, 18, 0xff5a1f, 12);
       this._triggerCameraShake(0.16, 0.22);
       this.hud.pushToast('🚀 TURBO BOOST!', 'gold');
-    } else if (res && res.type === 'star') {
+    } else if (res && (res.type === 'aurora_star' || res.type === 'star')) {
       this.physics.applyStarPower(res.duration || 7.0, res.strength || 22);
       this.sound.playRingBoost();
     }

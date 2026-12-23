@@ -1132,7 +1132,7 @@ export class SurfPhysics {
     this.crouchBounce = Math.min(1.0, 0.35 + airDuration * 0.45);
 
     const wrappedFlip = Math.abs(Math.atan2(Math.sin(this.trickFlipAngle), Math.cos(this.trickFlipAngle)));
-    if (airDuration > 0.35 && wrappedFlip > 1.22) {
+    if (airDuration > 0.35 && wrappedFlip > 1.22 && this.starTimer <= 0) {
       this._triggerCrash('LANDED UPSIDE DOWN');
       return;
     }

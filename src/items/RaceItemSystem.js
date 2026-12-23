@@ -46,7 +46,7 @@ const ITEM_DEFS = {
   green_snowball: { id: 'green_snowball', name: 'FROST BALL', icon: '🟢' },
   red_snowball: { id: 'red_snowball', name: 'SEEKER BALL', icon: '🔴' },
   blue_avalanche: { id: 'blue_avalanche', name: 'AVALANCHE ORB', icon: '🔵' },
-  aurora_star: { id: 'aurora_star', name: 'AURORA STAR', icon: '🌈' },
+  aurora_star: { id: 'aurora_star', name: 'AURA STAR', icon: '🌈' },
 };
 
 function normalizeProjectileKind(kind) {
