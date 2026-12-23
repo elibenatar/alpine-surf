@@ -4,8 +4,11 @@ const ROOM_PREFIX = 'alpine-surf-room-';
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 4;
 const JOIN_TIMEOUT_MS = 12000;
-const SEND_INTERVAL_MS = 48; // ~20 Hz
-const RELAY_MIN_INTERVAL_MS = 35; // safeguard against flooding
+const SEND_INTERVAL_MS = 40; // ~25 Hz
+const BOT_SEND_INTERVAL_MS = 48; // ~20 Hz per bot
+const RELAY_MIN_INTERVAL_MS = 28; // safeguard against flooding without dropping 25 Hz jitter
+const PING_INTERVAL_MS = 2500;
+const MAX_BOTS = 5;
 const VALID_STAGES = new Set([2, 3, 4]);
 
 const PEER_CONFIG = {
@@ -36,6 +39,12 @@ function normalizeRoomCode(code) {
 function sanitizeStageCount(n, fallback = 3) {
   const num = Number(n);
   return VALID_STAGES.has(num) ? num : fallback;
+}
+
+function sanitizeBotCount(n, fallback = 0) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.max(0, Math.min(MAX_BOTS, Math.round(v)));
 }
 
 function sanitizeName(name) {
@@ -77,6 +86,11 @@ function sanitizeSnapshot(s, fallbackPlayer) {
     color: sanitizeColor(s?.color ?? fallbackPlayer?.color),
     name: sanitizeName(s?.name ?? fallbackPlayer?.name),
     crashed: Boolean(s?.crashed),
+    shielded: Boolean(s?.shielded),
+    starActive: Boolean(s?.starActive),
+    boosting: Boolean(s?.boosting),
+    spinout: Boolean(s?.spinout),
+    isBot: Boolean(s?.isBot ?? fallbackPlayer?.isBot),
     progress: Math.max(0, Math.min(1, num(s?.progress, fallbackPlayer?.progress ?? 0))),
     distance: Math.max(0, num(s?.distance, fallbackPlayer?.distance ?? 0)),
     finished: Boolean(s?.finished ?? fallbackPlayer?.finished),
@@ -94,6 +108,7 @@ function clonePlayer(p) {
     rider: p.rider,
     color: p.color,
     isHost: Boolean(p.isHost),
+    isBot: Boolean(p.isBot),
     finished: Boolean(p.finished),
     finishTimeMs: p.finishTimeMs ?? null,
     progress: num(p.progress, 0),
@@ -102,8 +117,9 @@ function clonePlayer(p) {
 }
 
 /**
- * Zero-backend PeerJS WebRTC room manager (star topology: host relays lobby & ~20 Hz state).
- * Supports optional callbacks: onItemEvent(fromId, payload), onItemHit(fromId, payload).
+ * Zero-backend PeerJS WebRTC room manager (star topology: host relays lobby & ~25 Hz state).
+ * Supports optional callbacks: onItemEvent(fromId, payload), onItemHit(fromId, payload, targetId),
+ * onItemFeedback(fromId, payload, targetId), onBoxPickup(boxIdx, fromId).
  */
 export class MultiplayerManager {
   constructor(callbacks = {}) {
@@ -115,9 +131,14 @@ export class MultiplayerManager {
     this.selfId = null;
     this.players = new Map();
     this.totalStages = 3;
+    this.botCount = 0;
 
     this.seed = null;
     this.racing = false;
+
+    this.rttMs = 0;
+    this.clockOffsetMs = 0;
+    this._hasClockSync = false;
 
     this.peer = null;
     this.connections = new Map(); // host: peerId -> DataConnection
@@ -125,9 +146,50 @@ export class MultiplayerManager {
 
     this._localProfile = { name: 'RIDER', rider: 'snowboard', color: '#38e8ff' };
     this._lastSendMs = 0;
+    this._seq = 0;
     this._lastRelayMs = new Map();
+    this._lastSeqById = new Map();
+    this._botSeqById = new Map();
+    this._botLastSendMs = new Map();
+    this._pingTimer = null;
     this._joinTimer = null;
     this._leaving = false;
+  }
+
+  getPingMs() {
+    return Math.round(this.rttMs);
+  }
+
+  getSyncedNowMs() {
+    return Date.now() + (this.isHost ? 0 : Math.round(this.clockOffsetMs));
+  }
+
+  _isStaleSeq(id, seq) {
+    if (typeof seq !== 'number' || !Number.isFinite(seq)) return false;
+    const prev = this._lastSeqById.get(id);
+    if (prev !== undefined && seq <= prev) return true;
+    this._lastSeqById.set(id, seq);
+    return false;
+  }
+
+  _sendPing() {
+    if (!this.inRoom || this.isHost) return;
+    this._sendToHost({ type: 'ping', t0: Date.now() });
+  }
+
+  _startPingLoop() {
+    this._stopPingLoop();
+    this._sendPing();
+    this._pingTimer = setInterval(() => {
+      this._sendPing();
+    }, PING_INTERVAL_MS);
+  }
+
+  _stopPingLoop() {
+    if (this._pingTimer) {
+      clearInterval(this._pingTimer);
+      this._pingTimer = null;
+    }
   }
 
   _emitStatus(text, isError = false) {
@@ -143,6 +205,7 @@ export class MultiplayerManager {
       roomCode: this.roomCode,
       isHost: this.isHost,
       totalStages: this.totalStages,
+      botCount: this.botCount,
       seed: this.seed,
       racing: this.racing,
     };
@@ -187,13 +250,14 @@ export class MultiplayerManager {
     return false;
   }
 
-  _makePlayer(id, profile, isHost = false) {
+  _makePlayer(id, profile, isHost = false, isBot = false) {
     return {
       id,
       name: sanitizeName(profile?.name),
       rider: sanitizeRider(profile?.rider),
       color: sanitizeColor(profile?.color),
       isHost: Boolean(isHost),
+      isBot: Boolean(isBot ?? profile?.isBot),
       finished: false,
       finishTimeMs: null,
       progress: 0,
@@ -322,6 +386,7 @@ export class MultiplayerManager {
         if (this.connections.get(peerId) !== conn) return;
         this.connections.delete(peerId);
         this._lastRelayMs.delete(peerId);
+        this._lastSeqById.delete(peerId);
 
         const existing = this.players.get(peerId);
         if (existing) {
@@ -372,9 +437,22 @@ export class MultiplayerManager {
         break;
       }
 
+      case 'ping': {
+        if (_conn && _conn.open) {
+          try {
+            _conn.send({ type: 'pong', t0: msg.t0, serverNow: Date.now() });
+          } catch {
+            // Ignore transient send failures on closing channels
+          }
+        }
+        break;
+      }
+
       case 'state': {
         const player = this.players.get(peerId);
         if (!player || !msg.snapshot) return;
+
+        if (this._isStaleSeq(peerId, msg.seq)) return;
 
         const now = performance.now();
         const prev = this._lastRelayMs.get(peerId) ?? 0;
@@ -388,8 +466,13 @@ export class MultiplayerManager {
         player.rider = clean.rider;
         player.color = clean.color;
 
-        this.callbacks.onRemoteState?.(peerId, clean);
-        this._broadcast({ type: 'state', id: peerId, snapshot: clean }, peerId);
+        const ts = Number.isFinite(msg.ts) ? msg.ts : Date.now();
+        this.callbacks.onRemoteState?.(peerId, clean, ts);
+        const packet = { type: 'state', id: peerId, snapshot: clean, ts };
+        if (typeof msg.seq === 'number' && Number.isFinite(msg.seq)) {
+          packet.seq = msg.seq;
+        }
+        this._broadcast(packet, peerId);
         break;
       }
 
@@ -434,6 +517,8 @@ export class MultiplayerManager {
         const targetId = msg.targetId;
         if (targetId === this.selfId) {
           this.callbacks.onItemHit?.(fromId, payload);
+        } else if (targetId && this.players.get(targetId)?.isBot) {
+          this.callbacks.onItemHit?.(fromId, payload, targetId);
         } else {
           const packet = { type: 'item_hit', fromId, targetId, payload };
           const targetConn = targetId ? this.connections.get(targetId) : null;
@@ -447,6 +532,42 @@ export class MultiplayerManager {
             this._broadcast(packet, peerId);
           }
         }
+        break;
+      }
+
+      case 'item_feedback': {
+        const fromId = msg.fromId || peerId;
+        const targetId = msg.targetId ?? null;
+        const payload = msg.payload ?? null;
+        const packet = { type: 'item_feedback', fromId, targetId, payload };
+        if (!targetId) {
+          this._broadcast(packet, peerId);
+          this.callbacks.onItemFeedback?.(fromId, payload);
+        } else if (targetId === this.selfId) {
+          this.callbacks.onItemFeedback?.(fromId, payload);
+        } else if (this.players.get(targetId)?.isBot) {
+          this.callbacks.onItemFeedback?.(fromId, payload, targetId);
+        } else {
+          const targetConn = this.connections.get(targetId);
+          if (targetConn && targetConn.open) {
+            try {
+              targetConn.send(packet);
+            } catch {
+              // Ignore transient send failures on closing channels
+            }
+          } else {
+            this._broadcast(packet, peerId);
+          }
+        }
+        break;
+      }
+
+      case 'box_pickup': {
+        const boxIdx = Math.round(num(msg.boxIdx, -1));
+        if (boxIdx < 0) return;
+        const fromId = msg.fromId || peerId;
+        this._broadcast({ type: 'box_pickup', fromId, boxIdx }, peerId);
+        this.callbacks.onBoxPickup?.(boxIdx, fromId);
         break;
       }
 
@@ -536,6 +657,7 @@ export class MultiplayerManager {
             color: this._localProfile.color,
           });
 
+          this._startPingLoop();
           this._emitStatus(`Connected to room ${normalized}`);
           this._emitLobby();
           resolve(normalized);
@@ -613,6 +735,9 @@ export class MultiplayerManager {
           if (msg.meta.totalStages != null) {
             this.totalStages = sanitizeStageCount(msg.meta.totalStages, this.totalStages);
           }
+          if (msg.meta.botCount != null) {
+            this.botCount = sanitizeBotCount(msg.meta.botCount, this.botCount);
+          }
           this.seed = msg.meta.seed ?? this.seed;
           this.racing = Boolean(msg.meta.racing);
         }
@@ -620,10 +745,32 @@ export class MultiplayerManager {
         break;
       }
 
+      case 'pong': {
+        const t0 = num(msg.t0, NaN);
+        const serverNow = num(msg.serverNow, NaN);
+        if (Number.isFinite(t0) && Number.isFinite(serverNow)) {
+          const sampleRtt = Math.max(0, Date.now() - t0);
+          const sampleOffset = serverNow - (t0 + sampleRtt * 0.5);
+          if (!this._hasClockSync) {
+            this.rttMs = sampleRtt;
+            this.clockOffsetMs = sampleOffset;
+            this._hasClockSync = true;
+          } else {
+            this.rttMs = this.rttMs * 0.7 + sampleRtt * 0.3;
+            this.clockOffsetMs = this.clockOffsetMs * 0.7 + sampleOffset * 0.3;
+          }
+        }
+        break;
+      }
+
       case 'race_start': {
         this.seed = msg.seed;
         this.totalStages = sanitizeStageCount(msg.totalStages, this.totalStages);
+        if (msg.botCount != null) {
+          this.botCount = sanitizeBotCount(msg.botCount, this.botCount);
+        }
         this.racing = true;
+        this._lastSeqById.clear();
         if (Array.isArray(msg.players)) {
           this.players.clear();
           for (const p of msg.players) {
@@ -635,6 +782,7 @@ export class MultiplayerManager {
         this.callbacks.onRaceStart?.({
           seed: msg.seed,
           totalStages: this.totalStages,
+          botCount: this.botCount,
           startAtMs: msg.startAtMs,
           players: this._getPlayersArray(),
         });
@@ -644,6 +792,7 @@ export class MultiplayerManager {
 
       case 'state': {
         if (!msg.id || msg.id === this.selfId || !msg.snapshot) return;
+        if (this._isStaleSeq(msg.id, msg.seq)) return;
         const player = this.players.get(msg.id);
         const clean = sanitizeSnapshot(msg.snapshot, player);
         if (player) {
@@ -653,7 +802,8 @@ export class MultiplayerManager {
           player.rider = clean.rider;
           player.color = clean.color;
         }
-        this.callbacks.onRemoteState?.(msg.id, clean);
+        const ts = Number.isFinite(msg.ts) ? msg.ts : null;
+        this.callbacks.onRemoteState?.(msg.id, clean, ts);
         break;
       }
 
@@ -683,6 +833,7 @@ export class MultiplayerManager {
         const existing = this.players.get(msg.id);
         const name = msg.name ?? existing?.name ?? 'RIDER';
         this.players.delete(msg.id);
+        this._lastSeqById.delete(msg.id);
         this.callbacks.onPlayerLeft?.(msg.id, name);
         this._emitLobby();
         break;
@@ -707,6 +858,21 @@ export class MultiplayerManager {
       case 'item_hit': {
         if (msg.targetId && msg.targetId !== this.selfId) return;
         this.callbacks.onItemHit?.(msg.fromId, msg.payload ?? null);
+        break;
+      }
+
+      case 'item_feedback': {
+        if (msg.targetId && msg.targetId !== this.selfId) return;
+        if (msg.fromId && msg.fromId === this.selfId) return;
+        this.callbacks.onItemFeedback?.(msg.fromId, msg.payload ?? null);
+        break;
+      }
+
+      case 'box_pickup': {
+        if (msg.fromId && msg.fromId === this.selfId) return;
+        const boxIdx = Math.round(num(msg.boxIdx, -1));
+        if (boxIdx < 0) return;
+        this.callbacks.onBoxPickup?.(boxIdx, msg.fromId);
         break;
       }
 
@@ -758,6 +924,102 @@ export class MultiplayerManager {
   }
 
   /**
+   * Host sets AI bot count (0..5) and broadcasts lobby.
+   */
+  setBotCount(n) {
+    if (!this.inRoom || !this.isHost) return;
+    this.botCount = sanitizeBotCount(n, this.botCount);
+    this._broadcastLobby();
+    this._emitLobby();
+  }
+
+  /**
+   * Host replaces any existing bot entries in `this.players` while preserving human players.
+   */
+  setBots(botPlayersArray = []) {
+    if (!this.inRoom || !this.isHost) return;
+
+    for (const [id, p] of this.players) {
+      if (p.isBot) {
+        this.players.delete(id);
+        this._botLastSendMs.delete(id);
+        this._botSeqById.delete(id);
+        this._lastSeqById.delete(id);
+      }
+    }
+
+    for (const bot of botPlayersArray || []) {
+      if (!bot || !bot.id) continue;
+      if (this.players.has(bot.id) && !this.players.get(bot.id).isBot) continue;
+      this.players.set(bot.id, clonePlayer({ ...bot, isHost: false, isBot: true }));
+    }
+
+    this._broadcastLobby();
+    this._emitLobby();
+  }
+
+  /**
+   * Host updates a bot's progress/state and broadcasts throttled (~20 Hz per bot) state packets.
+   */
+  updateBotState(botId, snapshot) {
+    if (!this.inRoom || !this.isHost || !botId || !snapshot) return;
+
+    const now = performance.now();
+    const prev = this._botLastSendMs.get(botId) ?? 0;
+    if (now - prev < BOT_SEND_INTERVAL_MS) return;
+    this._botLastSendMs.set(botId, now);
+
+    const bot = this.players.get(botId);
+    const clean = sanitizeSnapshot({ ...snapshot, isBot: true }, bot);
+    if (bot) {
+      bot.progress = clean.progress;
+      bot.distance = clean.distance;
+      bot.name = clean.name;
+      bot.rider = clean.rider;
+      bot.color = clean.color;
+    }
+
+    const seq = (this._botSeqById.get(botId) ?? 0) + 1;
+    this._botSeqById.set(botId, seq);
+    const ts = this.getSyncedNowMs();
+
+    this._broadcast({ type: 'state', id: botId, seq, ts, snapshot: clean });
+  }
+
+  /**
+   * Host marks an AI bot as finished so it appears cleanly on all podiums.
+   */
+  sendBotFinished(botId, finishTimeMs) {
+    if (!this.inRoom || !this.isHost || !botId) return;
+
+    const player = this.players.get(botId);
+    if (!player || player.finished) return;
+
+    const timeMs = Math.max(0, Math.round(num(finishTimeMs, 0)));
+    player.finished = true;
+    player.finishTimeMs = timeMs;
+    player.progress = 1;
+
+    this._broadcast({
+      type: 'finished',
+      id: botId,
+      name: player.name,
+      color: player.color,
+      finishTimeMs: timeMs,
+      isBot: true,
+    });
+    this._broadcastLobby();
+
+    this.callbacks.onPlayerFinished?.(botId, {
+      name: player.name,
+      color: player.color,
+      finishTimeMs: timeMs,
+      isBot: true,
+    });
+    this._emitLobby();
+  }
+
+  /**
    * Host triggers a synchronized race start with shared seed & 3.4s countdown.
    */
   startRace() {
@@ -767,6 +1029,9 @@ export class MultiplayerManager {
     const startAtMs = Date.now() + 3400;
     this.seed = seed;
     this.racing = true;
+    this._lastSeqById.clear();
+    this._botSeqById.clear();
+    this._botLastSendMs.clear();
 
     for (const p of this.players.values()) {
       p.finished = false;
@@ -780,6 +1045,7 @@ export class MultiplayerManager {
       type: 'race_start',
       seed,
       totalStages: this.totalStages,
+      botCount: this.botCount,
       startAtMs,
       players,
     });
@@ -789,13 +1055,14 @@ export class MultiplayerManager {
     this.callbacks.onRaceStart?.({
       seed,
       totalStages: this.totalStages,
+      botCount: this.botCount,
       startAtMs,
       players,
     });
   }
 
   /**
-   * Send local rider state snapshot, internally throttled to ~20 Hz.
+   * Send local rider state snapshot, internally throttled to ~25 Hz with seq + synced timestamp.
    */
   sendState(snapshot) {
     if (!this.inRoom || !snapshot) return;
@@ -814,7 +1081,9 @@ export class MultiplayerManager {
       self.color = clean.color;
     }
 
-    const packet = { type: 'state', id: this.selfId, snapshot: clean };
+    const seq = ++this._seq;
+    const ts = this.getSyncedNowMs();
+    const packet = { type: 'state', id: this.selfId, seq, ts, snapshot: clean };
     if (this.isHost) {
       this._broadcast(packet);
     } else {
@@ -854,10 +1123,12 @@ export class MultiplayerManager {
 
   /**
    * Broadcast a multiplayer item usage/world event (host broadcasts, guest sends to host).
+   * Host may pass an explicit bot `fromId`.
    */
-  sendItemEvent(payload) {
+  sendItemEvent(payload, fromId = null) {
     if (!this.inRoom) return;
-    const packet = { type: 'item_event', fromId: this.selfId, payload };
+    const senderId = this.isHost && fromId ? fromId : this.selfId;
+    const packet = { type: 'item_event', fromId: senderId, payload };
     if (this.isHost) {
       this._broadcast(packet);
     } else {
@@ -866,18 +1137,24 @@ export class MultiplayerManager {
   }
 
   /**
-   * Send a targeted item hit notification to another player.
+   * Send a targeted item hit notification to another player or bot.
+   * Optional `projId` is included in payload and host may pass a bot `fromId`.
    */
-  sendItemHit(targetId, kind, senderName) {
+  sendItemHit(targetId, kind, senderName, projId = undefined, fromId = undefined) {
     if (!this.inRoom || !targetId) return;
-    const payload = { kind, senderName };
+    const senderId = this.isHost && fromId ? fromId : this.selfId;
+    const payload = projId !== undefined ? { kind, senderName, projId } : { kind, senderName };
     if (targetId === this.selfId) {
-      this.callbacks.onItemHit?.(this.selfId, payload);
+      this.callbacks.onItemHit?.(senderId, payload);
+      return;
+    }
+    if (this.isHost && this.players.get(targetId)?.isBot) {
+      this.callbacks.onItemHit?.(senderId, payload, targetId);
       return;
     }
     const packet = {
       type: 'item_hit',
-      fromId: this.selfId,
+      fromId: senderId,
       targetId,
       payload,
     };
@@ -898,11 +1175,71 @@ export class MultiplayerManager {
   }
 
   /**
+   * Broadcast a shared item box pickup event so all peers hide the box immediately.
+   * Host may pass an explicit bot `fromId`.
+   */
+  sendBoxPickup(boxIdx, fromId = null) {
+    if (!this.inRoom) return;
+    const idx = Math.round(num(boxIdx, -1));
+    if (idx < 0) return;
+    const senderId = this.isHost && fromId ? fromId : this.selfId;
+    const packet = { type: 'box_pickup', fromId: senderId, boxIdx: idx };
+    if (this.isHost) {
+      this._broadcast(packet);
+    } else {
+      this._sendToHost(packet);
+    }
+  }
+
+  /**
+   * Send item feedback (e.g. `shield_blocked`, `star_deflected`, `hit_confirmed`) to a peer.
+   * Host may pass an explicit bot `fromId`.
+   */
+  sendItemFeedback(targetId, payload, fromId = null) {
+    if (!this.inRoom) return;
+    const senderId = this.isHost && fromId ? fromId : this.selfId;
+    if (targetId === this.selfId) {
+      this.callbacks.onItemFeedback?.(senderId, payload ?? null);
+      return;
+    }
+    if (this.isHost && targetId && this.players.get(targetId)?.isBot) {
+      this.callbacks.onItemFeedback?.(senderId, payload ?? null, targetId);
+      return;
+    }
+    const packet = {
+      type: 'item_feedback',
+      fromId: senderId,
+      targetId: targetId ?? null,
+      payload: payload ?? null,
+    };
+    if (this.isHost) {
+      if (!targetId) {
+        this._broadcast(packet);
+      } else {
+        const targetConn = this.connections.get(targetId);
+        if (targetConn && targetConn.open) {
+          try {
+            targetConn.send(packet);
+          } catch {
+            // Ignore transient send failures on closing channels
+          }
+        } else {
+          this._broadcast(packet);
+        }
+      }
+    } else {
+      this._sendToHost(packet);
+    }
+  }
+
+  /**
    * Cleanly close all WebRTC connections, destroy Peer, and reset manager state.
    */
   leave() {
     if (this._leaving) return;
     this._leaving = true;
+
+    this._stopPingLoop();
 
     if (this._joinTimer) {
       clearTimeout(this._joinTimer);
@@ -946,9 +1283,17 @@ export class MultiplayerManager {
     this.selfId = null;
     this.seed = null;
     this.racing = false;
+    this.botCount = 0;
+    this.rttMs = 0;
+    this.clockOffsetMs = 0;
+    this._hasClockSync = false;
+    this._seq = 0;
     this.players.clear();
     this._lastSendMs = 0;
     this._lastRelayMs.clear();
+    this._lastSeqById.clear();
+    this._botSeqById.clear();
+    this._botLastSendMs.clear();
     this._leaving = false;
   }
 }

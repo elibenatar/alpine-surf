@@ -275,7 +275,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.37</span>
+          <span class="mono" style="opacity:0.65">v1.38</span>
         </div>
       </div>
     </div>
@@ -408,10 +408,25 @@
             </div>
           </div>
 
+          <div class="mp-room-meta">
+            <span class="label">AI BOTS</span>
+            <div class="mp-stage-pills mp-bot-pills" id="mp-room-bots">
+              <button type="button" class="mp-stage-btn active" data-bots="0">0</button>
+              <button type="button" class="mp-stage-btn" data-bots="1">1</button>
+              <button type="button" class="mp-stage-btn" data-bots="2">2</button>
+              <button type="button" class="mp-stage-btn" data-bots="3">3</button>
+              <button type="button" class="mp-stage-btn" data-bots="4">4</button>
+              <button type="button" class="mp-stage-btn" data-bots="5">5</button>
+            </div>
+          </div>
+
           <div class="mp-players-wrap">
             <div class="mp-players-header">
               <span class="label">RACERS IN LOBBY</span>
-              <span id="mp-player-count" class="label mono">0</span>
+              <span class="mp-header-right">
+                <span id="mp-ping-badge" class="mp-ping-badge mono hidden">-- ms</span>
+                <span id="mp-player-count" class="label mono">0</span>
+              </span>
             </div>
             <div id="mp-player-list" class="mp-player-list"></div>
           </div>

@@ -2627,6 +2627,37 @@ body.is-mobile .race-item-name {
   }
 }
 
+/* Multiplayer Bots, Ping & Item Labels (v1.38) */
+.mp-bot-pills {
+  gap: 5px;
+}
+
+.mp-bot-pills .mp-stage-btn {
+  padding: 6px 0;
+  min-width: 34px;
+}
+
+.mp-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mp-ping-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(77, 255, 184, 0.14);
+  border: 1px solid rgba(77, 255, 184, 0.32);
+  color: var(--mint);
+}
+
+.mp-tag.bot {
+  background: rgba(167, 139, 250, 0.22);
+  color: #d6c5ff;
+}
+
 @media (max-width: 720px) {
   #hud {
     padding: 10px 12px 12px;

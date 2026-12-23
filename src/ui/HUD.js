@@ -34,6 +34,8 @@ export class HUD {
       mpPlayerList: document.getElementById('mp-player-list'),
       mpPlayerCount: document.getElementById('mp-player-count'),
       mpRoomStages: document.getElementById('mp-room-stages'),
+      mpRoomBots: document.getElementById('mp-room-bots'),
+      mpPingBadge: document.getElementById('mp-ping-badge'),
       btnMpStart: document.getElementById('btn-mp-start'),
       mpWaitHost: document.getElementById('mp-wait-host'),
       mpStatus: document.getElementById('mp-status'),
@@ -353,7 +355,7 @@ export class HUD {
     this.el.mpStatus.classList.toggle('is-error', Boolean(isError));
   }
 
-  renderMpLobby({ inRoom, roomCode, isHost, totalStages, players = [], selfId = null }) {
+  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, pingMs = null, players = [], selfId = null }) {
     if (this.el.mpJoinView) this.el.mpJoinView.classList.toggle('hidden', Boolean(inRoom));
     if (this.el.mpRoomView) this.el.mpRoomView.classList.toggle('hidden', !inRoom);
     if (!inRoom) return;
@@ -362,11 +364,26 @@ export class HUD {
       this.el.mpRoomCode.textContent = roomCode || '----';
     }
     if (this.el.mpPlayerCount) {
-      this.el.mpPlayerCount.textContent = `${players.length} ONLINE`;
+      const botTotal = players.filter((p) => p.isBot).length;
+      const humanTotal = Math.max(0, players.length - botTotal);
+      this.el.mpPlayerCount.textContent =
+        botTotal > 0 ? `${humanTotal} LIVE · ${botTotal} BOT${botTotal > 1 ? 'S' : ''}` : `${humanTotal} ONLINE`;
+    }
+    if (this.el.mpPingBadge) {
+      const showPing = !isHost && Number.isFinite(pingMs) && pingMs >= 0;
+      this.el.mpPingBadge.classList.toggle('hidden', !showPing);
+      if (showPing) this.el.mpPingBadge.textContent = `${Math.round(pingMs)} ms`;
     }
     if (this.el.mpRoomStages) {
       this.el.mpRoomStages.querySelectorAll('.mp-stage-btn').forEach((btn) => {
         btn.classList.toggle('active', Number(btn.dataset.stages) === Number(totalStages));
+        btn.disabled = !isHost;
+      });
+    }
+    if (this.el.mpRoomBots) {
+      const activeBots = Number(botCount) || 0;
+      this.el.mpRoomBots.querySelectorAll('.mp-stage-btn').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.bots) === activeBots);
         btn.disabled = !isHost;
       });
     }
@@ -398,7 +415,12 @@ export class HUD {
         row.appendChild(name);
         row.appendChild(riderTag);
 
-        if (p.isHost) {
+        if (p.isBot) {
+          const botTag = document.createElement('span');
+          botTag.className = 'mp-tag bot';
+          botTag.textContent = 'BOT';
+          row.appendChild(botTag);
+        } else if (p.isHost) {
           const hostTag = document.createElement('span');
           hostTag.className = 'mp-tag host';
           hostTag.textContent = 'HOST';
@@ -448,7 +470,7 @@ export class HUD {
 
       const name = document.createElement('span');
       name.className = 'mp-finish-name';
-      name.textContent = `${p.name || 'RIDER'}${p.id === selfId ? ' (YOU)' : ''}`;
+      name.textContent = `${p.name || 'RIDER'}${p.id === selfId ? ' (YOU)' : p.isBot ? ' [BOT]' : ''}`;
 
       const time = document.createElement('span');
       time.className = `mp-finish-time mono${p.finished ? '' : ' is-racing'}`;

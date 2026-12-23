@@ -6,11 +6,20 @@ const BOX_PICKUP_DIST_SQ = BOX_PICKUP_DIST * BOX_PICKUP_DIST;
 const BOX_RESPAWN_TIME = 6.0;
 const BOX_ROW_STEP = 190;
 
-const SNOWBALL_SPEED = 88.0;
-const SNOWBALL_HOMING_RANGE = 95.0;
+const GREEN_SNOWBALL_SPEED = 114.0;
+const GREEN_SNOWBALL_LIFE = 5.0;
+
+const RED_SNOWBALL_SPEED = 92.0;
+const RED_SNOWBALL_HOMING_RANGE = 120.0;
+const RED_SNOWBALL_LIFE = 4.8;
+
+const BLUE_AVALANCHE_SPEED = 145.0;
+const BLUE_AVALANCHE_LIFE = 14.0;
+const BLUE_BLAST_DIST = 4.6;
+const BLUE_BLAST_DIST_SQ = BLUE_BLAST_DIST * BLUE_BLAST_DIST;
+
 const SNOWBALL_HIT_DIST = 3.2;
 const SNOWBALL_HIT_DIST_SQ = SNOWBALL_HIT_DIST * SNOWBALL_HIT_DIST;
-const SNOWBALL_LIFE = 4.6;
 
 const SLUSH_RADIUS = 5.5;
 const SLUSH_LIFE = 22.0;
@@ -18,18 +27,32 @@ const SLUSH_COOLDOWN = 1.6;
 
 const SHIELD_DURATION = 8.0;
 
+const AURORA_STAR_DURATION = 7.0;
+const AURORA_STAR_STRENGTH = 22.0;
+const STAR_BUMP_DIST = 3.2;
+const STAR_BUMP_DIST_SQ = STAR_BUMP_DIST * STAR_BUMP_DIST;
+const STAR_BUMP_COOLDOWN = 1.8;
+
 const DRAFT_MIN_Z_DELTA = 4.0;
 const DRAFT_MAX_Z_DELTA = 28.0;
 const DRAFT_MAX_DX = 4.8;
 const DRAFT_MAX_DY = 10.0;
 
 const ITEM_DEFS = {
-  turbo: { id: 'turbo', name: 'TURBO ROCKET', icon: '🚀' },
-  triple_turbo: { id: 'triple_turbo', name: 'TRIPLE BOOST', icon: '🔥', charges: 3 },
+  turbo: { id: 'turbo', name: 'TURBO WAX', icon: '🚀' },
+  triple_turbo: { id: 'triple_turbo', name: 'TRIPLE WAX', icon: '🔥', charges: 3 },
   shield: { id: 'shield', name: 'ICE SHIELD', icon: '🛡️' },
-  snowball: { id: 'snowball', name: 'SNOWBALL', icon: '❄️' },
   slush: { id: 'slush', name: 'SLUSH DROP', icon: '💧' },
+  green_snowball: { id: 'green_snowball', name: 'FROST BALL', icon: '🟢' },
+  red_snowball: { id: 'red_snowball', name: 'SEEKER BALL', icon: '🔴' },
+  blue_avalanche: { id: 'blue_avalanche', name: 'AVALANCHE ORB', icon: '🔵' },
+  aurora_star: { id: 'aurora_star', name: 'AURORA STAR', icon: '🌈' },
 };
+
+function normalizeProjectileKind(kind) {
+  if (kind === 'snowball') return 'red_snowball';
+  return kind;
+}
 
 function createRng(seed) {
   let a = (Number.isFinite(seed) ? Math.floor(seed) : 1337) >>> 0;
@@ -163,7 +186,8 @@ function createSlushTexture() {
 
 /**
  * Mario Kart–style downhill item boxes, weighted pickups, slipstream drafting,
- * Ice Shield bubble, homing Snowballs, and Slush Slick hazards for Race Mode.
+ * Ice Shield, Aurora Star, Frost/Seeker Snowballs, Avalanche Orb (Blue Shell),
+ * and Slush Slick hazards for Race Mode.
  */
 export class RaceItemSystem {
   constructor(scene, terrain, course) {
@@ -174,15 +198,20 @@ export class RaceItemSystem {
     this.boxes = [];
     this.projectiles = [];
     this.hazards = [];
+    this.seenHitIds = new Set();
+    this._starBumpCooldowns = new Map();
 
     this.heldItem = null;
     this.shieldTimer = 0;
+    this.starTimer = 0;
     this.draftCharge = 0;
     this.hazardCooldown = 0;
     this.snowballHitCooldown = 0;
+    this.localId = null;
 
     this._elapsed = 0;
     this._lastDrafting = false;
+    this._projSeq = 0;
 
     // Reusable scratch objects (zero per-frame allocations)
     this._upVec = new THREE.Vector3(0, 1, 0);
@@ -191,6 +220,21 @@ export class RaceItemSystem {
 
     this._initSharedAssets();
     this._initShieldMesh();
+    this.starMesh = null;
+    this._starShell = null;
+    this._starRing = null;
+    this._starShellMat = null;
+    this._starRingMat = null;
+  }
+
+  setLocalId(id) {
+    this.localId = id || null;
+  }
+
+  _nextProjId(prefix = 'p') {
+    this._projSeq += 1;
+    const tag = String(prefix || 'p').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 12) || 'p';
+    return `${tag}-${this._projSeq}-${Math.floor(Math.random() * 1000000).toString(36)}`;
   }
 
   _initSharedAssets() {
@@ -225,32 +269,58 @@ export class RaceItemSystem {
       depthWrite: false,
     });
 
+    // Snowball & Avalanche Orb shared geometries/materials
     this._snowballGeo = new THREE.SphereGeometry(0.95, 14, 12);
     this._snowballGlowGeo = new THREE.SphereGeometry(1.42, 12, 10);
-    this._snowballLocalMat = new THREE.MeshStandardMaterial({
-      color: 0xe6fbff,
-      emissive: 0x48e5ff,
-      emissiveIntensity: 0.88,
-      roughness: 0.22,
+
+    this._greenBallMat = new THREE.MeshStandardMaterial({
+      color: 0xd9ffe5,
+      emissive: 0x20f566,
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
       metalness: 0.15,
     });
-    this._snowballLocalGlowMat = new THREE.MeshBasicMaterial({
-      color: 0x48e5ff,
+    this._greenBallGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x20f566,
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.36,
       depthWrite: false,
     });
-    this._snowballRemoteMat = new THREE.MeshStandardMaterial({
-      color: 0xffe8fa,
-      emissive: 0xff4fd8,
-      emissiveIntensity: 0.95,
-      roughness: 0.22,
+
+    this._redBallMat = new THREE.MeshStandardMaterial({
+      color: 0xffdfe5,
+      emissive: 0xff2b4e,
+      emissiveIntensity: 0.98,
+      roughness: 0.2,
       metalness: 0.18,
     });
-    this._snowballRemoteGlowMat = new THREE.MeshBasicMaterial({
-      color: 0xff4fd8,
+    this._redBallGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xff2b4e,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.36,
+      depthWrite: false,
+    });
+
+    this._blueOrbGeo = new THREE.SphereGeometry(1.12, 16, 14);
+    this._blueOrbGlowGeo = new THREE.SphereGeometry(1.72, 12, 10);
+    this._blueOrbRingGeo = new THREE.TorusGeometry(1.68, 0.14, 8, 24);
+    this._blueOrbMat = new THREE.MeshStandardMaterial({
+      color: 0xd8f5ff,
+      emissive: 0x1e9cff,
+      emissiveIntensity: 1.15,
+      roughness: 0.15,
+      metalness: 0.35,
+    });
+    this._blueOrbGlowMat = new THREE.MeshBasicMaterial({
+      color: 0x1e9cff,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this._blueOrbRingMat = new THREE.MeshBasicMaterial({
+      color: 0x8df0ff,
+      transparent: true,
+      opacity: 0.92,
       depthWrite: false,
     });
 
@@ -313,16 +383,24 @@ export class RaceItemSystem {
       depthWrite: false,
     });
 
+    this._starShellGeo = new THREE.IcosahedronGeometry(2.15, 2);
+    this._starRingGeo = new THREE.TorusGeometry(2.28, 0.1, 8, 32);
+
     this._sharedGeos = new Set([
       this._boxGeo,
       this._boxFrameGeo,
       this._boxHaloGeo,
       this._snowballGeo,
       this._snowballGlowGeo,
+      this._blueOrbGeo,
+      this._blueOrbGlowGeo,
+      this._blueOrbRingGeo,
       this._slushGeo,
       this._slushRingGeo,
       this._shieldShellGeo,
       this._shieldWireGeo,
+      this._starShellGeo,
+      this._starRingGeo,
     ]);
   }
 
@@ -334,6 +412,53 @@ export class RaceItemSystem {
     this.shieldMesh.add(this._shieldWire);
     this.shieldMesh.visible = false;
     this.scene.add(this.shieldMesh);
+  }
+
+  _ensureStarMesh() {
+    if (this.starMesh) return this.starMesh;
+    this._starShellMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xff4fd8,
+      emissiveIntensity: 0.95,
+      transparent: true,
+      opacity: 0.34,
+      roughness: 0.08,
+      metalness: 0.35,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this._starRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffe97d,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.starMesh = new THREE.Group();
+    this._starShell = new THREE.Mesh(this._starShellGeo, this._starShellMat);
+    this._starRing = new THREE.Mesh(this._starRingGeo, this._starRingMat);
+    this._starRing.rotation.x = Math.PI * 0.38;
+    this.starMesh.add(this._starShell);
+    this.starMesh.add(this._starRing);
+    this.starMesh.visible = false;
+    this.scene.add(this.starMesh);
+    return this.starMesh;
+  }
+
+  _disposeStarMesh() {
+    if (this.starMesh) {
+      this._removeObjectClean(this.starMesh);
+      this.starMesh = null;
+    }
+    if (this._starShellMat) {
+      this._starShellMat.dispose();
+      this._starShellMat = null;
+    }
+    if (this._starRingMat) {
+      this._starRingMat.dispose();
+      this._starRingMat = null;
+    }
+    this._starShell = null;
+    this._starRing = null;
   }
 
   _removeObjectClean(obj) {
@@ -363,9 +488,13 @@ export class RaceItemSystem {
       this._removeObjectClean(this.hazards[i].mesh);
     }
     this.hazards = [];
+    this.seenHitIds.clear();
+    this._starBumpCooldowns.clear();
+    this._disposeStarMesh();
 
     this.heldItem = null;
     this.shieldTimer = 0;
+    this.starTimer = 0;
     this.draftCharge = 0;
     this.hazardCooldown = 0;
     this.snowballHitCooldown = 0;
@@ -383,6 +512,7 @@ export class RaceItemSystem {
 
     let z = -110;
     let rowIdx = 0;
+    let boxIdx = 0;
     while (z >= minZ) {
       const ch = this.course && typeof this.course.getChunkAtZ === 'function'
         ? this.course.getChunkAtZ(z)
@@ -414,6 +544,7 @@ export class RaceItemSystem {
         this.scene.add(group);
 
         this.boxes.push({
+          idx: boxIdx++,
           mesh: group,
           cube,
           halo,
@@ -433,6 +564,16 @@ export class RaceItemSystem {
     }
   }
 
+  markBoxPicked(idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= this.boxes.length) return false;
+    const box = this.boxes[idx];
+    if (!box || !box.active) return false;
+    box.active = false;
+    box.respawnTimer = BOX_RESPAWN_TIME;
+    box.mesh.visible = false;
+    return true;
+  }
+
   _rollItem(racePlace, raceTotal) {
     const total = Math.max(1, raceTotal || 1);
     const place = Math.max(1, Math.min(total, racePlace || 1));
@@ -441,59 +582,133 @@ export class RaceItemSystem {
 
     let id = 'turbo';
     if (place === 1) {
-      // Leader pool: defensive/trap focused, never triple_turbo
-      if (r < 0.36) id = 'shield';
-      else if (r < 0.70) id = 'slush';
-      else if (r < 0.90) id = 'turbo';
-      else id = 'snowball';
-    } else if (placeFrac >= 0.72) {
-      // Back / trailing comeback pool
-      if (r < 0.44) id = 'triple_turbo';
-      else if (r < 0.74) id = 'turbo';
-      else if (r < 0.94) id = 'snowball';
-      else id = 'shield';
+      // 1st place: shield 30%, slush 28%, green_snowball 26%, turbo 16%
+      if (r < 0.30) id = 'shield';
+      else if (r < 0.58) id = 'slush';
+      else if (r < 0.84) id = 'green_snowball';
+      else id = 'turbo';
+    } else if (placeFrac >= 0.72 && total >= 2) {
+      // Back pack: triple_turbo 26%, aurora_star 18%, blue_avalanche 16%, red_snowball 22%, turbo 18%
+      if (r < 0.26) id = 'triple_turbo';
+      else if (r < 0.44) id = 'aurora_star';
+      else if (r < 0.60) id = 'blue_avalanche';
+      else if (r < 0.82) id = 'red_snowball';
+      else id = 'turbo';
     } else {
-      // Middle pack balanced pool
-      if (r < 0.28) id = 'turbo';
-      else if (r < 0.56) id = 'snowball';
-      else if (r < 0.78) id = 'shield';
-      else if (r < 0.94) id = 'slush';
-      else id = 'triple_turbo';
+      // Middle pack: green_snowball 22%, red_snowball 24%, turbo 16%, shield 14%, slush 10%, triple_turbo 8%, aurora_star 6%
+      if (r < 0.22) id = 'green_snowball';
+      else if (r < 0.46) id = 'red_snowball';
+      else if (r < 0.62) id = 'turbo';
+      else if (r < 0.76) id = 'shield';
+      else if (r < 0.86) id = 'slush';
+      else if (r < 0.94) id = 'triple_turbo';
+      else id = 'aurora_star';
     }
 
     const def = ITEM_DEFS[id];
     return def.charges ? { ...def } : { id: def.id, name: def.name, icon: def.icon };
   }
 
-  _spawnSnowball({ isLocal, ownerName, fromId, x, y, z, vx, vy, vz }) {
+  rollItemForRank(racePlace, raceTotal) {
+    return this._rollItem(racePlace, raceTotal);
+  }
+
+  _findClosestRivalAhead(x, z, targets, excludeId, maxRange = RED_SNOWBALL_HOMING_RANGE, maxLateral = 32) {
+    let bestRival = null;
+    let bestDistSq = maxRange * maxRange;
+    for (let i = 0; i < targets.length; i++) {
+      const r = targets[i];
+      if (!r || (excludeId && r.id === excludeId)) continue;
+      const dz = z - r.z; // positive when rival is ahead downhill (-Z)
+      if (dz < 0 || dz > maxRange) continue;
+      const dx = r.x - x;
+      if (Math.abs(dx) > maxLateral) continue;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestRival = r;
+      }
+    }
+    return bestRival;
+  }
+
+  _findLeaderTarget(targets, excludeId) {
+    let leader = null;
+    let bestProgress = -Infinity;
+    let lowestZ = Infinity;
+    for (let i = 0; i < targets.length; i++) {
+      const r = targets[i];
+      if (!r || (excludeId && r.id === excludeId)) continue;
+      if (Number.isFinite(r.progress)) {
+        if (r.progress > bestProgress || (r.progress === bestProgress && r.z < lowestZ)) {
+          bestProgress = r.progress;
+          lowestZ = r.z;
+          leader = r;
+        }
+      } else if (Number.isFinite(r.z) && r.z < lowestZ) {
+        lowestZ = r.z;
+        leader = r;
+      }
+    }
+    return leader;
+  }
+
+  _spawnProjectile({ kind, projId, targetId, isLocal, ownerName, fromId, x, y, z, vx, vy, vz }) {
+    const normKind = normalizeProjectileKind(kind);
     const group = new THREE.Group();
-    const core = new THREE.Mesh(
-      this._snowballGeo,
-      isLocal ? this._snowballLocalMat : this._snowballRemoteMat
-    );
-    const glow = new THREE.Mesh(
-      this._snowballGlowGeo,
-      isLocal ? this._snowballLocalGlowMat : this._snowballRemoteGlowMat
-    );
-    group.add(core);
-    group.add(glow);
+    let core;
+    let ring = null;
+    let speed;
+    let life;
+
+    if (normKind === 'green_snowball') {
+      core = new THREE.Mesh(this._snowballGeo, this._greenBallMat);
+      const glow = new THREE.Mesh(this._snowballGlowGeo, this._greenBallGlowMat);
+      group.add(core);
+      group.add(glow);
+      speed = GREEN_SNOWBALL_SPEED;
+      life = GREEN_SNOWBALL_LIFE;
+    } else if (normKind === 'blue_avalanche') {
+      core = new THREE.Mesh(this._blueOrbGeo, this._blueOrbMat);
+      const glow = new THREE.Mesh(this._blueOrbGlowGeo, this._blueOrbGlowMat);
+      ring = new THREE.Mesh(this._blueOrbRingGeo, this._blueOrbRingMat);
+      ring.rotation.x = Math.PI * 0.35;
+      group.add(core);
+      group.add(glow);
+      group.add(ring);
+      speed = BLUE_AVALANCHE_SPEED;
+      life = BLUE_AVALANCHE_LIFE;
+    } else {
+      core = new THREE.Mesh(this._snowballGeo, this._redBallMat);
+      const glow = new THREE.Mesh(this._snowballGlowGeo, this._redBallGlowMat);
+      group.add(core);
+      group.add(glow);
+      speed = RED_SNOWBALL_SPEED;
+      life = RED_SNOWBALL_LIFE;
+    }
+
     group.position.set(x, y, z);
     this.scene.add(group);
 
     this.projectiles.push({
+      kind: normKind,
+      projId: projId || this._nextProjId(fromId || 'p'),
+      targetId: targetId || null,
       mesh: group,
       core,
-      isLocal,
+      ring,
+      isLocal: Boolean(isLocal),
       ownerName: ownerName || 'RIVAL',
       fromId: fromId || null,
+      speed,
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(vx, vy, vz),
-      life: SNOWBALL_LIFE,
+      life,
       hitIds: new Set(),
     });
   }
 
-  _spawnSlush({ isLocal, ownerName, fromId, x, y, z }) {
+  _spawnSlush({ projId, isLocal, ownerName, fromId, x, y, z }) {
     const group = new THREE.Group();
     const puddle = new THREE.Mesh(
       this._slushGeo,
@@ -521,9 +736,10 @@ export class RaceItemSystem {
     this.scene.add(group);
 
     this.hazards.push({
+      projId: projId || this._nextProjId(fromId || 's'),
       mesh: group,
       ring,
-      isLocal,
+      isLocal: Boolean(isLocal),
       ownerName: ownerName || 'RIVAL',
       fromId: fromId || null,
       x,
@@ -534,11 +750,42 @@ export class RaceItemSystem {
     });
   }
 
+  _steerProjectileToward(proj, tx, ty, tz, steerRate, safeDt) {
+    const dx = tx - proj.pos.x;
+    const dy = ty - proj.pos.y;
+    const dz = tz - proj.pos.z;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const steer = Math.min(1, safeDt * steerRate);
+    proj.vel.x += ((dx / len) * proj.speed - proj.vel.x) * steer;
+    proj.vel.y += ((dy / len) * proj.speed - proj.vel.y) * steer;
+    proj.vel.z += ((dz / len) * proj.speed - proj.vel.z) * steer;
+    const spd = proj.vel.length() || 1;
+    proj.vel.multiplyScalar(proj.speed / spd);
+  }
+
+  _findTargetById(targetId, riders) {
+    if (!targetId) return null;
+    for (let i = 0; i < riders.length; i++) {
+      const r = riders[i];
+      if (r && r.id === targetId) return r;
+    }
+    return null;
+  }
+
   update(dt, physics, remoteRidersList, racePlace, raceTotal, callbacks) {
     const safeDt = Math.min(0.1, Math.max(0.0001, dt || 0.016));
     this._elapsed += safeDt;
     if (this.hazardCooldown > 0) this.hazardCooldown = Math.max(0, this.hazardCooldown - safeDt);
     if (this.snowballHitCooldown > 0) this.snowballHitCooldown = Math.max(0, this.snowballHitCooldown - safeDt);
+
+    // Decay per-target Aurora Star bump cooldowns
+    if (this._starBumpCooldowns.size > 0) {
+      for (const [id, rem] of this._starBumpCooldowns) {
+        const next = rem - safeDt;
+        if (next <= 0) this._starBumpCooldowns.delete(id);
+        else this._starBumpCooldowns.set(id, next);
+      }
+    }
 
     const cbs = callbacks || {};
     const riders = Array.isArray(remoteRidersList) ? remoteRidersList : [];
@@ -578,6 +825,8 @@ export class RaceItemSystem {
           box.respawnTimer = BOX_RESPAWN_TIME;
           box.mesh.visible = false;
 
+          cbs.onBoxPickup?.(box.idx);
+
           if (!this.heldItem) {
             const rolled = this._rollItem(racePlace, raceTotal);
             this.heldItem = rolled;
@@ -606,6 +855,48 @@ export class RaceItemSystem {
       this.shieldMesh.visible = false;
     }
 
+    // 2b. Update Aurora Star rainbow aura & rival bump collision
+    if (this.starTimer > 0) {
+      this.starTimer = Math.max(0, this.starTimer - safeDt);
+    }
+    const starActive = this.starTimer > 0 || Boolean(
+      hasPhysics && typeof physics.isStarActive === 'function' && physics.isStarActive()
+    );
+    if (starActive && hasPhysics) {
+      const starMesh = this._ensureStarMesh();
+      starMesh.visible = true;
+      starMesh.position.set(px, py, pz);
+      this._starShell.rotation.y += safeDt * 2.4;
+      this._starShell.rotation.x += safeDt * 1.2;
+      this._starRing.rotation.z += safeDt * 4.2;
+      this._starRing.rotation.y -= safeDt * 2.0;
+
+      const hue = (this._elapsed * 1.8) % 1.0;
+      const ringHue = (hue + 0.35) % 1.0;
+      this._starShellMat.emissive.setHSL(hue, 1.0, 0.58);
+      this._starShellMat.color.setHSL((hue + 0.15) % 1.0, 0.9, 0.8);
+      this._starRingMat.color.setHSL(ringHue, 1.0, 0.65);
+
+      const pulse = 1.0 + Math.sin(this._elapsed * 14) * 0.08;
+      starMesh.scale.set(pulse, pulse, pulse);
+
+      if (alive && riders.length > 0) {
+        for (let rIdx = 0; rIdx < riders.length; rIdx++) {
+          const r = riders[rIdx];
+          if (!r || !r.id || this._starBumpCooldowns.has(r.id)) continue;
+          const dx = r.x - px;
+          const dy = r.y - py;
+          const dz = r.z - pz;
+          if (dx * dx + dy * dy + dz * dz < STAR_BUMP_DIST_SQ) {
+            this._starBumpCooldowns.set(r.id, STAR_BUMP_COOLDOWN);
+            cbs.onHitTarget?.(r.id, 'aurora_star', this._nextProjId('star'));
+          }
+        }
+      }
+    } else if (this.starMesh && this.starMesh.visible) {
+      this.starMesh.visible = false;
+    }
+
     // 3. Slipstream drafting behind rivals (downhill is -Z)
     let drafting = false;
     let bestAlign = 0;
@@ -613,7 +904,7 @@ export class RaceItemSystem {
       for (let i = 0; i < riders.length; i++) {
         const r = riders[i];
         if (!r || !Number.isFinite(r.z)) continue;
-        const zDelta = pz - r.z; // > 0 means rival is ahead downhill
+        const zDelta = pz - r.z; // > 0 means rival is ahead
         if (zDelta < DRAFT_MIN_Z_DELTA || zDelta > DRAFT_MAX_Z_DELTA) continue;
         const absDx = Math.abs(r.x - px);
         if (absDx > DRAFT_MAX_DX) continue;
@@ -637,7 +928,7 @@ export class RaceItemSystem {
       }
     }
 
-    // 4. Update Snowball projectiles
+    // 4. Update projectiles (green_snowball, red_snowball, blue_avalanche)
     const grade = (this.terrain.map && this.terrain.map.slopeGrade) || 0.215;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
@@ -648,82 +939,150 @@ export class RaceItemSystem {
         continue;
       }
 
-      // Gentle homing for local snowballs toward closest rival ahead within 95m
-      if (proj.isLocal && riders.length > 0) {
-        let bestRival = null;
-        let bestDistSq = SNOWBALL_HOMING_RANGE * SNOWBALL_HOMING_RANGE;
-        for (let rIdx = 0; rIdx < riders.length; rIdx++) {
-          const r = riders[rIdx];
-          if (!r || proj.hitIds.has(r.id)) continue;
-          const dz = proj.pos.z - r.z; // positive when rival is ahead
-          if (dz < 0 || dz > SNOWBALL_HOMING_RANGE) continue;
-          const dx = r.x - proj.pos.x;
-          if (Math.abs(dx) > 28) continue;
-          const dSq = dx * dx + dz * dz;
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq;
-            bestRival = r;
+      const isHostBotProj = proj.isLocal && proj.fromId && proj.fromId !== 'self' && proj.fromId !== this.localId;
+
+      if (proj.kind === 'blue_avalanche') {
+        // Blue Shell: streaks uphill or downhill at 145 u/s to the #1 leader regardless of distance
+        let target = this._findTargetById(proj.targetId, riders);
+        if (!target) {
+          if (hasPhysics && ((!proj.isLocal && (proj.targetId === this.localId || !this.localId)) || (isHostBotProj && proj.targetId && proj.targetId === this.localId))) {
+            this._steerProjectileToward(proj, px, py, pz, 12.0, safeDt);
+          } else if (proj.isLocal) {
+            const fallbackLeader = this._findLeaderTarget(riders, proj.fromId);
+            if (fallbackLeader) {
+              proj.targetId = fallbackLeader.id;
+              target = fallbackLeader;
+            }
           }
         }
-        if (bestRival) {
-          const tx = bestRival.x - proj.pos.x;
-          const ty = bestRival.y - proj.pos.y;
-          const tz = bestRival.z - proj.pos.z;
-          const len = Math.hypot(tx, ty, tz) || 1;
-          const steer = Math.min(1, safeDt * 4.2);
-          proj.vel.x += ((tx / len) * SNOWBALL_SPEED - proj.vel.x) * steer;
-          proj.vel.y += ((ty / len) * SNOWBALL_SPEED - proj.vel.y) * steer;
-          proj.vel.z += ((tz / len) * SNOWBALL_SPEED - proj.vel.z) * steer;
-          const spd = proj.vel.length() || 1;
-          proj.vel.multiplyScalar(SNOWBALL_SPEED / spd);
+        if (target) {
+          this._steerProjectileToward(proj, target.x, target.y, target.z, 12.0, safeDt);
+        }
+      } else if (proj.kind === 'red_snowball') {
+        // Strong homing for local & remote seeker balls (when targetId is provided)
+        if (proj.isLocal && riders.length > 0) {
+          let bestRival = proj.targetId ? this._findTargetById(proj.targetId, riders) : null;
+          if (!bestRival && isHostBotProj && hasPhysics && proj.targetId && proj.targetId === this.localId) {
+            this._steerProjectileToward(proj, px, py, pz, 7.2, safeDt);
+          } else {
+            if (!bestRival || proj.hitIds.has(bestRival.id) || bestRival.id === proj.fromId) {
+              bestRival = this._findClosestRivalAhead(
+                proj.pos.x,
+                proj.pos.z,
+                riders,
+                proj.fromId,
+                RED_SNOWBALL_HOMING_RANGE,
+                34
+              );
+              if (bestRival) proj.targetId = bestRival.id;
+            }
+            if (bestRival && !proj.hitIds.has(bestRival.id)) {
+              this._steerProjectileToward(proj, bestRival.x, bestRival.y, bestRival.z, 7.2, safeDt);
+            }
+          }
+        } else if (!proj.isLocal && proj.targetId) {
+          const target = this._findTargetById(proj.targetId, riders);
+          if (target) {
+            this._steerProjectileToward(proj, target.x, target.y, target.z, 7.2, safeDt);
+          } else if (hasPhysics && this.localId && proj.targetId === this.localId) {
+            this._steerProjectileToward(proj, px, py, pz, 7.2, safeDt);
+          }
         }
       }
+      // green_snowball is strictly non-homing straight downhill skill-shot
 
       proj.pos.addScaledVector(proj.vel, safeDt);
 
-      // Hug above terrain on downhill hills so projectiles stay visible and clean
+      // Hug terrain slopes cleanly (for blue_avalanche only lift slightly so it clears crests smoothly)
       const groundY = this.terrain.getHeight(proj.pos.x, proj.pos.z);
-      if (proj.pos.y < groundY + 1.05 && proj.pos.y > groundY - 24) {
-        proj.pos.y = groundY + 1.05;
+      const minClear = proj.kind === 'blue_avalanche' ? 1.85 : 1.05;
+      if (proj.pos.y < groundY + minClear && proj.pos.y > groundY - 26) {
+        proj.pos.y = groundY + minClear;
         const slopeVy = proj.vel.z * grade;
         if (proj.vel.y < slopeVy) proj.vel.y = slopeVy;
       }
 
       proj.mesh.position.copy(proj.pos);
-      proj.core.rotation.x += safeDt * 8.0;
-      proj.core.rotation.y += safeDt * 5.0;
+      proj.core.rotation.x += safeDt * (proj.kind === 'blue_avalanche' ? 11.0 : 8.0);
+      proj.core.rotation.y += safeDt * (proj.kind === 'blue_avalanche' ? 7.5 : 5.0);
+      if (proj.ring) {
+        proj.ring.rotation.z += safeDt * 12.0;
+        proj.ring.rotation.y += safeDt * 5.0;
+      }
 
       let removed = false;
+      const hitDistSq = proj.kind === 'blue_avalanche' ? BLUE_BLAST_DIST_SQ : SNOWBALL_HIT_DIST_SQ;
+
       if (proj.isLocal) {
         for (let rIdx = 0; rIdx < riders.length; rIdx++) {
           const r = riders[rIdx];
-          if (!r || proj.hitIds.has(r.id)) continue;
+          if (!r || proj.hitIds.has(r.id) || (proj.fromId && r.id === proj.fromId)) continue;
+          // Blue Avalanche ignores everyone except its #1 leader target!
+          if (proj.kind === 'blue_avalanche' && proj.targetId && r.id !== proj.targetId) continue;
+
           const dx = r.x - proj.pos.x;
           const dy = r.y - proj.pos.y;
           const dz = r.z - proj.pos.z;
-          if (dx * dx + dy * dy + dz * dz < SNOWBALL_HIT_DIST_SQ) {
+          if (dx * dx + dy * dy + dz * dz < hitDistSq) {
             proj.hitIds.add(r.id);
-            if (cbs.onHitTarget) cbs.onHitTarget(r.id, 'snowball');
+            if (proj.projId) this.seenHitIds.add(proj.projId);
+            if (proj.kind === 'blue_avalanche') {
+              cbs.onBlueBlast?.({
+                x: proj.pos.x,
+                y: proj.pos.y,
+                z: proj.pos.z,
+                targetId: r.id,
+                kind: proj.kind,
+                projId: proj.projId,
+              });
+            }
+            cbs.onHitTarget?.(r.id, proj.kind, proj.projId);
             this._removeObjectClean(proj.mesh);
             this.projectiles.splice(i, 1);
             removed = true;
             break;
           }
         }
-      } else if (alive && this.snowballHitCooldown <= 0) {
-        const dx = px - proj.pos.x;
-        const dy = py - proj.pos.y;
-        const dz = pz - proj.pos.z;
-        if (dx * dx + dy * dy + dz * dz < SNOWBALL_HIT_DIST_SQ) {
-          this.snowballHitCooldown = 0.5;
-          this._removeObjectClean(proj.mesh);
-          this.projectiles.splice(i, 1);
-          removed = true;
-          if (this.shieldTimer > 0) {
-            this.breakShield();
-            if (cbs.onShieldBreak) cbs.onShieldBreak();
-          } else if (cbs.onHitHazard) {
-            cbs.onHitHazard('snowball', proj.ownerName);
+      }
+      if (!removed && (!proj.isLocal || isHostBotProj) && alive && this.snowballHitCooldown <= 0) {
+        // Blue Avalanche ignores non-leader riders!
+        const skipForBlue = proj.kind === 'blue_avalanche'
+          && proj.targetId
+          && this.localId
+          && proj.targetId !== this.localId;
+
+        if (!skipForBlue) {
+          const dx = px - proj.pos.x;
+          const dy = py - proj.pos.y;
+          const dz = pz - proj.pos.z;
+          if (dx * dx + dy * dy + dz * dz < hitDistSq) {
+            const alreadySeen = proj.projId && this.seenHitIds.has(proj.projId);
+            this.snowballHitCooldown = 0.5;
+            if (proj.kind === 'blue_avalanche' && !alreadySeen) {
+              cbs.onBlueBlast?.({
+                x: proj.pos.x,
+                y: proj.pos.y,
+                z: proj.pos.z,
+                targetId: proj.targetId || this.localId || 'self',
+                kind: proj.kind,
+                projId: proj.projId,
+              });
+            }
+            this._removeObjectClean(proj.mesh);
+            this.projectiles.splice(i, 1);
+            removed = true;
+
+            if (!alreadySeen) {
+              if (proj.projId) this.seenHitIds.add(proj.projId);
+              if (starActive) {
+                cbs.onStarDeflect?.(proj.kind, proj.ownerName, proj.projId);
+              } else if (this.shieldTimer > 0) {
+                this.breakShield();
+                cbs.onShieldBreak?.(proj.kind, proj.ownerName, proj.projId);
+              } else {
+                cbs.onHitHazard?.(proj.kind, proj.ownerName, proj.projId);
+              }
+            }
           }
         }
       }
@@ -752,20 +1111,207 @@ export class RaceItemSystem {
       const ringPulse = 1.0 + Math.sin(this._elapsed * 4.2 + i) * 0.04;
       h.ring.scale.set(ringPulse, 1, ringPulse);
 
-      if (!h.isLocal && alive && this.hazardCooldown <= 0) {
+      const isHostBotHazard = h.isLocal && h.fromId && h.fromId !== 'self' && h.fromId !== this.localId;
+      if ((!h.isLocal || isHostBotHazard) && alive && this.hazardCooldown <= 0) {
         const dx = px - h.x;
         const dz = pz - h.z;
         const dy = Math.abs(py - h.y);
         if (dx * dx + dz * dz < SLUSH_RADIUS * SLUSH_RADIUS && dy < 3.4) {
           this.hazardCooldown = SLUSH_COOLDOWN;
-          if (this.shieldTimer > 0) {
+          if (starActive) {
+            cbs.onStarDeflect?.('slush', h.ownerName, h.projId);
+          } else if (this.shieldTimer > 0) {
             this.breakShield();
-            if (cbs.onShieldBreak) cbs.onShieldBreak();
-          } else if (cbs.onHitHazard) {
-            cbs.onHitHazard('slush', h.ownerName);
+            cbs.onShieldBreak?.('slush', h.ownerName, h.projId);
+          } else {
+            cbs.onHitHazard?.('slush', h.ownerName, h.projId);
           }
         }
       }
+    }
+  }
+
+  _getForwardDownhillDir(yaw) {
+    const safeYaw = Number.isFinite(yaw) ? yaw : 0;
+    let dirX = -Math.sin(safeYaw);
+    let dirZ = -Math.cos(safeYaw);
+    if (dirZ > -0.25) {
+      return { dirX: 0, dirZ: -1 };
+    }
+    const dLen = Math.hypot(dirX, dirZ) || 1;
+    return { dirX: dirX / dLen, dirZ: dirZ / dLen };
+  }
+
+  /**
+   * Reusable launcher for both the local player and AI bots so projectile visuals,
+   * IDs, targeting, and network `onThrow` payloads stay 100% consistent.
+   */
+  launchItemForActor(actor, itemId, allTargets, callbacks) {
+    if (!actor || !itemId) return null;
+    const cbs = callbacks || {};
+    const targets = Array.isArray(allTargets) ? allTargets : [];
+    const normId = normalizeProjectileKind(itemId);
+    const id = actor.id || 'actor';
+    const name = actor.name || 'RIVAL';
+    const ax = Number.isFinite(actor.x) ? actor.x : 0;
+    const ay = Number.isFinite(actor.y) ? actor.y : 0;
+    const az = Number.isFinite(actor.z) ? actor.z : 0;
+    const yaw = Number.isFinite(actor.yaw) ? actor.yaw : 0;
+    const isHostBot = Boolean(actor.isHostBot);
+    const isLocalOwner = id === 'self' || id === this.localId || isHostBot;
+
+    switch (normId) {
+      case 'turbo':
+        return { type: 'turbo', duration: 2.2, strength: 17 };
+
+      case 'triple_turbo':
+        return { type: 'turbo', duration: 1.6, strength: 14 };
+
+      case 'shield':
+        return { type: 'shield', duration: SHIELD_DURATION };
+
+      case 'aurora_star':
+        return { type: 'aurora_star', duration: AURORA_STAR_DURATION, strength: AURORA_STAR_STRENGTH };
+
+      case 'green_snowball': {
+        const grade = (this.terrain.map && this.terrain.map.slopeGrade) || 0.215;
+        const { dirX, dirZ } = this._getForwardDownhillDir(yaw);
+        const x = ax + dirX * 2.2;
+        const y = ay + 0.55;
+        const z = az + dirZ * 2.2;
+        const vx = dirX * GREEN_SNOWBALL_SPEED;
+        const vz = dirZ * GREEN_SNOWBALL_SPEED;
+        const vy = vz * grade;
+        const projId = this._nextProjId(id);
+
+        this._spawnProjectile({
+          kind: 'green_snowball',
+          projId,
+          targetId: null,
+          isLocal: isLocalOwner,
+          ownerName: name,
+          fromId: id,
+          x,
+          y,
+          z,
+          vx,
+          vy,
+          vz,
+        });
+        const payload = { kind: 'green_snowball', projId, targetId: null, x, y, z, vx, vy, vz };
+        cbs.onThrow?.(payload);
+        return { type: 'green_snowball', ...payload };
+      }
+
+      case 'red_snowball': {
+        const grade = (this.terrain.map && this.terrain.map.slopeGrade) || 0.215;
+        const { dirX, dirZ } = this._getForwardDownhillDir(yaw);
+        const x = ax + dirX * 2.2;
+        const y = ay + 0.55;
+        const z = az + dirZ * 2.2;
+
+        let vx = dirX * RED_SNOWBALL_SPEED;
+        let vz = dirZ * RED_SNOWBALL_SPEED;
+        let vy = vz * grade;
+
+        const bestRival = this._findClosestRivalAhead(x, z, targets, id, RED_SNOWBALL_HOMING_RANGE, 34);
+        const targetId = bestRival ? bestRival.id : null;
+        if (bestRival) {
+          const tx = bestRival.x - x;
+          const ty = bestRival.y - y;
+          const tz = bestRival.z - z;
+          const len = Math.hypot(tx, ty, tz) || 1;
+          vx = (tx / len) * RED_SNOWBALL_SPEED;
+          vy = (ty / len) * RED_SNOWBALL_SPEED;
+          vz = (tz / len) * RED_SNOWBALL_SPEED;
+        }
+        const projId = this._nextProjId(id);
+
+        this._spawnProjectile({
+          kind: 'red_snowball',
+          projId,
+          targetId,
+          isLocal: isLocalOwner,
+          ownerName: name,
+          fromId: id,
+          x,
+          y,
+          z,
+          vx,
+          vy,
+          vz,
+        });
+        const payload = { kind: 'red_snowball', projId, targetId, x, y, z, vx, vy, vz };
+        cbs.onThrow?.(payload);
+        return { type: 'red_snowball', ...payload };
+      }
+
+      case 'blue_avalanche': {
+        const { dirX, dirZ } = this._getForwardDownhillDir(yaw);
+        const x = ax + dirX * 2.4;
+        const y = ay + 1.4;
+        const z = az + dirZ * 2.4;
+
+        const leader = this._findLeaderTarget(targets, id);
+        const targetId = leader ? leader.id : null;
+        let vx = dirX * BLUE_AVALANCHE_SPEED;
+        let vy = 0;
+        let vz = dirZ * BLUE_AVALANCHE_SPEED;
+        if (leader) {
+          const tx = leader.x - x;
+          const ty = leader.y - y;
+          const tz = leader.z - z;
+          const len = Math.hypot(tx, ty, tz) || 1;
+          vx = (tx / len) * BLUE_AVALANCHE_SPEED;
+          vy = (ty / len) * BLUE_AVALANCHE_SPEED;
+          vz = (tz / len) * BLUE_AVALANCHE_SPEED;
+        }
+        const projId = this._nextProjId(id);
+
+        this._spawnProjectile({
+          kind: 'blue_avalanche',
+          projId,
+          targetId,
+          isLocal: isLocalOwner,
+          ownerName: name,
+          fromId: id,
+          x,
+          y,
+          z,
+          vx,
+          vy,
+          vz,
+        });
+        const payload = { kind: 'blue_avalanche', projId, targetId, x, y, z, vx, vy, vz };
+        cbs.onThrow?.(payload);
+        return { type: 'blue_avalanche', ...payload };
+      }
+
+      case 'slush': {
+        const dirX = -Math.sin(yaw);
+        const dirZ = -Math.cos(yaw);
+        const x = ax - dirX * 4.2;
+        const z = az - dirZ * 4.2;
+        const groundY = this.terrain.getHeight(x, z);
+        const y = ay - groundY > 18 ? ay - 0.8 : groundY + 0.14;
+        const projId = this._nextProjId(id);
+
+        this._spawnSlush({
+          projId,
+          isLocal: isLocalOwner,
+          ownerName: name,
+          fromId: id,
+          x,
+          y,
+          z,
+        });
+        const payload = { kind: 'slush', projId, targetId: null, x, y, z };
+        cbs.onThrow?.(payload);
+        return { type: 'slush', ...payload };
+      }
+
+      default:
+        return null;
     }
   }
 
@@ -774,6 +1320,15 @@ export class RaceItemSystem {
 
     const cbs = callbacks || {};
     const usedItem = { ...this.heldItem };
+    const actor = {
+      id: this.localId || 'self',
+      name: 'YOU',
+      x: physics.pos.x,
+      y: physics.pos.y,
+      z: physics.pos.z,
+      yaw: physics.yaw,
+      isHostBot: false,
+    };
 
     switch (this.heldItem.id) {
       case 'turbo': {
@@ -802,77 +1357,25 @@ export class RaceItemSystem {
         return { type: 'shield', duration: SHIELD_DURATION };
       }
 
-      case 'snowball': {
+      case 'aurora_star': {
         this.heldItem = null;
-        const grade = (this.terrain.map && this.terrain.map.slopeGrade) || 0.215;
-        const yaw = Number.isFinite(physics.yaw) ? physics.yaw : 0;
-        let dirX = -Math.sin(yaw);
-        let dirZ = -Math.cos(yaw);
-        // Ensure snowballs always launch downhill forward (-Z)
-        if (dirZ > -0.25) {
-          dirX = 0;
-          dirZ = -1;
-        } else {
-          const dLen = Math.hypot(dirX, dirZ) || 1;
-          dirX /= dLen;
-          dirZ /= dLen;
-        }
-
-        const x = physics.pos.x + dirX * 2.2;
-        const y = physics.pos.y + 0.55;
-        const z = physics.pos.z + dirZ * 2.2;
-
-        let vx = dirX * SNOWBALL_SPEED;
-        let vz = dirZ * SNOWBALL_SPEED;
-        let vy = vz * grade;
-
-        // Pre-aim gently toward closest rival ahead if inside homing cone
-        const riders = Array.isArray(remoteRidersList) ? remoteRidersList : [];
-        let bestRival = null;
-        let bestDistSq = SNOWBALL_HOMING_RANGE * SNOWBALL_HOMING_RANGE;
-        for (let i = 0; i < riders.length; i++) {
-          const r = riders[i];
-          if (!r) continue;
-          const dz = z - r.z;
-          if (dz < 2 || dz > SNOWBALL_HOMING_RANGE) continue;
-          const dx = r.x - x;
-          if (Math.abs(dx) > 26) continue;
-          const dSq = dx * dx + dz * dz;
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq;
-            bestRival = r;
-          }
-        }
-        if (bestRival) {
-          const tx = bestRival.x - x;
-          const ty = bestRival.y - y;
-          const tz = bestRival.z - z;
-          const len = Math.hypot(tx, ty, tz) || 1;
-          vx = (tx / len) * SNOWBALL_SPEED;
-          vy = (ty / len) * SNOWBALL_SPEED;
-          vz = (tz / len) * SNOWBALL_SPEED;
-        }
-
-        this._spawnSnowball({ isLocal: true, ownerName: 'YOU', fromId: 'self', x, y, z, vx, vy, vz });
-        if (cbs.onThrow) cbs.onThrow({ kind: 'snowball', x, y, z, vx, vy, vz });
+        this.starTimer = Math.max(this.starTimer, AURORA_STAR_DURATION);
+        const starMesh = this._ensureStarMesh();
+        starMesh.visible = true;
+        starMesh.position.copy(physics.pos);
         if (cbs.onUse) cbs.onUse(usedItem);
-        return { type: 'snowball', x, y, z, vx, vy, vz };
+        return { type: 'aurora_star', duration: AURORA_STAR_DURATION, strength: AURORA_STAR_STRENGTH };
       }
 
+      case 'green_snowball':
+      case 'red_snowball':
+      case 'snowball':
+      case 'blue_avalanche':
       case 'slush': {
         this.heldItem = null;
-        const yaw = Number.isFinite(physics.yaw) ? physics.yaw : 0;
-        const dirX = -Math.sin(yaw);
-        const dirZ = -Math.cos(yaw);
-        const x = physics.pos.x - dirX * 4.2;
-        const z = physics.pos.z - dirZ * 4.2;
-        const groundY = this.terrain.getHeight(x, z);
-        const y = physics.pos.y - groundY > 18 ? physics.pos.y - 0.8 : groundY + 0.14;
-
-        this._spawnSlush({ isLocal: true, ownerName: 'YOU', fromId: 'self', x, y, z });
-        if (cbs.onThrow) cbs.onThrow({ kind: 'slush', x, y, z });
+        const result = this.launchItemForActor(actor, usedItem.id, remoteRidersList, cbs);
         if (cbs.onUse) cbs.onUse(usedItem);
-        return { type: 'slush', x, y, z };
+        return result;
       }
 
       default:
@@ -882,19 +1385,41 @@ export class RaceItemSystem {
 
   spawnRemoteItemEvent(fromId, ownerName, payload) {
     if (!payload || !payload.kind) return;
-    if (payload.kind === 'snowball') {
+    const normKind = normalizeProjectileKind(payload.kind);
+    const projId = payload.projId || this._nextProjId(fromId || 'rem');
+    const targetId = payload.targetId || null;
+
+    if (normKind === 'green_snowball' || normKind === 'red_snowball' || normKind === 'blue_avalanche') {
+      const defaultSpeed = normKind === 'green_snowball'
+        ? GREEN_SNOWBALL_SPEED
+        : normKind === 'blue_avalanche'
+          ? BLUE_AVALANCHE_SPEED
+          : RED_SNOWBALL_SPEED;
       const x = Number.isFinite(payload.x) ? payload.x : 0;
       const y = Number.isFinite(payload.y) ? payload.y : 0;
       const z = Number.isFinite(payload.z) ? payload.z : 0;
       const vx = Number.isFinite(payload.vx) ? payload.vx : 0;
-      const vy = Number.isFinite(payload.vy) ? payload.vy : -18;
-      const vz = Number.isFinite(payload.vz) ? payload.vz : -SNOWBALL_SPEED;
-      this._spawnSnowball({ isLocal: false, ownerName, fromId, x, y, z, vx, vy, vz });
-    } else if (payload.kind === 'slush') {
+      const vy = Number.isFinite(payload.vy) ? payload.vy : (normKind === 'blue_avalanche' ? 0 : -18);
+      const vz = Number.isFinite(payload.vz) ? payload.vz : -defaultSpeed;
+      this._spawnProjectile({
+        kind: normKind,
+        projId,
+        targetId,
+        isLocal: false,
+        ownerName,
+        fromId,
+        x,
+        y,
+        z,
+        vx,
+        vy,
+        vz,
+      });
+    } else if (normKind === 'slush') {
       const x = Number.isFinite(payload.x) ? payload.x : 0;
       const y = Number.isFinite(payload.y) ? payload.y : 0;
       const z = Number.isFinite(payload.z) ? payload.z : 0;
-      this._spawnSlush({ isLocal: false, ownerName, fromId, x, y, z });
+      this._spawnSlush({ projId, isLocal: false, ownerName, fromId, x, y, z });
     }
   }
 
@@ -917,5 +1442,9 @@ export class RaceItemSystem {
 
   isShielded() {
     return this.shieldTimer > 0;
+  }
+
+  isStarActive() {
+    return this.starTimer > 0;
   }
 }

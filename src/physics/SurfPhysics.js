@@ -88,9 +88,10 @@ export class SurfPhysics {
     this.crashReason = '';
     this.respawnInvuln = 0;
 
-    // Multiplayer item / boost / slipstream / shield hooks (0/false in untouched Solo mode)
+    // Multiplayer item / boost / slipstream / shield / star hooks (0/false in untouched Solo mode)
     this.boostTimer = 0;
     this.boostStrength = 0;
+    this.starTimer = 0;
     this.spinoutTimer = 0;
     this.shielded = false;
 
@@ -157,6 +158,7 @@ export class SurfPhysics {
     this.respawnInvuln = 0;
     this.boostTimer = 0;
     this.boostStrength = 0;
+    this.starTimer = 0;
     this.spinoutTimer = 0;
     this.shielded = false;
   }
@@ -193,6 +195,7 @@ export class SurfPhysics {
     this.respawnInvuln = 2.2;
     this.boostTimer = 0;
     this.boostStrength = 0;
+    this.starTimer = 0;
     this.spinoutTimer = 0;
     this.coyoteTimer = 0.2;
     this.prevOnKicker = false;
@@ -232,7 +235,32 @@ export class SurfPhysics {
     }
   }
 
+  applyStarPower(duration = 7.0, strength = 22) {
+    this.starTimer = Math.max(this.starTimer, duration);
+    this.boostTimer = Math.max(this.boostTimer, duration);
+    this.boostStrength = Math.max(this.boostStrength, strength);
+    const impulse = strength * 0.35;
+    const hLen = Math.hypot(this.vel.x, this.vel.z);
+    if (hLen > 0.5) {
+      this.vel.x += (this.vel.x / hLen) * impulse;
+      this.vel.z += (this.vel.z / hLen) * impulse;
+    } else {
+      this.vel.x += -Math.sin(this.yaw) * impulse;
+      this.vel.z += -Math.cos(this.yaw) * impulse;
+    }
+    this._emit('star_power', { duration, strength });
+  }
+
+  isStarActive() {
+    return this.starTimer > 0;
+  }
+
+  isBoosting() {
+    return this.boostTimer > 0;
+  }
+
   applySpinout(duration = 0.95) {
+    if (this.starTimer > 0) return;
     this.spinoutTimer = duration;
     this.vel.x *= 0.58;
     this.vel.z *= 0.58;
@@ -316,6 +344,11 @@ export class SurfPhysics {
       if (this.boostTimer <= 0) {
         this.boostStrength = 0;
       }
+    }
+
+    const starActive = this.starTimer > 0;
+    if (starActive) {
+      this.starTimer = Math.max(0, this.starTimer - dt);
     }
 
     const spinningOut = this.spinoutTimer > 0;
@@ -698,7 +731,7 @@ export class SurfPhysics {
       return;
     }
 
-    if (this.respawnInvuln <= 0) {
+    if (this.respawnInvuln <= 0 && !starActive) {
       const hitObs = this.course.checkObstacleCollision(this.pos, 0.62);
       if (hitObs) {
         if (this.shielded) {
