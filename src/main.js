@@ -9,6 +9,7 @@ import {
   updateGodRaysUniforms,
   VolumetricAtmosphere,
 } from './graphics/VolumetricLighting.js';
+import { SuperPipeline } from './graphics/SuperPipeline.js';
 import { MAPS, GAUNTLET_CHUNKS, FINISH_ARENAS } from './config.js';
 import { AlpineTerrain } from './world/Terrain.js';
 import { SurfCourse } from './world/SurfCourse.js';
@@ -119,10 +120,12 @@ const STAGE_MOODS = {
   },
 };
 
+const GRAPHICS_MODES = ['classic', 'enhanced', 'super'];
+
 function loadGraphicsMode() {
   try {
     const saved = localStorage.getItem(GRAPHICS_STORAGE_KEY);
-    if (saved === 'classic' || saved === 'enhanced') return saved;
+    if (saved === 'classic' || saved === 'enhanced' || saved === 'super') return saved;
   } catch {
     // ignore storage errors
   }
@@ -195,6 +198,8 @@ class AlpineSurfGame {
     this.volumetrics = new VolumetricAtmosphere(this.scene);
     this.volumetrics.setGraphicsMode(this.graphicsMode);
     this._initPostProcessing();
+    // Lazy "Super" Linear HDR/PBR pipeline (zero GPU allocations until 'super' mode is activated)
+    this.superPipeline = new SuperPipeline(this.renderer, this.scene, this.camera, this.sunLight);
 
     // Core subsystems
     this.terrain = new AlpineTerrain(this.scene);
@@ -279,6 +284,18 @@ class AlpineSurfGame {
       this.avalanche.reset(this.physics.pos.z, 46);
       this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: false });
     }
+    if (this.graphicsMode === 'super' && this.superPipeline) {
+      const { key, mood } = this._getCurrentMoodPalette();
+      const mapCfg = MAPS[this.selectedMap] || MAPS.gauntlet;
+      const palette = mood
+        ? { top: mood.top, mid: mood.mid, horizon: mood.horizon, sun: mood.sun, sunDir: this._curSunDir }
+        : { top: mapCfg.sky.top, mid: mapCfg.sky.mid, horizon: mapCfg.sky.horizon, sun: mapCfg.lights.sun, sunDir: this._curSunDir };
+      this.superPipeline.activate({
+        isMobile: this.touch.isMobile,
+        palette,
+        moodKey: key || this.selectedMap,
+      });
+    }
     this.hud.showScreen('mode_select');
 
     // Auto-open Race Room lobby if launched from ?room=CODE invite link
@@ -337,6 +354,9 @@ class AlpineSurfGame {
       }
       if (this.bloomPass) {
         this.bloomPass.setSize(w, h);
+      }
+      if (this.superPipeline && this.superPipeline.active) {
+        this.superPipeline.resize(w, h, this.touch.isMobile);
       }
     };
     window.addEventListener('resize', handleResize);
@@ -502,7 +522,8 @@ class AlpineSurfGame {
         horizonColor: { value: new THREE.Color(0xffe1c2) },
         uSunDir: { value: this._curSunDir.clone() },
         uSunColor: { value: new THREE.Color(0xfff1dc) },
-        uEnhanced: { value: this.graphicsMode === 'enhanced' ? 1.0 : 0.0 },
+        uEnhanced: { value: this.graphicsMode !== 'classic' ? 1.0 : 0.0 },
+        uHdrBoost: { value: this.graphicsMode === 'super' ? 1.0 : 0.0 },
         uTime: { value: 0.0 },
       },
       vertexShader: `
@@ -520,6 +541,7 @@ class AlpineSurfGame {
         uniform vec3 uSunDir;
         uniform vec3 uSunColor;
         uniform float uEnhanced;
+        uniform float uHdrBoost;
         uniform float uTime;
         varying vec3 vWorldPos;
 
@@ -584,10 +606,11 @@ class AlpineSurfGame {
           }
 
           // Crisp glowing sun disc + warm atmospheric corona halo
-          float corona = pow(sunDot, 9.0) * 0.28 + pow(sunDot, 52.0) * 0.48;
+          // In Super HDR mode, push sun disc & corona into linear HDR (>1.0) for physical bloom & AgX roll-off
+          float corona = pow(sunDot, 9.0) * 0.28 + pow(sunDot, 52.0) * (0.48 + uHdrBoost * 0.72);
           float disc = smoothstep(0.9968, 0.9987, sunDot);
           col += uSunColor * corona * smoothstep(-0.08, 0.08, h);
-          col += (uSunColor * 1.35 + vec3(0.28)) * disc * smoothstep(-0.03, 0.05, h);
+          col += (uSunColor * (1.35 + uHdrBoost * 2.1) + vec3(0.28 + uHdrBoost * 0.45)) * disc * smoothstep(-0.03, 0.05, h);
 
           gl_FragColor = vec4(mix(classicCol, col, uEnhanced), 1.0);
         }
@@ -663,6 +686,21 @@ class AlpineSurfGame {
 
   _updateSkyEnvMap(palette) {
     const prev = this.currentEnvMap;
+    if (this.graphicsMode === 'super') {
+      if (prev && typeof prev.dispose === 'function') prev.dispose();
+      this.currentEnvMap = null;
+      if (this.superPipeline && this.superPipeline.active) {
+        this.superPipeline.updateHDRI(this._activeMoodKey || this.selectedMap, {
+          top: palette.top,
+          mid: palette.mid,
+          horizon: palette.horizon,
+          sun: palette.sun,
+          sunDir: this._curSunDir,
+        });
+      }
+      return;
+    }
+
     if (this.graphicsMode !== 'enhanced') {
       this.scene.environment = null;
       this.currentEnvMap = null;
@@ -690,7 +728,7 @@ class AlpineSurfGame {
 
     this.scene.background.setHex(s.bg);
     this.scene.fog.color.setHex(s.fog);
-    this.scene.fog.density = s.fogDensity;
+    this.scene.fog.density = this.graphicsMode === 'super' ? s.fogDensity * 0.42 : s.fogDensity;
 
     if (this.skyMat) {
       this.skyMat.uniforms.topColor.value.setHex(s.top);
@@ -757,7 +795,7 @@ class AlpineSurfGame {
 
   _getCurrentMoodPalette() {
     const mapCfg = MAPS[this.selectedMap] || MAPS.gauntlet;
-    if (this.graphicsMode !== 'enhanced' || mapCfg.mode !== 'staged') {
+    if (this.graphicsMode === 'classic' || mapCfg.mode !== 'staged') {
       return { key: null, mood: null, fogMul: 1.0 };
     }
     const chunk = this.course ? this.course.getChunkAtZ(this.physics.pos.z) : null;
@@ -846,14 +884,29 @@ class AlpineSurfGame {
     this.terrain.setMap(mapCfg);
     this.course.setMap(mapCfg);
     this.particles.setMapTheme(mapCfg);
-    if (this.graphicsMode === 'enhanced' && mapCfg.mode === 'staged') {
+    if (this.graphicsMode !== 'classic' && mapCfg.mode === 'staged') {
       this._updateStageLighting(1, true);
     }
   }
 
+  _cycleGraphicsMode() {
+    const curIdx = GRAPHICS_MODES.indexOf(this.graphicsMode);
+    const next = GRAPHICS_MODES[(curIdx + 1) % GRAPHICS_MODES.length];
+    this.setGraphicsMode(next, true);
+    return next;
+  }
+
   setGraphicsMode(mode, persist = true) {
-    const normalized = mode === 'classic' ? 'classic' : 'enhanced';
+    const normalized = mode === 'classic' ? 'classic' : mode === 'super' ? 'super' : 'enhanced';
+    const isSuper = normalized === 'super';
+    const isHigh = normalized !== 'classic';
     const isEnhanced = normalized === 'enhanced';
+
+    // Deactivate Super pipeline BEFORE lower-tier subsystems switch materials so originals restore cleanly
+    if (!isSuper && this.superPipeline && this.superPipeline.active) {
+      this.superPipeline.deactivate();
+    }
+
     this.graphicsMode = normalized;
 
     if (persist) {
@@ -865,7 +918,10 @@ class AlpineSurfGame {
     }
 
     if (this.skyMat) {
-      this.skyMat.uniforms.uEnhanced.value = isEnhanced ? 1.0 : 0.0;
+      this.skyMat.uniforms.uEnhanced.value = isHigh ? 1.0 : 0.0;
+      if (this.skyMat.uniforms.uHdrBoost) {
+        this.skyMat.uniforms.uHdrBoost.value = isSuper ? 1.0 : 0.0;
+      }
     }
     if (this.terrain && typeof this.terrain.setGraphicsMode === 'function') {
       this.terrain.setGraphicsMode(normalized);
@@ -885,28 +941,31 @@ class AlpineSurfGame {
     if (this.avalanche && typeof this.avalanche.setGraphicsMode === 'function') {
       this.avalanche.setGraphicsMode(normalized);
     }
-    const useDesktopComposer = !this.touch.isMobile && isEnhanced;
+
+    const useEnhancedComposer = !this.touch.isMobile && isEnhanced;
     if (isEnhanced) {
       this._resetFpsGovernor();
     }
-    const cMaxDpr = this.touch.isMobile ? 1.25 : (isEnhanced ? 1.25 : 1.5);
-    const cDpr = Math.min(window.devicePixelRatio || 1, cMaxDpr);
-    if (this.composer) {
-      this.composer.setPixelRatio(cDpr);
-      this.composer.setSize(window.innerWidth, window.innerHeight);
-    }
-    if (this.gtaoPass) {
-      this.gtaoPass.setSize(
-        Math.max(1, Math.round(window.innerWidth * 0.45)),
-        Math.max(1, Math.round(window.innerHeight * 0.45))
-      );
-      this.gtaoPass.enabled = useDesktopComposer;
-    }
-    if (this.godRaysPass) {
-      this.godRaysPass.enabled = useDesktopComposer;
+    if (!isSuper) {
+      const cMaxDpr = this.touch.isMobile ? 1.25 : (isEnhanced ? 1.25 : 1.5);
+      const cDpr = Math.min(window.devicePixelRatio || 1, cMaxDpr);
+      if (this.composer) {
+        this.composer.setPixelRatio(cDpr);
+        this.composer.setSize(window.innerWidth, window.innerHeight);
+      }
+      if (this.gtaoPass) {
+        this.gtaoPass.setSize(
+          Math.max(1, Math.round(window.innerWidth * 0.45)),
+          Math.max(1, Math.round(window.innerHeight * 0.45))
+        );
+        this.gtaoPass.enabled = useEnhancedComposer;
+      }
+      if (this.godRaysPass) {
+        this.godRaysPass.enabled = useEnhancedComposer;
+      }
     }
 
-    if (!isEnhanced) {
+    if (!isHigh) {
       this.camImpactDip = 0;
       this.camImpactVel = 0;
       this.camShakeTime = 0;
@@ -915,8 +974,20 @@ class AlpineSurfGame {
 
     const mapCfg = MAPS[this.selectedMap] || MAPS.gauntlet;
     this._applyLightingAndEnv(mapCfg);
-    if (isEnhanced && mapCfg.mode === 'staged') {
+    if (isHigh && mapCfg.mode === 'staged') {
       this._updateStageLighting(1, true);
+    }
+
+    if (isSuper && this.superPipeline) {
+      const { key, mood } = this._getCurrentMoodPalette();
+      const palette = mood
+        ? { top: mood.top, mid: mood.mid, horizon: mood.horizon, sun: mood.sun, sunDir: this._curSunDir }
+        : { top: mapCfg.sky.top, mid: mapCfg.sky.mid, horizon: mapCfg.sky.horizon, sun: mapCfg.lights.sun, sunDir: this._curSunDir };
+      this.superPipeline.activate({
+        isMobile: this.touch.isMobile,
+        palette,
+        moodKey: key || this.selectedMap,
+      });
     }
 
     // Refresh live 3D menu preview immediately
@@ -925,16 +996,19 @@ class AlpineSurfGame {
       this.course.update(0, 0);
       this.rider.update(this.physics, 0.016);
       this.particles.update(this.physics, 0.016);
+      if (isSuper && this.superPipeline) {
+        this.superPipeline.syncSceneMaterials(true);
+      }
     }
   }
 
   _triggerCameraDip(strength) {
-    if (this.graphicsMode !== 'enhanced') return;
+    if (this.graphicsMode === 'classic') return;
     this.camImpactVel = Math.max(this.camImpactVel, strength * 5.2);
   }
 
   _triggerCameraShake(magnitude, duration) {
-    if (this.graphicsMode !== 'enhanced') return;
+    if (this.graphicsMode === 'classic') return;
     this.camShakeMag = Math.max(this.camShakeMag, magnitude);
     this.camShakeDuration = Math.max(duration, 0.01);
     this.camShakeTime = Math.max(this.camShakeTime, duration);
@@ -1200,11 +1274,10 @@ class AlpineSurfGame {
           document.activeElement?.tagName !== 'INPUT' &&
           document.activeElement?.tagName !== 'TEXTAREA'
         ) {
-          const next = this.graphicsMode === 'enhanced' ? 'classic' : 'enhanced';
-          this.setGraphicsMode(next, true);
+          const next = this._cycleGraphicsMode();
           this.hud.pushToast(
-            next === 'enhanced' ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX',
-            next === 'enhanced' ? 'cyan' : 'gold'
+            next === 'super' ? '🌟 SUPER HDR GFX' : next === 'enhanced' ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX',
+            next === 'super' ? 'gold' : next === 'enhanced' ? 'cyan' : 'gold'
           );
         }
       }
@@ -1264,7 +1337,7 @@ class AlpineSurfGame {
       this.course.update(0, 0);
       this.physics.reset(this.selectedRider);
       this.rider.update(this.physics, 0.016);
-      if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+      if (this.graphicsMode !== 'classic' && MAPS[this.selectedMap]?.mode === 'staged') {
         this._updateStageLighting(1, true);
       }
     };
@@ -1332,8 +1405,7 @@ class AlpineSurfGame {
     const btnGfx = document.getElementById('btn-graphics-toggle');
     if (btnGfx) {
       btnGfx.addEventListener('click', () => {
-        const next = this.graphicsMode === 'enhanced' ? 'classic' : 'enhanced';
-        this.setGraphicsMode(next, true);
+        this._cycleGraphicsMode();
       });
     }
 
@@ -1347,8 +1419,7 @@ class AlpineSurfGame {
     const btnPauseGfx = document.getElementById('btn-pause-gfx');
     if (btnPauseGfx) {
       btnPauseGfx.addEventListener('click', () => {
-        const next = this.graphicsMode === 'enhanced' ? 'classic' : 'enhanced';
-        this.setGraphicsMode(next, true);
+        this._cycleGraphicsMode();
       });
     }
     const btnPauseSound = document.getElementById('btn-pause-sound');
@@ -2389,7 +2460,7 @@ class AlpineSurfGame {
     this.camImpactVel = 0;
     this.camShakeTime = 0;
     this.camShakeMag = 0;
-    if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+    if (this.graphicsMode !== 'classic' && MAPS[this.selectedMap]?.mode === 'staged') {
       this._updateStageLighting(1, true);
     }
 
@@ -2754,7 +2825,7 @@ class AlpineSurfGame {
       this.terrain.update(0);
       this.physics.reset(this.selectedRider);
       this.rider.update(this.physics, 0.016);
-      if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+      if (this.graphicsMode !== 'classic' && MAPS[this.selectedMap]?.mode === 'staged') {
         this._updateStageLighting(1, true);
       }
     };
@@ -2814,7 +2885,7 @@ class AlpineSurfGame {
     if (this.bloomPass) {
       this.bloomPass.setSize(w, h);
     }
-    if (this.sunLight && this.sunLight.shadow) {
+    if (this.sunLight && this.sunLight.shadow && this.graphicsMode !== 'super') {
       const targetShadow = this.touch.isMobile ? 512 : (this._govStep >= 2 ? 512 : 1024);
       if (this.sunLight.shadow.mapSize.width !== targetShadow) {
         this.sunLight.shadow.mapSize.set(targetShadow, targetShadow);
@@ -2823,6 +2894,9 @@ class AlpineSurfGame {
           this.sunLight.shadow.map = null;
         }
       }
+    }
+    if (this.superPipeline && this.superPipeline.active) {
+      this.superPipeline.resize(w, h, this.touch.isMobile);
     }
   }
 
@@ -2897,7 +2971,7 @@ class AlpineSurfGame {
     this.camImpactVel = 0;
     this.camShakeTime = 0;
     this.camShakeMag = 0;
-    if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+    if (this.graphicsMode !== 'classic' && MAPS[this.selectedMap]?.mode === 'staged') {
       this._updateStageLighting(1, true);
     }
 
@@ -2973,7 +3047,7 @@ class AlpineSurfGame {
     this.camImpactVel = 0;
     this.camShakeTime = 0;
     this.camShakeMag = 0;
-    if (this.graphicsMode === 'enhanced' && MAPS[this.selectedMap]?.mode === 'staged') {
+    if (this.graphicsMode !== 'classic' && MAPS[this.selectedMap]?.mode === 'staged') {
       this._updateStageLighting(1, true);
     }
     this.hud.showScreen('menu');
@@ -3166,8 +3240,8 @@ class AlpineSurfGame {
 
     this.camera.position.copy(this.camPos);
 
-    // Enhanced-only gentle landing dip & micro-shake on rail locks / ring boosts
-    if (this.graphicsMode === 'enhanced') {
+    // Enhanced / Super gentle landing dip & micro-shake on rail locks / ring boosts
+    if (this.graphicsMode !== 'classic') {
       const springK = 140;
       const damp = 15;
       const accel = -springK * this.camImpactDip - damp * this.camImpactVel;
@@ -3304,8 +3378,9 @@ class AlpineSurfGame {
       this.particles.setWeather(weather);
       const moodFogMul = this._updateStageLighting(frameDt, false) || 1.0;
       const baseFog = MAPS[this.selectedMap].sky.fogDensity * moodFogMul;
+      const superFogScale = this.graphicsMode === 'super' ? 0.42 : 1.0;
       const targetFog =
-        weather === 'medium' ? baseFog * 1.48 : weather === 'light' ? baseFog * 1.15 : baseFog * 0.85;
+        (weather === 'medium' ? baseFog * 1.48 : weather === 'light' ? baseFog * 1.15 : baseFog * 0.85) * superFogScale;
       this.scene.fog.density += (targetFog - this.scene.fog.density) * Math.min(1, frameDt * 0.8);
 
       this.rider.update(this.physics, frameDt);
@@ -3467,10 +3542,22 @@ class AlpineSurfGame {
     this._updateCamera(frameDt);
     this._updateEnvironment(now);
     this._tickFpsGovernor(frameDt);
-    if (this.graphicsMode === 'enhanced' && this.volumetrics) {
+    if (this.graphicsMode !== 'classic' && this.volumetrics) {
       this.volumetrics.update(this.physics.pos, frameDt);
     }
-    if (!this.touch.isMobile && this.graphicsMode === 'enhanced' && this.composer) {
+    if (this.graphicsMode === 'super' && this.superPipeline && this.superPipeline.active) {
+      this.superPipeline.updateRiderContactShadow(this.physics, this.terrain, this.course);
+      this.superPipeline.render({
+        nowSec: this._skyTime,
+        sunDir: this._curSunDir,
+        horizonColor: this.scene.fog.color,
+        zenithColor: this.skyMat ? this.skyMat.uniforms.topColor.value : this.scene.background,
+        sunColor: this.sunLight.color,
+        refHeight: this.physics.pos.y,
+        fogDensity: MAPS[this.selectedMap]?.sky?.fogDensity || 0.0024,
+        godRayIntensity: this._godRayBaseIntensity,
+      });
+    } else if (!this.touch.isMobile && this.graphicsMode === 'enhanced' && this.composer) {
       if (this.godRaysPass && this.godRaysPass.enabled) {
         updateGodRaysUniforms(
           this.godRaysPass,

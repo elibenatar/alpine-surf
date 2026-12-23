@@ -626,8 +626,8 @@ export class PropFactory {
   }
 
   setGraphicsMode(mode) {
-    this.graphicsMode = mode === 'enhanced' ? 'enhanced' : 'classic';
-    const isEnh = this.graphicsMode === 'enhanced';
+    this.graphicsMode = mode === 'classic' ? 'classic' : 'enhanced';
+    const isEnh = this.graphicsMode !== 'classic';
 
     // Subtle material sheen polish in enhanced mode
     this.slateMat.roughness = isEnh ? 0.56 : 0.76;

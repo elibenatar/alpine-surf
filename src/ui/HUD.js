@@ -241,29 +241,34 @@ export class HUD {
   }
 
   setGraphicsMode(mode) {
-    const normalized = mode === 'classic' ? 'classic' : 'enhanced';
-    const isEnhanced = normalized === 'enhanced';
+    const normalized = mode === 'classic' ? 'classic' : mode === 'super' ? 'super' : 'enhanced';
+    const isSuper = normalized === 'super';
+    const isHigh = normalized !== 'classic';
     this.graphicsMode = normalized;
 
-    const gfxLabel = isEnhanced ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX';
+    const gfxLabel = isSuper ? '🌟 SUPER GFX' : isHigh ? '✨ ENHANCED GFX' : '🧱 CLASSIC GFX';
     if (this.el.btnGraphicsToggle) {
       this.el.btnGraphicsToggle.textContent = gfxLabel;
-      this.el.btnGraphicsToggle.classList.toggle('is-enhanced', isEnhanced);
+      this.el.btnGraphicsToggle.classList.toggle('is-enhanced', normalized === 'enhanced');
+      this.el.btnGraphicsToggle.classList.toggle('is-super', isSuper);
     }
     if (this.el.btnPauseGfx) {
       this.el.btnPauseGfx.textContent = gfxLabel;
-      this.el.btnPauseGfx.classList.toggle('active', isEnhanced);
+      this.el.btnPauseGfx.classList.toggle('active', isHigh);
+      this.el.btnPauseGfx.classList.toggle('is-super', isSuper);
     }
     if (this.el.speedLines) {
-      this.el.speedLines.classList.toggle('enhanced', isEnhanced);
-      if (!isEnhanced) this.el.speedLines.style.opacity = '0';
+      this.el.speedLines.classList.toggle('enhanced', isHigh);
+      if (!isHigh) this.el.speedLines.style.opacity = '0';
     }
     if (this.el.hud) {
-      this.el.hud.classList.toggle('gfx-enhanced', isEnhanced);
-      this.el.hud.classList.toggle('gfx-classic', !isEnhanced);
+      this.el.hud.classList.toggle('gfx-super', isSuper);
+      this.el.hud.classList.toggle('gfx-enhanced', isHigh);
+      this.el.hud.classList.toggle('gfx-classic', !isHigh);
     }
-    document.body.classList.toggle('gfx-enhanced', isEnhanced);
-    document.body.classList.toggle('gfx-classic', !isEnhanced);
+    document.body.classList.toggle('gfx-super', isSuper);
+    document.body.classList.toggle('gfx-enhanced', isHigh);
+    document.body.classList.toggle('gfx-classic', !isHigh);
   }
 
   showScreen(mode) {
@@ -889,9 +894,9 @@ export class HUD {
     const vig = Math.max(0, Math.min(1, (physics.speed - 36) / 38));
     this.el.speedVignette.style.opacity = vig.toFixed(2);
 
-    // Enhanced-only crisp radial wind/speed streaks above 54 km/h
+    // High-tier (Enhanced / Super) crisp radial wind/speed streaks above 54 km/h
     if (this.el.speedLines) {
-      if (this.graphicsMode === 'enhanced' && kmh > 54) {
+      if (this.graphicsMode !== 'classic' && kmh > 54) {
         const lineOpacity = Math.max(0, Math.min(0.55, (kmh - 54) / 210));
         this.el.speedLines.style.opacity = lineOpacity.toFixed(2);
       } else {
