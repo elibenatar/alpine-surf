@@ -15,6 +15,7 @@ export class HUD {
       crashOverlay: document.getElementById('crash-overlay'),
       mpLobbyOverlay: document.getElementById('mp-lobby-overlay'),
       mpFinishOverlay: document.getElementById('mp-finish-overlay'),
+      secretFinishOverlay: document.getElementById('secret-finish-overlay'),
       avalancheIntroBanner: document.getElementById('avalanche-intro-banner'),
       avalancheIntroSkip: document.getElementById('avalanche-intro-skip'),
       speedVignette: document.getElementById('speed-vignette'),
@@ -310,7 +311,10 @@ export class HUD {
     if (this.el.mpFinishOverlay) {
       this.el.mpFinishOverlay.classList.toggle('hidden', mode !== 'mp_finish');
     }
-    const hideHud = mode === 'mode_select' || mode === 'debug' || mode === 'menu' || mode === 'mp_lobby';
+    if (this.el.secretFinishOverlay) {
+      this.el.secretFinishOverlay.classList.toggle('hidden', mode !== 'secret_finish');
+    }
+    const hideHud = mode === 'mode_select' || mode === 'debug' || mode === 'menu' || mode === 'mp_lobby' || mode === 'secret_finish';
     this.el.hud.classList.toggle('hidden', hideHud);
 
     if (hideHud) {
@@ -944,8 +948,13 @@ export class HUD {
               ? '🌿'
               : dTheme === 'CITYSCAPE PARK'
               ? '🏙️'
+              : dTheme === 'STARLIGHT SKYLINE'
+              ? '💖'
               : '🌲';
-            this.el.stagePill.textContent = `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}${weatherTag}`;
+            this.el.stagePill.textContent =
+              dTheme === 'STARLIGHT SKYLINE'
+                ? '💖 JORDYN\'S SKYLINE · SCENIC'
+                : `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}${weatherTag}`;
           }
         } else {
           this.el.stagePill.classList.toggle('is-surf', stageInfo.stageNum >= 3);

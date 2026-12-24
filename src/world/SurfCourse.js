@@ -11,6 +11,7 @@ import { buildExtraDownhillChunk } from './DownhillChunks.js';
 import { buildExtraSurfChunk } from './SurfChunks.js';
 import { PropFactory } from './PropFactory.js';
 import { buildFinishArena, FINISH_THEMES } from './FinishArenaBuilder.js';
+import { buildSecretScenicChunk } from './SecretScenicBuilder.js';
 
 /**
  * Generates and manages map-themed CS-Surf courses:
@@ -56,6 +57,9 @@ export class SurfCourse {
     this._finishArchBuilt = false;
     this._finishArena = null;
     this._finishElapsed = 0;
+    this.secretMode = false;
+    this._secretScene = null;
+    this._secretElapsed = 0;
     this.graphicsMode = 'enhanced';
 
     // Reusable scratch vectors for slope-aligning contact shadows (zero per-prop allocs)
@@ -90,6 +94,16 @@ export class SurfCourse {
 
   setDebugFinish(themeIdx) {
     this._debugFinishThemeIdx = Number.isInteger(themeIdx) ? themeIdx : null;
+  }
+
+  setSecretMode(flag) {
+    this.secretMode = Boolean(flag);
+  }
+
+  triggerSecretCelebration() {
+    if (this._secretScene && typeof this._secretScene.triggerCelebration === 'function') {
+      this._secretScene.triggerCelebration();
+    }
   }
 
   setRaceConfig(cfg) {
@@ -685,6 +699,11 @@ export class SurfCourse {
       this._finishArena = null;
       this._finishElapsed = 0;
     }
+    if (this._secretScene) {
+      this._secretScene.dispose();
+      this._secretScene = null;
+      this._secretElapsed = 0;
+    }
     // Fresh warped mountain every run (must precede any portal/chunk spawning)
     if (this.terrain && typeof this.terrain.setSeed === 'function') {
       this.terrain.setSeed(this.runSeed);
@@ -694,6 +713,31 @@ export class SurfCourse {
     const initRoll = Math.abs(Math.sin(this.runSeed * 0.37));
     this._weatherState = initRoll > 0.55 ? 'light' : 'clear';
     this._weatherHoldLeft = 1;
+
+    if (this.secretMode && this.map.mode === 'staged') {
+      const secretCh = {
+        index: 0,
+        stageIdx: 0,
+        stageNum: 1,
+        kind: 'downhill',
+        zStart: 0,
+        zEnd: -840,
+        length: 840,
+        diff: 0,
+        downhillThemeIdx: 99,
+        downhillTheme: 'STARLIGHT SKYLINE',
+        surfThemeIdx: 0,
+        surfTheme: 'STARLIGHT SKYLINE',
+        weather: 'light',
+      };
+      this.chunkTimeline = [secretCh];
+      this.nextTimelineZ = -840;
+      this.nextChunkIdx = 1;
+      this.nextSpawnChunkIdx = 1;
+      this._secretScene = buildSecretScenicChunk(this, secretCh);
+      this.finishZ = this._secretScene.finishZ;
+      return;
+    }
 
     if (this.map.mode === 'staged') {
       if (this.chunkLock && this.chunkLock.kind === 'surf') {
@@ -859,7 +903,7 @@ export class SurfCourse {
    * - Weather smoothly shifts every 1-2 chunks between 'clear', 'light', and 'medium' snowfall!
    */
   _ensureTimelineToZ(targetZ) {
-    if (this.map.mode !== 'staged') return;
+    if (this.map.mode !== 'staged' || this.secretMode) return;
     const downhillList = GAUNTLET_CHUNKS.downhill;
     const surfList = GAUNTLET_CHUNKS.surf;
     const weatherStates = ['clear', 'light', 'medium'];
@@ -948,6 +992,9 @@ export class SurfCourse {
 
   getChunkAtZ(z) {
     if (this.map.mode !== 'staged') return null;
+    if (this.secretMode) {
+      return this.chunkTimeline[0] || null;
+    }
     if ((this.raceConfig || this._debugFinishThemeIdx !== null) && this.finishZ !== null && z < this.finishZ + 300) {
       const totalStages = this.raceConfig ? this.raceConfig.totalStages : 1;
       const lastRaceIdx = this.raceConfig
@@ -1183,10 +1230,23 @@ export class SurfCourse {
     }
 
     for (const ring of this.rings) {
-      ring.mesh.rotation.z += dt * (ring.collected ? 6.5 : 1.5);
-      if (ring.collected) {
-        ring.mesh.scale.multiplyScalar(1 + dt * 2.8);
+      if (ring.isHeart) {
+        if (ring.collected) {
+          ring.mesh.scale.multiplyScalar(1 + dt * 2.4);
+        } else if (ring.baseY !== undefined) {
+          ring.mesh.position.y = ring.baseY + Math.sin(this._secretElapsed * 2.2 + ring.z * 0.05) * 0.28;
+        }
+      } else {
+        ring.mesh.rotation.z += dt * (ring.collected ? 6.5 : 1.5);
+        if (ring.collected) {
+          ring.mesh.scale.multiplyScalar(1 + dt * 2.8);
+        }
       }
+    }
+
+    if (this._secretScene) {
+      this._secretElapsed += dt;
+      this._secretScene.update(dt, this._secretElapsed);
     }
 
     if (this._finishArena) {

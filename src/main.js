@@ -104,6 +104,11 @@ const STAGE_MOODS = {
     hemiSky: 0xbcd9ff, hemiGround: 0x444f66, hemiInt: 0.94, sun: 0xffd29c, sunInt: 1.88,
     sunDir: [0.42, 0.25, -0.87], aurora: false,
   },
+  'STARLIGHT SKYLINE': {
+    top: 0x11153a, mid: 0x5c3a7a, horizon: 0xffa6be, bg: 0x3f2a64, fog: 0x6c4c86, fogMul: 0.62,
+    hemiSky: 0xffd9eb, hemiGround: 0x4a3461, hemiInt: 1.0, sun: 0xffc4d4, sunInt: 1.78,
+    sunDir: [0.35, 0.24, -0.90], aurora: true,
+  },
   'SKY BRIDGE': {
     top: 0x3a6ec0, mid: 0xffb98a, horizon: 0xffe4a8, bg: 0xf0b890, fog: 0xffd8a8, fogMul: 0.8,
     hemiSky: 0xfff0d8, hemiGround: 0xb08a78, hemiInt: 1.08, sun: 0xffd88a, sunInt: 2.1,
@@ -248,6 +253,8 @@ class AlpineSurfGame {
     this._mpHostStages = 3;
     this._mpBotCount = 0;
     this._debugLaunchActive = false;
+    this._secretModeActive = false;
+    this._secretFinished = false;
     this._crashTimer = null;
     this._mpMeta = { roomCode: null, isHost: false, totalStages: 3, botCount: 0, finishThemeIdx: null, skiOnly: false, disableRings: false, disableItems: false, seed: null, racing: false };
     this._raceDisableItems = false;
@@ -1202,6 +1209,9 @@ class AlpineSurfGame {
         this.particles.burst(this.physics.pos, 16, 0xffffff, 10);
         this._triggerCameraShake(0.14, 0.2);
         this.hud.pushToast('ICE SHIELD SHATTERED!', 'cyan');
+      } else if (type === 'scenic_bump') {
+        this.particles.burst(this.physics.pos, 14, 0xffc2e0, 7);
+        this.sound.playTrickPop();
       } else if (type === 'spinout') {
         this.sound.playJump();
         this.particles.burst(this.physics.pos, 22, 0xffffff, 10);
@@ -2368,8 +2378,12 @@ class AlpineSurfGame {
 
   _clearDebugLocks() {
     this._debugLaunchActive = false;
+    this._secretModeActive = false;
+    this._secretFinished = false;
     this.course.setDebugFinish(null);
     this.course.setChunkLock(null);
+    this.course.setSecretMode(false);
+    if (this.avalanche) this.avalanche.setVisible(true);
     const badge = document.getElementById('gauntlet-mode-badge');
     if (badge) badge.textContent = 'STAGE RUN · ALL CHUNKS';
     document.querySelectorAll('#advanced-chunk-panel .chunk-pill').forEach((el) => el.classList.remove('active'));
@@ -2497,7 +2511,11 @@ class AlpineSurfGame {
     this.selectedMap = 'gauntlet';
     this.course.setDebugFinish(null);
     this.course.setChunkLock(null);
+    this.course.setSecretMode(false);
     this._debugLaunchActive = false;
+    this._secretModeActive = false;
+    this._secretFinished = false;
+    if (this.avalanche) this.avalanche.setVisible(true);
     this._applyMapTheme(MAPS.gauntlet);
     this.hud.setSelectedMap('gauntlet');
     const resolvedFinishIdx =
@@ -2876,6 +2894,8 @@ class AlpineSurfGame {
       this._applyMapTheme(MAPS.gauntlet);
       this.hud.setSelectedMap('gauntlet');
       this._debugLaunchActive = true;
+      this._secretModeActive = false;
+      this.course.setSecretMode(false);
       if (kind === 'finish') {
         this.course.setChunkLock(null);
         this.course.setDebugFinish(themeIdx);
@@ -2909,6 +2929,60 @@ class AlpineSurfGame {
       finGrid.innerHTML = '';
       for (const item of FINISH_ARENAS) finGrid.appendChild(makeBtn(item, 'finish'));
     }
+
+    // Secret Access Code input inside Debug modal
+    const codeInput = document.getElementById('debug-code-input');
+    const codeBtn = document.getElementById('btn-debug-code-go');
+    const codeStatus = document.getElementById('debug-code-status');
+    const submitCode = () => {
+      if (!codeInput) return;
+      const val = (codeInput.value || '').trim().toLowerCase();
+      if (!val) return;
+      if (val === 'jordyn') {
+        codeInput.value = '';
+        if (codeStatus) codeStatus.textContent = '';
+        this._launchSecretLevel();
+      } else if (codeStatus) {
+        codeStatus.textContent = 'Invalid access code.';
+        setTimeout(() => {
+          if (codeStatus.textContent === 'Invalid access code.') codeStatus.textContent = '';
+        }, 2200);
+      }
+    };
+    if (codeBtn) {
+      codeBtn.addEventListener('click', submitCode);
+    }
+    if (codeInput) {
+      codeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitCode();
+        }
+      });
+    }
+
+    const btnSecretRetry = document.getElementById('btn-secret-retry');
+    const btnSecretMenu = document.getElementById('btn-secret-menu');
+    if (btnSecretRetry) {
+      btnSecretRetry.addEventListener('click', () => this._launchSecretLevel());
+    }
+    if (btnSecretMenu) {
+      btnSecretMenu.addEventListener('click', () => this.openModeSelect());
+    }
+  }
+
+  _launchSecretLevel() {
+    this.sound.init();
+    this.selectedMap = 'gauntlet';
+    this._applyMapTheme(MAPS.gauntlet);
+    this.hud.setSelectedMap('gauntlet');
+    this._debugLaunchActive = true;
+    this._secretModeActive = true;
+    this._secretFinished = false;
+    this.course.setDebugFinish(null);
+    this.course.setChunkLock(null);
+    this.course.setSecretMode(true);
+    this.startRun(!this.touch.isMobile, true);
   }
 
   _bindAdvancedChunkSelector() {
@@ -3071,31 +3145,42 @@ class AlpineSurfGame {
     this.terrain.update(0);
 
     this.physics.reset(this.selectedRider);
+    this.physics.scenicMode = Boolean(this._secretModeActive);
+    this._secretFinished = false;
     this.superPipeline?.resetTemporalHistory();
     this.extremePipeline?.resetTemporalHistory();
     this.rider.setRiderType(this.selectedRider);
     this.rider.clearRingTrick();
     this.rider.update(this.physics, 0.016);
 
-    // Reset roaring avalanche behind the rider & trigger dramatic look-back intro (unless skipped in debug mode)!
-    if (this.avalanche) {
-      this.avalanche.reset(this.physics.pos.z, skipIntro ? 54 : 34);
-      this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: !skipIntro });
-    }
-    if (skipIntro) {
+    // Reset roaring avalanche behind the rider & trigger dramatic look-back intro (disabled completely in secret scenic mode!)
+    if (this._secretModeActive) {
+      if (this.avalanche) this.avalanche.setVisible(false);
+      this.avalancheProximity = 0;
       this._finishAvalancheIntro();
       this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
       this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
     } else {
-      this._startAvalancheIntro(2.4, false);
-      // Snap camera to initial look-back shot cleanly
-      const soloAvPos = this.avalanche ? this.avalanche.getPosition() : null;
-      this.camPos.set(this.physics.pos.x + 3.6, this.physics.pos.y + 2.6, this.physics.pos.z - 10.5);
-      this.camLookAt.set(
-        soloAvPos ? soloAvPos.x : this.physics.pos.x,
-        soloAvPos ? soloAvPos.y + 6.2 : this.physics.pos.y + 10.5,
-        soloAvPos ? soloAvPos.z - 4.0 : this.physics.pos.z + 30.0
-      );
+      if (this.avalanche) {
+        this.avalanche.setVisible(true);
+        this.avalanche.reset(this.physics.pos.z, skipIntro ? 54 : 34);
+        this.avalanche.update(0.016, this.physics.pos, 0, { isIntro: !skipIntro });
+      }
+      if (skipIntro) {
+        this._finishAvalancheIntro();
+        this.camPos.set(this.physics.pos.x, this.physics.pos.y + 4.8, this.physics.pos.z + 11.5);
+        this.camLookAt.set(this.physics.pos.x, this.physics.pos.y + 0.5, this.physics.pos.z - 22);
+      } else {
+        this._startAvalancheIntro(2.4, false);
+        // Snap camera to initial look-back shot cleanly
+        const soloAvPos = this.avalanche ? this.avalanche.getPosition() : null;
+        this.camPos.set(this.physics.pos.x + 3.6, this.physics.pos.y + 2.6, this.physics.pos.z - 10.5);
+        this.camLookAt.set(
+          soloAvPos ? soloAvPos.x : this.physics.pos.x,
+          soloAvPos ? soloAvPos.y + 6.2 : this.physics.pos.y + 10.5,
+          soloAvPos ? soloAvPos.z - 4.0 : this.physics.pos.z + 30.0
+        );
+      }
     }
     this.camRoll = 0;
     this.camImpactDip = 0;
@@ -3120,12 +3205,14 @@ class AlpineSurfGame {
           : GAUNTLET_CHUNKS.surf[lock.themeIdx]?.name) || 'TEST CHUNK'
       : null;
     this.hud.pushToast(
-      lockName
+      this._secretModeActive
+        ? '♥ WELCOME TO JORDYN\'S SKYLINE · TAKE IT SLOW ♥'
+        : lockName
         ? `TEST · ${lockName}`
         : this.touch.isMobile
         ? `${mapTitle} · HOLD & SLIDE!`
         : `${mapTitle} · DROP IN!`,
-      lockName ? 'gold' : 'cyan'
+      this._secretModeActive || lockName ? 'gold' : 'cyan'
     );
 
     if (tryLock && !this.touch.isMobile) {
@@ -3526,7 +3613,34 @@ class AlpineSurfGame {
 
       this.rider.update(this.physics, frameDt);
       this.particles.update(this.physics, frameDt);
-      if (this.avalanche) {
+      if (this._secretModeActive) {
+        this.avalancheProximity = 0;
+        // Soft rose-pink & warm-gold sparkle trail behind the rider
+        if (this.physics.speed > 5 && Math.random() < 0.35) {
+          this.particles.burst(
+            this.physics.pos,
+            2,
+            Math.random() < 0.55 ? 0xff9ec7 : 0xffd875,
+            3.2
+          );
+        }
+        // Scenic finish plaza arrival -> trigger pastel fireworks & sweet completion card!
+        if (
+          !this._secretFinished &&
+          this.course.finishZ !== null &&
+          this.physics.pos.z <= this.course.finishZ
+        ) {
+          this._secretFinished = true;
+          this.course.triggerSecretCelebration();
+          this.sound.playTrickBanked(2.8);
+          this.particles.burst(this.physics.pos, 40, 0xff7eb6, 13);
+          this.particles.burst(this.physics.pos, 32, 0xffd166, 11);
+          this._exitPointerLock();
+          this.touch.setPlaying(false);
+          this.gameState = 'secret_finish';
+          this.hud.showScreen('secret_finish');
+        }
+      } else if (this.avalanche) {
         if (this.sunLight && this.sunLight.target) {
           this._avSunDir
             .subVectors(this.sunLight.position, this.sunLight.target.position)
@@ -3665,6 +3779,9 @@ class AlpineSurfGame {
         this.mp.sendState(this._buildLocalSnapshot());
         this.remoteRiders.update(frameDt);
         this.hud.updateRaceProgress(this._computeRaceRankings(), this.mp.selfId);
+      } else if (this.gameState === 'secret_finish') {
+        this.course.update(this.physics.pos.z, frameDt);
+        this.particles.update(this.physics, frameDt);
       } else if (this.gameState === 'mp_finish' && this.raceActive) {
         if (this.mp.isHost && this.botController && this.mp.botCount > 0) {
           this._tickHostBots(frameDt, this._raceNowMs());

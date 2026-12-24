@@ -4337,3 +4337,68 @@ body.is-mobile .avalanche-intro-banner {
     white-space: nowrap;
   }
 }
+
+/* Subtle Debug Access Code Row & Secret Scenic Finale Card */
+.debug-code-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(155, 225, 255, 0.16);
+}
+
+.debug-code-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.debug-code-input {
+  flex: 1;
+  min-height: 42px;
+  font-size: 13.5px;
+}
+
+.debug-code-btn {
+  min-height: 42px;
+  padding: 8px 18px;
+  white-space: nowrap;
+}
+
+.debug-code-status {
+  margin-top: 6px;
+  min-height: 15px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--coral);
+}
+
+.secret-finish-card {
+  max-width: 480px;
+  background: linear-gradient(155deg, rgba(26, 16, 48, 0.88), rgba(14, 18, 38, 0.92));
+  border: 1.5px solid rgba(255, 130, 188, 0.55);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 38px rgba(255, 86, 168, 0.28);
+}
+
+.secret-finish-badge {
+  color: #ffc2e0;
+  background: rgba(255, 92, 168, 0.18);
+  border-color: rgba(255, 130, 188, 0.55);
+}
+
+.secret-finish-title {
+  color: #fff2f8;
+  text-shadow: 0 0 24px rgba(255, 92, 168, 0.65);
+  margin-bottom: 10px;
+}
+
+.secret-finish-note {
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #f3dceb;
+  margin-bottom: 22px;
+}
+
+.secret-btn-primary {
+  background: linear-gradient(135deg, #ff6ea8, #ff9e7d);
+  color: #1c0c1f;
+  box-shadow: 0 8px 24px rgba(255, 92, 168, 0.42);
+}

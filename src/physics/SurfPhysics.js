@@ -169,6 +169,7 @@ export class SurfPhysics {
     this.spinoutTimer = 0;
     this.shielded = false;
     this.disableAirFlips = false;
+    this.scenicMode = false;
   }
 
   respawnAt(spawnVec) {
@@ -868,7 +869,17 @@ export class SurfPhysics {
     if (this.respawnInvuln <= 0 && !starActive) {
       const hitObs = this.course.checkObstacleCollision(this.pos, 0.62);
       if (hitObs) {
-        if (this.shielded) {
+        if (this.scenicMode) {
+          // Scenic mode: gentle bump deflection instead of wiping out so the level stays chill & explorable!
+          this.respawnInvuln = 0.85;
+          const dx = this.pos.x - (hitObs.x ?? this.pos.x);
+          const dz = this.pos.z - (hitObs.z ?? this.pos.z);
+          const dLen = Math.hypot(dx, dz) || 1;
+          this.vel.x += (dx / dLen) * 5.2;
+          this.vel.z = Math.min(this.vel.z, -5.0);
+          this.vel.y = Math.max(this.vel.y, 2.2);
+          this._emit('scenic_bump', { obstacleType: hitObs.type });
+        } else if (this.shielded) {
           this.shielded = false;
           this.respawnInvuln = 1.6;
           const dx = this.pos.x - (hitObs.x ?? this.pos.x);
@@ -1116,17 +1127,21 @@ export class SurfPhysics {
     // and deeper stages ramp into blistering high-speed downhill runs!
     const isShiftTuck = Boolean(input.tuck);
     const isTucking = Boolean(input.forward || isShiftTuck);
-    const dynGroove = SURF_PHYSICS.GROOVE_SPEED - 2.0 + this.difficulty * 7.0;
-    const dynMaxSnow =
-      SURF_PHYSICS.MAX_SNOW_SPEED -
-      3.0 +
-      this.difficulty * 10.0 +
-      (this.boostTimer > 0 ? this.boostStrength * 0.7 : 0) +
-      (isShiftTuck ? 8.5 : 0);
+    const dynGroove = this.scenicMode
+      ? 16.5
+      : SURF_PHYSICS.GROOVE_SPEED - 2.0 + this.difficulty * 7.0;
+    const dynMaxSnow = this.scenicMode
+      ? 24.5 + (isShiftTuck ? 7.5 : 0)
+      : SURF_PHYSICS.MAX_SNOW_SPEED -
+        3.0 +
+        this.difficulty * 10.0 +
+        (this.boostTimer > 0 ? this.boostStrength * 0.7 : 0) +
+        (isShiftTuck ? 8.5 : 0);
     const curSnowSpd = this.vel.length();
     if (!this.onStartDeck && !input.back && curSnowSpd < dynGroove) {
       const deficit = 1 - curSnowSpd / dynGroove;
-      const recoveryAccel = SURF_PHYSICS.LOW_END_SNOW_BOOST * Math.pow(deficit, 0.85);
+      const recScale = this.scenicMode ? 0.55 : 1.0;
+      const recoveryAccel = SURF_PHYSICS.LOW_END_SNOW_BOOST * recScale * Math.pow(deficit, 0.85);
       this.vel.x += fwdX * recoveryAccel * dt;
       this.vel.z += fwdZ * recoveryAccel * dt;
     }
@@ -1136,17 +1151,23 @@ export class SurfPhysics {
       this.vel.z -= 7.0 * dt;
       if (this.vel.z < -23) this.vel.z = -23;
     } else if (isTucking) {
-      const boost = SURF_PHYSICS.TUCK_BOOST * this.profile.tuckBonus * (isShiftTuck ? 1.15 : 1.0);
+      const boost =
+        SURF_PHYSICS.TUCK_BOOST *
+        this.profile.tuckBonus *
+        (this.scenicMode ? 0.65 : 1.0) *
+        (isShiftTuck ? 1.15 : 1.0);
       this.vel.x += fwdX * boost * dt;
       this.vel.z += fwdZ * boost * dt;
     } else if (input.back && !onKicker) {
-      const brake = Math.max(0, 1 - SURF_PHYSICS.BRAKE_DRAG * dt);
+      const brakeDrag = this.scenicMode ? 7.2 : SURF_PHYSICS.BRAKE_DRAG;
+      const brake = Math.max(0, 1 - brakeDrag * dt);
       this.vel.x *= brake;
       this.vel.z *= brake;
     }
 
-    if (this.vel.z > -16) {
-      this.vel.z -= 20 * dt;
+    const minCruiseZ = this.scenicMode ? (input.back ? -3.2 : -10.0) : -16;
+    if (this.vel.z > minCruiseZ) {
+      this.vel.z -= (this.scenicMode ? 10 : 20) * dt;
     }
 
     if (onKicker) {
@@ -1256,7 +1277,7 @@ export class SurfPhysics {
     this.crouchBounce = Math.min(1.0, 0.35 + airDuration * 0.45);
 
     const wrappedFlip = Math.abs(Math.atan2(Math.sin(this.trickFlipAngle), Math.cos(this.trickFlipAngle)));
-    if (airDuration > 0.35 && wrappedFlip > 1.22 && this.starTimer <= 0) {
+    if (airDuration > 0.35 && wrappedFlip > 1.22 && this.starTimer <= 0 && !this.scenicMode) {
       this._triggerCrash('LANDED UPSIDE DOWN');
       return;
     }
