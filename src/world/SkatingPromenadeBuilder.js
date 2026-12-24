@@ -753,26 +753,71 @@ export function buildSkatingPromenadeChunk(course, ch, ctx) {
   }
 
   // =========================================================================
-  // 5. GAMEPLAY FEATURES: SLALOM GATES, RINK-EDGE GRIND RAILS & BRIDGE KICKERS
+  // 5. GAMEPLAY FEATURES: STRICT NON-OVERLAPPING ZONE RESERVATION
+  //    Order of priority: Bridges -> Kickers (+ring/landing) -> Rails -> Gates
+  //    Every feature checks its FULL [dStart, dEnd] span + entry/exit buffer!
   // =========================================================================
-  let gateIdx = 0;
-  for (let d = Math.max(70, safeStart); d <= playLen - 85; d += 92) {
-    const z = zStart - d;
-    const gx = canalX(z) + Math.sin(d * 0.025 + rand(61) * 6.28) * 3.2;
-    course._addSlalomGate(gx, z, gateIdx % 2 === 0, Math.max(5.8, 7.4 - diff * 1.1));
-    gateIdx++;
+  const reservedZones = [];
+  const overlapsAny = (a, b) => reservedZones.some((z) => a < z.dEnd && b > z.dStart);
+  const reserveZone = (dStart, dEnd, kind) => {
+    reservedZones.push({ dStart, dEnd, kind });
+  };
+
+  // Reserve bridge spans first so no rail/kicker/gate ever sits beneath a bridge
+  for (let i = 0; i < bridgeDs.length; i++) {
+    const bd = bridgeDs[i];
+    reserveZone(bd - 22, bd + 22, 'bridge');
   }
 
-  // Grindable rink-edge promenade rails (optional high-skill bonus lines on alternating sides!)
+  // 5a. Crisp snow-over-ice kickers with aerial boost rings cleanly spaced between bridges!
+  const kickerLen = 19;
+  for (let d = 255; d <= playLen - 135; d += 225) {
+    // 16m approach + 19m kicker + 29m ring flight + 17m clean landing zone
+    if (overlapsAny(d - 16, d + kickerLen + 46)) continue;
+    const zK = zStart - d;
+    const xK = canalX(zK);
+    const rotK = canalRot(zK);
+    course._addRamp({
+      type: 'kicker',
+      x: xK,
+      z: zK,
+      length: kickerLen,
+      halfWidth: 6.4,
+      peakHeight: 3.4,
+      elevOffset: -0.25,
+      rotY: rotK,
+      lipLift: 0,
+    });
+    const zRing = zK - 29;
+    const xRing = canalX(zRing);
+    course._addRing(xRing, T.getHeight(xRing, zRing) + 6.4, zRing);
+    reserveZone(d - 14, d + kickerLen + 40, 'kicker');
+  }
+
+  // 5b. Grindable rink-edge promenade rails (never overlapping bridges, kickers, or each other!)
+  //     Place in the open canal stretches between kickers and bridges with generous buffers.
   const railShapes = ['box', 'straight', 'double_barrel', 'c_rail'];
   let railIdx = 0;
-  for (let d = 115; d <= playLen - 125; d += 145) {
-    // Don't place directly beneath a bridge abutment or overlapping a kicker
-    if (bridgeDs.some((bd) => Math.abs(d - bd) < 28)) continue;
+  const railCandidates = [105];
+  for (let d = 255; d <= playLen - 135; d += 225) {
+    railCandidates.push(d + kickerLen + 58);
+  }
+  for (let ci = 0; ci < railCandidates.length; ci++) {
+    const len = 24 + Math.round(rand(200 + railIdx) * 6);
+    let chosenD = null;
+    for (const shift of [0, 14, -14, 28, -28]) {
+      const candD = railCandidates[ci] + shift;
+      if (candD < Math.max(70, safeStart) || candD + len > playLen - 75) continue;
+      if (!overlapsAny(candD - 14, candD + len + 16)) {
+        chosenD = candD;
+        break;
+      }
+    }
+    if (chosenD === null) continue;
+
     const side = railIdx % 2 === 0 ? -1 : 1;
-    const z0 = zStart - d;
-    const len = 24 + Math.round(rand(200 + railIdx) * 8);
-    const rx = canalX(z0 - len * 0.5) + side * 5.8;
+    const z0 = zStart - chosenD;
+    const rx = canalX(z0) + side * 5.2;
     const shape = railShapes[railIdx % railShapes.length];
     course._addRail({
       type: 'steel',
@@ -785,29 +830,19 @@ export function buildSkatingPromenadeChunk(course, ch, ctx) {
       rotY: canalRot(z0 - len * 0.5),
       curveDir: -side,
     });
+    reserveZone(chosenD - 12, chosenD + len + 14, 'rail');
     railIdx++;
   }
 
-  // Crisp snow-over-ice kickers with aerial boost rings cleanly centered between bridges!
-  for (let d = 255; d <= playLen - 135; d += 225) {
-    if (bridgeDs.some((bd) => Math.abs(d - bd) < 42)) continue;
-    const zK = zStart - d;
-    const xK = canalX(zK);
-    const rotK = canalRot(zK);
-    course._addRamp({
-      type: 'kicker',
-      x: xK,
-      z: zK,
-      length: 19,
-      halfWidth: 6.4,
-      peakHeight: 3.4,
-      elevOffset: -0.25,
-      rotY: rotK,
-      lipLift: 0,
-    });
-    const zRing = zK - 29;
-    const xRing = canalX(zRing);
-    course._addRing(xRing, T.getHeight(xRing, zRing) + 6.4, zRing);
+  // 5c. Flagged canal slalom gates placed only in completely open stretches
+  let gateIdx = 0;
+  for (let d = Math.max(70, safeStart); d <= playLen - 85; d += 92) {
+    if (overlapsAny(d - 14, d + 14)) continue;
+    const z = zStart - d;
+    const gx = canalX(z) + Math.sin(d * 0.025 + rand(61) * 6.28) * 3.2;
+    course._addSlalomGate(gx, z, gateIdx % 2 === 0, Math.max(5.8, 7.4 - diff * 1.1));
+    reserveZone(d - 10, d + 10, 'gate');
+    gateIdx++;
   }
 
   // Flush all GPU-instanced static waterfront geometry into 140m Z-bands!
