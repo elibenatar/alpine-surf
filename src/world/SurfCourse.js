@@ -1951,27 +1951,40 @@ export class SurfCourse {
 
     const grade = this.map.slopeGrade ?? WORLD.SLOPE_GRADE;
     const nomY = (zVal) => zVal * grade;
+    const chordRot = (z0, length) => {
+      const x0 = this.terrain.getValleyCenterX(z0);
+      const x1 = this.terrain.getValleyCenterX(z0 - length);
+      return Math.atan2(-(x1 - x0), Math.max(1, length));
+    };
 
-    // Target guide ring right off the cliff launch lip
-    const zCliffRing = zStart - 4;
+    // Defer all surf gap rings until every ramp in this chunk is built,
+    // then verify >=4.0m clearance from every ramp so ZERO rings ever sit on a ramp!
+    const pendingGapRings = [];
+    const queueGapRing = (x, z, up = 5.4) => {
+      pendingGapRings.push({ x, z, up });
+    };
+
+    // Cliff-launch bridge ring strictly in the cliff-to-Ramp-1 launch gap
+    const zCliffRing = zStart - 5;
     const xCliffRing = this.terrain.getValleyCenterX(zCliffRing);
-    this._addRing(xCliffRing, nomY(zCliffRing) + 9.2, zCliffRing);
+    queueGapRing(xCliffRing, zCliffRing, 6.8);
 
     // Abyss backdrop spanning the exact variable length of this surf chasm
     this._addAbyssBackdrop(zStart - 3, zEnd + 6, surfThemeIdx, grade);
 
-    const rampHalfW = Math.max(9.2, 13.8 - diff * 3.4);
+    const rampHalfW = Math.max(9.4, 13.8 - diff * 3.2);
     const rampPeakH = rampHalfW * 1.18;
-    const gapScale = 21 + diff * 11;
-    const sideSpread = 9.5 + diff * 6.5;
+    const gapScale = 25 + diff * 10;
+    const sideSpread = 9.5 + diff * 6.0;
 
     const rampStartIdx = this.ramps.length;
-    let zCur = zStart - 11;
+    let zCur = zStart - 13;
     let side = rand(17) > 0.5 ? 1 : -1;
 
     // Ramp 1: Wide suspended entry wedge directly catching the cliff launch
     const len1 = Math.round(76 - diff * 10);
-    const x1 = this.terrain.getValleyCenterX(zCur - len1 * 0.4) + side * 4.5;
+    const rot1 = chordRot(zCur, len1);
+    const x1 = this.terrain.getValleyCenterX(zCur) + side * 4.0;
     this._addRamp({
       type: 'wedge',
       x: x1,
@@ -1981,15 +1994,17 @@ export class SurfCourse {
       peakHeight: Math.min(16.2, (rampHalfW + 0.6) * 1.16),
       elevOffset: -5.4,
       floating: true,
-      rotY: -this.terrain.getValleySlopeX(zCur - len1 * 0.5) * 0.72,
-      lipLift: 1.2,
+      rotY: rot1,
+      lipLift: 0.65,
     });
 
-    const zRing1 = zCur - len1 - gapScale * 0.5;
-    const xRing1 = this.terrain.getValleyCenterX(zRing1) - side * 5.0;
-    this._addRing(xRing1, nomY(zRing1) + 7.2, zRing1);
+    const x1End = x1 - Math.sin(rot1) * len1;
+    const z1End = zCur - Math.cos(rot1) * len1;
+    const zRing1 = z1End - gapScale * 0.5;
+    const xRing1 = (x1End + this.terrain.getValleyCenterX(z1End - gapScale) - side * 5.0) * 0.5;
+    queueGapRing(xRing1, zRing1, 5.4);
 
-    zCur -= len1 + gapScale;
+    zCur = z1End - gapScale;
     side *= -1;
 
     // Dynamically fill the chasm until ~88m before the far landing cliff!
@@ -2011,6 +2026,7 @@ export class SurfCourse {
           zCur,
           side,
           zStopFilling,
+          queueGapRing,
         });
         if (res) {
           zCur = res.zCur;
@@ -2021,33 +2037,34 @@ export class SurfCourse {
       }
 
       if (surfThemeIdx === 0) {
-        // CLOUD CHASM: Alternating floating surf walls
+        // CLOUD CHASM: Alternating floating surf walls aligned smoothly along valley chord
         const len = Math.min(Math.round(66 - diff * 8), Math.max(44, remaining));
-        const cX = this.terrain.getValleyCenterX(zCur - len * 0.5);
-        const rot = -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72;
+        const rot = chordRot(zCur, len) - side * (0.015 + diff * 0.015);
+        const x0 = this.terrain.getValleyCenterX(zCur) + side * sideSpread;
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
-          x: cX + side * sideSpread,
+          x: x0,
           z: zCur,
           length: len,
           halfWidth: rampHalfW,
           peakHeight: rampPeakH,
-          elevOffset: -6.0,
+          elevOffset: -6.1,
           floating: true,
-          rotY: rot + side * (0.03 + diff * 0.04),
-          lipLift: 1.15,
+          rotY: rot,
+          lipLift: 0.6,
         });
-        const zr = zCur - len - gapScale * 0.5;
-        this._addRing(this.terrain.getValleyCenterX(zr), nomY(zr) + 7.4, zr);
-        zCur -= len + gapScale;
+        const zEndR = zCur - Math.cos(rot) * len;
+        const zr = zEndR - gapScale * 0.5;
+        queueGapRing(this.terrain.getValleyCenterX(zr), zr, 5.4);
+        zCur = zEndR - gapScale;
         side *= -1;
       } else if (surfThemeIdx === 1 && remaining >= 120 && segIdx % 2 === 0) {
-        // NEON VOID: Sweeping 3-segment CURVED SPIRAL ARC!
-        let arcX = this.terrain.getValleyCenterX(zCur) + side * (11.5 + diff * 4.0);
+        // NEON VOID: Sweeping 3-segment CURVED SPIRAL ARC (gap-only ring after exit!)
+        let arcX = this.terrain.getValleyCenterX(zCur) + side * (11.0 + diff * 3.5);
         let arcZ = zCur;
-        let arcRot = -this.terrain.getValleySlopeX(arcZ) * 0.7;
+        let arcRot = chordRot(arcZ, 46);
         const segLen = 46;
-        const curveStep = 0.13 + diff * 0.06;
+        const curveStep = 0.11 + diff * 0.05;
         for (let seg = 0; seg < 3; seg++) {
           this._addRamp({
             type: side > 0 ? 'left_ramp' : 'right_ramp',
@@ -2056,28 +2073,26 @@ export class SurfCourse {
             length: segLen,
             halfWidth: rampHalfW,
             peakHeight: rampPeakH,
-            elevOffset: -5.8,
+            elevOffset: -6.0,
             floating: true,
             allowOverlap: true,
             rotY: arcRot,
-            lipLift: seg === 2 ? 1.3 : 0.0,
+            lipLift: seg === 2 ? 0.65 : 0.0,
           });
-          if (seg === 1) {
-            this._addRing(arcX - side * 5.0, nomY(arcZ - segLen * 0.5) + 7.0, arcZ - segLen * 0.5);
-          }
           arcX -= Math.sin(arcRot) * (segLen - 2);
           arcZ -= Math.cos(arcRot) * (segLen - 2);
           arcRot -= side * curveStep;
         }
         const zr = arcZ - gapScale * 0.5;
-        this._addRing(this.terrain.getValleyCenterX(zr), nomY(zr) + 7.4, zr);
+        const exitMidX = (arcX - Math.sin(arcRot) * gapScale * 0.4 + this.terrain.getValleyCenterX(zr)) * 0.5;
+        queueGapRing(exitMidX, zr, 5.4);
         zCur = arcZ - gapScale;
         side *= -1;
       } else if (surfThemeIdx === 2 && remaining >= 88 && segIdx % 2 === 0) {
-        // LAVA RIFT: Double-decker twin-tier stacked surf walls!
+        // LAVA RIFT: Double-decker twin-tier stacked surf walls (gap-only ring after exit!)
         const lenDD = Math.min(92, remaining);
-        const cXDD = this.terrain.getValleyCenterX(zCur - lenDD * 0.5);
-        const rotDD = -this.terrain.getValleySlopeX(zCur - lenDD * 0.5) * 0.72;
+        const rotDD = chordRot(zCur, lenDD);
+        const cXDD = this.terrain.getValleyCenterX(zCur);
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
           x: cXDD + side * (13 + diff * 3),
@@ -2088,7 +2103,7 @@ export class SurfCourse {
           elevOffset: -6.8,
           floating: true,
           rotY: rotDD,
-          lipLift: 1.1,
+          lipLift: 0.6,
         });
         this._addRamp({
           type: side > 0 ? 'left_ramp' : 'right_ramp',
@@ -2100,19 +2115,19 @@ export class SurfCourse {
           elevOffset: 1.6,
           floating: true,
           rotY: rotDD,
-          lipLift: 1.2,
+          lipLift: 0.65,
         });
-        for (const f of [0.3, 0.75]) {
-          const zr = zCur - lenDD * f;
-          this._addRing(cXDD + side * 12, nomY(zr) + 9.2, zr);
-        }
-        zCur -= lenDD + gapScale;
+        const zEndDD = zCur - Math.cos(rotDD) * lenDD;
+        const zr = zEndDD - gapScale * 0.5;
+        queueGapRing(this.terrain.getValleyCenterX(zr), zr, 5.6);
+        zCur = zEndDD - gapScale;
         side *= -1;
       } else {
-        // AURORA ABYSS (or filler between longer setpieces): Crisp rapid transfer wedge!
-        const len = Math.min(52, Math.max(40, remaining));
-        const ladderGap = Math.max(18, gapScale - 3);
-        const xW = this.terrain.getValleyCenterX(zCur - len * 0.5) + side * (10.5 + diff * 5.0);
+        // AURORA ABYSS (or filler between longer setpieces): Crisp flowing transfer wedge!
+        const len = Math.min(54, Math.max(40, remaining));
+        const ladderGap = Math.max(24, gapScale - 2);
+        const rotW = chordRot(zCur, len);
+        const xW = this.terrain.getValleyCenterX(zCur) + side * (9.5 + diff * 4.5);
         this._addRamp({
           type: 'wedge',
           x: xW,
@@ -2120,33 +2135,35 @@ export class SurfCourse {
           length: len,
           halfWidth: rampHalfW,
           peakHeight: rampPeakH,
-          elevOffset: -5.8,
+          elevOffset: -6.0,
           floating: true,
-          rotY: -this.terrain.getValleySlopeX(zCur - len * 0.5) * 0.72,
-          lipLift: 1.15,
+          rotY: rotW,
+          lipLift: 0.6,
         });
-        const zr = zCur - len - ladderGap * 0.5;
-        this._addRing(this.terrain.getValleyCenterX(zr), nomY(zr) + 7.2, zr);
-        zCur -= len + ladderGap;
+        const zEndW = zCur - Math.cos(rotW) * len;
+        const zr = zEndW - ladderGap * 0.5;
+        queueGapRing(this.terrain.getValleyCenterX(zr), zr, 5.4);
+        zCur = zEndW - ladderGap;
         side *= -1;
       }
       segIdx++;
     }
 
-    // Final Suspended Exit Wedge: always starts >=16m beyond the furthest ramp placed in this chunk
+    // Final Suspended Exit Wedge: always starts >=22m beyond the furthest ramp placed in this chunk
     let minRampEndZ = zCur + gapScale;
     for (let i = rampStartIdx; i < this.ramps.length; i++) {
       const r = this.ramps[i];
       if (r.floating && r.endZ < minRampEndZ) minRampEndZ = r.endZ;
     }
-    const gapAvail = minRampEndZ - 16 - (zEnd + 18);
+    const gapAvail = minRampEndZ - 22 - (zEnd + 18);
     if (gapAvail >= 24) {
       const lenFin = gapAvail >= 38 ? Math.min(68, gapAvail) : gapAvail;
       const zFin = Math.max(
-        minRampEndZ - 16,
-        Math.min(minRampEndZ - 28, zEnd + 18 + lenFin)
+        minRampEndZ - 22,
+        Math.min(minRampEndZ - 30, zEnd + 18 + lenFin)
       );
-      const xFin = this.terrain.getValleyCenterX(zFin - lenFin * 0.5);
+      const rotFin = chordRot(zFin, lenFin);
+      const xFin = this.terrain.getValleyCenterX(zFin);
       this._addRamp({
         type: 'wedge',
         x: xFin,
@@ -2154,11 +2171,19 @@ export class SurfCourse {
         length: lenFin,
         halfWidth: Math.max(10.4, rampHalfW + 0.5),
         peakHeight: Math.max(12.2, (rampHalfW + 0.5) * 1.18),
-        elevOffset: -4.8,
+        elevOffset: -5.0,
         floating: true,
-        rotY: -this.terrain.getValleySlopeX(zFin - lenFin * 0.5) * 0.72,
-        lipLift: 1.7,
+        rotY: rotFin,
+        lipLift: 1.15,
       });
+    }
+
+    // Commit only truly open-gap bridge rings (>= 4.0m clear of EVERY surf ramp footprint!)
+    for (let i = 0; i < pendingGapRings.length; i++) {
+      const g = pendingGapRings[i];
+      if (this.getMaxRampSurfaceY(g.x, g.z, 4.0) === null) {
+        this._addRing(g.x, nomY(g.z) + g.up, g.z);
+      }
     }
 
     // Exit Portal Gate welcoming you back onto fresh snow for the next Downhill Chunk!
@@ -4698,8 +4723,9 @@ export class SurfCourse {
 
       const dy = pos.y - surfY;
       const signedDist = dy * normal.y;
+      const minSignedDist = r.type === 'kicker' ? -1.8 : -1.15;
 
-      if (signedDist <= radius && signedDist >= -2.4) {
+      if (signedDist <= radius && signedDist >= minSignedDist) {
         const absD = Math.abs(signedDist);
         if (absD < minAbsDist) {
           minAbsDist = absD;

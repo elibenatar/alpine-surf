@@ -568,7 +568,9 @@ export class SurfPhysics {
             this.surfRampRotY = rampHit.ramp.rotY;
           }
           if (rampHit.penetration > 0) {
-            this.pos.addScaledVector(rampHit.normal, rampHit.penetration);
+            // Smooth bounded pushout prevents 1-frame outward "bounce" teleports on angled ramp entry
+            const push = Math.min(rampHit.penetration, 0.38);
+            this.pos.addScaledVector(rampHit.normal, push);
           }
         }
       }
@@ -646,11 +648,11 @@ export class SurfPhysics {
         this.vel.y = Math.min(Math.max(this.vel.y + 1.8, horiz * 0.27), 14.5);
         this.kickerCooldown = 0.18;
       }
-      // Juicy controlled exit pop when riding off the end of a surf ramp
-      if (this.state === 'SURFING' && this.surfTime > 0.14) {
+      // Controlled gentle release when riding off the end of a surf ramp (no double-pop ballooning)
+      if (this.state === 'SURFING' && this.surfTime > 0.16) {
         const horiz = Math.hypot(this.vel.x, this.vel.z);
-        if (this.vel.y > -2.5 && horiz > 20) {
-          this.vel.y = Math.min(this.vel.y + SURF_PHYSICS.SURF_LIP_LAUNCH_BOOST, 11.5);
+        if (this.vel.y > -3.0 && this.vel.y < 5.5 && horiz > 20) {
+          this.vel.y = Math.min(this.vel.y + SURF_PHYSICS.SURF_LIP_LAUNCH_BOOST, 6.2);
           this._emit('surf_launch', { speed: horiz });
         }
       }
@@ -698,11 +700,15 @@ export class SurfPhysics {
       const postRamp = this.course.queryRampContact(this.pos, 0.94);
       if (postRamp && !postRamp.isKicker && postRamp.normal.y < SURF_PHYSICS.STANDABLE_NORMAL_Y) {
         if (postRamp.penetration > 0) {
-          this.pos.addScaledVector(postRamp.normal, postRamp.penetration);
+          const push = Math.min(postRamp.penetration, 0.38);
+          this.pos.addScaledVector(postRamp.normal, push);
         }
         this._clipVelocity(postRamp.normal, SURF_PHYSICS.SURF_OVERBOUNCE);
         this.surfaceNormal.copy(postRamp.normal);
         this.surfFaceSide = postRamp.faceSide;
+        if (postRamp.ramp && Number.isFinite(postRamp.ramp.rotY)) {
+          this.surfRampRotY = postRamp.ramp.rotY;
+        }
       }
 
       // 4e. FinishGravity (second half step) + re-clip if surfing
@@ -802,10 +808,29 @@ export class SurfPhysics {
 
     const hitRing = this.course.checkRings(this.pos);
     if (hitRing) {
-      const boost = 6.8;
-      const dir = this.vel.clone().normalize();
-      this.vel.addScaledVector(dir, boost);
-      this.vel.y = Math.min(Math.max(this.vel.y + 1.8, 4.4), 12.0);
+      const inSurfChunk = this.course.getChunkAtZ?.(this.pos.z)?.kind === 'surf';
+      const hSpd = Math.hypot(this.vel.x, this.vel.z);
+      const hBoost = inSurfChunk ? 5.2 : 6.0;
+      if (hSpd > 1.0) {
+        this.vel.x += (this.vel.x / hSpd) * hBoost;
+        this.vel.z += (this.vel.z / hSpd) * hBoost;
+      } else {
+        this.vel.x += -Math.sin(this.yaw) * hBoost;
+        this.vel.z += -Math.cos(this.yaw) * hBoost;
+      }
+      if (inSurfChunk) {
+        // Gap-bridge glide assist: cushions falling arcs so you cleanly reach the next ramp
+        // without skyrocketing above its face or bouncing on contact!
+        if (this.state !== 'SURFING') {
+          if (this.vel.y < 2.2) {
+            this.vel.y = Math.min(2.6, Math.max(this.vel.y + 3.2, 1.4));
+          } else {
+            this.vel.y = Math.min(this.vel.y + 0.45, 5.6);
+          }
+        }
+      } else {
+        this.vel.y = Math.min(Math.max(this.vel.y + 1.4, 3.4), 10.5);
+      }
       this.comboMultiplier = Math.min(8.0, this.comboMultiplier + 0.5);
       this.comboDecayTimer = 5.0;
       const pts = Math.round(400 * this.comboMultiplier);
@@ -1244,15 +1269,28 @@ export class SurfPhysics {
     }
 
     if (isSurfRamp && airDuration > 0.24) {
-      // Smooth Source surf board: ClipVelocity naturally redirects downward fall speed into forward surf speed!
+      // Smooth Source surf board: convert falling speed cleanly into down-ramp tangent speed
+      // without upward reflection spikes or binary stall cliffs on angled entries!
       const impactIntoWall = Math.abs(this.vel.dot(this.surfaceNormal));
       const preSpd = this.vel.length();
+      const preVy = this.vel.y;
       this._clipVelocity(this.surfaceNormal, SURF_PHYSICS.SURF_OVERBOUNCE);
-      const postSpd = this.vel.length();
 
-      // Smooth boarding (hitting parallel to the ramp face) conserves nearly 100% of falling energy!
-      if (postSpd > 1 && impactIntoWall < preSpd * 0.72) {
-        const preserved = Math.min(SURF_PHYSICS.MAX_VELOCITY, preSpd * 0.985 + 1.8);
+      // Dampen accidental upward pop on angled landing so momentum flows down the ice face, not off the crest
+      if (preVy < 0.5 && this.vel.y > 1.6) {
+        this.vel.y = 1.6 + (this.vel.y - 1.6) * 0.25;
+        this._clipVelocity(this.surfaceNormal, SURF_PHYSICS.SURF_OVERBOUNCE);
+      }
+
+      const postSpd = this.vel.length();
+      const impactFrac = preSpd > 0.5 ? impactIntoWall / preSpd : 0;
+
+      // Smooth energy preservation taper (clean <=0.45 keeps 98.5% + 1.2m/s; angled entries taper smoothly to 84%)
+      if (postSpd > 1 && impactFrac < 0.88) {
+        const cleanT = Math.max(0, Math.min(1, (impactFrac - 0.42) / 0.46));
+        const keepRatio = 0.985 - cleanT * 0.145;
+        const flowBonus = (1 - cleanT) * 1.2;
+        const preserved = Math.min(SURF_PHYSICS.MAX_VELOCITY, preSpd * keepRatio + flowBonus);
         if (preserved > postSpd) {
           this.vel.multiplyScalar(preserved / postSpd);
         }

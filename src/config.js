@@ -165,7 +165,7 @@ export const SURF_PHYSICS = {
   LOW_END_AIR_BONUS: 1.35,     // Extra multiplier on synced air-strafe speed gain when below GROOVE_SPEED
 
   // Ramp boarding & exit polish
-  SURF_LIP_LAUNCH_BOOST: 2.0,
+  SURF_LIP_LAUNCH_BOOST: 0.65,
   SURF_OVERBOUNCE: 1.0,
   SURF_RAMP_DRAG: 0.032,
 
