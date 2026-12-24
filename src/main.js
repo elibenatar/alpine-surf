@@ -3146,6 +3146,7 @@ class AlpineSurfGame {
 
     this.physics.reset(this.selectedRider);
     this.physics.scenicMode = Boolean(this._secretModeActive);
+    this.physics.disableAirFlips = Boolean(this._secretModeActive);
     this._secretFinished = false;
     this.superPipeline?.resetTemporalHistory();
     this.extremePipeline?.resetTemporalHistory();

@@ -657,10 +657,10 @@ function buildTreeHomageAlcove(A, x, y, z, rotY) {
   board.castShadow = true;
   root.add(board);
 
-  // Curious white cat sitting nearby watching!
+  // Curious white cat sitting off to the right side looking concerned at the snowboarder!
   const cat = buildCatMesh(A, 'white', 1.15);
-  cat.group.position.set(1.75, 0.12, 2.05);
-  cat.group.rotation.y = -0.85;
+  cat.group.position.set(2.95, 0.12, 0.25);
+  cat.group.rotation.y = -1.45;
   root.add(cat.group);
 
   return { group: root, starsPivot, cat };
@@ -1209,12 +1209,11 @@ export function buildSecretScenicChunk(course, ch) {
     course.decorations.push({ z: zTree, mesh: alcove.group });
     dizzyStarsPivot = alcove.starsPivot;
     animatedCats.push({ ...alcove.cat, phase: 4.5 });
-    // Second curious cat checking in on the snowboarder!
-    placeCat(xTree - 2.2, T.getHeight(xTree - 2.2, zTree + 2.4), zTree + 2.4, -0.35, 'grey', 1.15, 2.8);
+    // Second concerned cat sitting off to the left side of the tree, looking inward at the snowboarder!
+    placeCat(xTree - 3.6, T.getHeight(xTree - 3.6, zTree - 0.6), zTree - 0.6, 1.35, 'grey', 1.15, 2.8);
 
-    // Warm spotlight lamp illuminating the scene clearly in twilight!
-    addHeartLamp(xTree + 3.6, zTree + 3.4, -0.4);
-    addRosePlanter(xTree - 2.6, zTree + 5.6, -0.2, 415);
+    // Warm spotlight lamp illuminating the scene clearly in twilight (clean unobstructed front view!)
+    addHeartLamp(xTree + 3.8, zTree + 3.2, -0.4);
 
     // Across on the left: frosted pink blossom cluster + optional glowing rose rainbow rail!
     addScenicTree(cx - 12.5, zTree - 4, 1.35, true, 418);
