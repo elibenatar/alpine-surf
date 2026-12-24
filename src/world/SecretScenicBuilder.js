@@ -1583,9 +1583,9 @@ export function buildSecretScenicChunk(course, ch) {
     bc.addGeo(A.gazeboRoofGeo, gx, gy + 5.45, zGaz, 1.0, 1.0, 1.0, rot, A.snowMat, { cast: true });
     bc.addGeo(A.lampGlobeGeo, gx, gy + 4.1, zGaz, 1.4, 1.4, 1.4, 0, A.lampGlowMat);
 
-    // Rose beds & 5 cozy cats hanging out around the gazebo!
-    addRosePlanter(gx + 4.8, zGaz + 3.2, rot + 0.4, 555);
-    addRosePlanter(gx + 4.8, zGaz - 3.2, rot - 0.4, 556);
+    // Rose beds tucked cleanly behind/beside the gazebo so all 5 cats are completely unobstructed!
+    addRosePlanter(gx - 5.8, zGaz + 3.0, rot + 0.3, 555);
+    addRosePlanter(gx - 5.8, zGaz - 3.0, rot - 0.3, 556);
     placeCat(gx + 1.8, gy + 0.85, zGaz + 1.2, 0.8, 'orange', 1.2, 0.9);
     placeCat(gx + 0.4, gy + 0.85, zGaz - 1.4, 1.1, 'tux', 1.15, 2.2);
     placeCat(gx + 2.8, gy + 0.85, zGaz - 0.2, 0.6, 'white', 1.1, 3.7);
@@ -1675,11 +1675,11 @@ export function buildSecretScenicChunk(course, ch) {
     liveGroups.push(finGroup);
     course.decorations.push({ z: finishZ, mesh: finGroup });
 
-    // Rose-lined finish corridor & welcoming cats on both sides!
-    for (let k = 0; k < 4; k++) {
-      const rz = finishZ + 28 - k * 9;
+    // Rose-lined finish corridor set back wider & clear of the welcoming cats!
+    for (let k = 0; k < 3; k++) {
+      const rz = finishZ + 34 - k * 10;
       for (const s of [-1, 1]) {
-        addRosePlanter(xFin + s * 10.5, rz, rotFin, 800 + k * 7 + s);
+        addRosePlanter(xFin + s * 12.8, rz, rotFin, 800 + k * 7 + s);
       }
     }
     placeCat(xFin - 8.2, T.getHeight(xFin - 8.2, finishZ + 4), finishZ + 4, 0.55, 'orange', 1.3, 0.2);
