@@ -721,8 +721,8 @@ export class SurfCourse {
         stageNum: 1,
         kind: 'downhill',
         zStart: 0,
-        zEnd: -840,
-        length: 840,
+        zEnd: -1000,
+        length: 1000,
         diff: 0,
         downhillThemeIdx: 99,
         downhillTheme: 'STARLIGHT SKYLINE',
@@ -731,7 +731,7 @@ export class SurfCourse {
         weather: 'light',
       };
       this.chunkTimeline = [secretCh];
-      this.nextTimelineZ = -840;
+      this.nextTimelineZ = -1000;
       this.nextChunkIdx = 1;
       this.nextSpawnChunkIdx = 1;
       this._secretScene = buildSecretScenicChunk(this, secretCh);

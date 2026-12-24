@@ -312,6 +312,28 @@ function getScenicAssets() {
     fontSub: '800 34px "Outfit", system-ui, sans-serif',
   });
   const treeSignTex = makeWoodSignTexture('WATCH FOR', 'TREES! 😅');
+  const skateSignTex = makeNeonTexture(['⛸️ SKATING TRAIL', 'TWILIGHT ICE DATES ♥'], {
+    width: 768,
+    height: 300,
+    border: '#7ee8ff',
+    glow: '#38d9ff',
+    textColor: '#f2fcff',
+    subColor: '#ffc2e0',
+    fontMain: '900 76px "Outfit", system-ui, sans-serif',
+    fontSub: '800 36px "Outfit", system-ui, sans-serif',
+  });
+  const iceTrailMat = new THREE.MeshStandardMaterial({
+    color: 0xbef2ff,
+    emissive: 0x2a7fa8,
+    emissiveIntensity: 0.32,
+    roughness: 0.1,
+    metalness: 0.28,
+  });
+  const skateBladeMat = new THREE.MeshStandardMaterial({
+    color: 0xe6f4ff,
+    roughness: 0.18,
+    metalness: 0.88,
+  });
 
   const makeSignMat = (tex, intensity = 1.25) =>
     new THREE.MeshStandardMaterial({
@@ -363,6 +385,9 @@ function getScenicAssets() {
     finaleSignMat: makeSignMat(finaleSignTex, 1.42),
     catCafeMat: makeSignMat(catCafeTex, 1.2),
     flowerShopMat: makeSignMat(flowerShopTex, 1.2),
+    skateSignMat: makeSignMat(skateSignTex, 1.25),
+    iceTrailMat,
+    skateBladeMat,
     treeSignMat: new THREE.MeshStandardMaterial({
       map: treeSignTex,
       emissive: 0xffe4b8,
@@ -667,6 +692,107 @@ function buildTreeHomageAlcove(A, x, y, z, rotY) {
 }
 
 /**
+ * Builds an adorable low-poly skating couple holding hands on the ice trail!
+ */
+function buildSkatingCoupleMesh(A, coatA, coatB, scarfA, scarfB, showHeart = true) {
+  const root = new THREE.Group();
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf7d2bc, roughness: 0.72 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x242c44, roughness: 0.76 });
+  const matCoatA = new THREE.MeshStandardMaterial({ color: coatA, roughness: 0.65 });
+  const matCoatB = new THREE.MeshStandardMaterial({ color: coatB, roughness: 0.65 });
+  const matScarfA = new THREE.MeshStandardMaterial({ color: scarfA, roughness: 0.72 });
+  const matScarfB = new THREE.MeshStandardMaterial({ color: scarfB, roughness: 0.72 });
+
+  const makeSkater = (side, coatMat, scarfMat, heightScale) => {
+    const g = new THREE.Group();
+    g.position.set(side * 0.56, 0, 0);
+    g.scale.setScalar(heightScale);
+
+    // Legs + skates (animated stride!)
+    const legs = [];
+    for (const ls of [-1, 1]) {
+      const legPivot = new THREE.Group();
+      legPivot.position.set(ls * 0.15, 0.76, 0);
+      const leg = new THREE.Mesh(A.boxGeo, pantsMat);
+      leg.scale.set(0.19, 0.68, 0.2);
+      leg.position.set(0, -0.34, 0);
+      legPivot.add(leg);
+
+      const boot = new THREE.Mesh(A.boxGeo, A.ironMat);
+      boot.scale.set(0.2, 0.16, 0.34);
+      boot.position.set(0, -0.66, 0.05);
+      legPivot.add(boot);
+
+      const blade = new THREE.Mesh(A.boxGeo, A.skateBladeMat);
+      blade.scale.set(0.05, 0.06, 0.42);
+      blade.position.set(0, -0.75, 0.06);
+      legPivot.add(blade);
+
+      g.add(legPivot);
+      legs.push(legPivot);
+    }
+
+    // Cozy winter coat torso + scarf
+    const torso = new THREE.Mesh(A.boxGeo, coatMat);
+    torso.scale.set(0.56, 0.76, 0.36);
+    torso.position.set(0, 1.16, 0);
+    torso.castShadow = true;
+    g.add(torso);
+
+    const scarf = new THREE.Mesh(A.cylGeo, scarfMat);
+    scarf.scale.set(0.46, 0.16, 0.44);
+    scarf.position.set(0, 1.56, 0);
+    g.add(scarf);
+
+    // Head + knit beanie
+    const head = new THREE.Mesh(A.sphereGeo, skinMat);
+    head.scale.set(0.42, 0.42, 0.42);
+    head.position.set(0, 1.78, 0);
+    g.add(head);
+
+    const beanie = new THREE.Mesh(A.sphereGeo, scarfMat);
+    beanie.scale.set(0.45, 0.30, 0.45);
+    beanie.position.set(0, 1.92, -0.02);
+    g.add(beanie);
+
+    const pom = new THREE.Mesh(A.sphereGeo, A.snowMat);
+    pom.scale.set(0.16, 0.16, 0.16);
+    pom.position.set(0, 2.08, -0.03);
+    g.add(pom);
+
+    // Inner arm reaching inward to hold partner's hand!
+    const innerArm = new THREE.Mesh(A.boxGeo, coatMat);
+    innerArm.scale.set(0.16, 0.56, 0.16);
+    innerArm.position.set(-side * 0.34, 1.18, 0.04);
+    innerArm.rotation.z = -side * 0.55;
+    g.add(innerArm);
+
+    // Outer arm swinging gently
+    const outerArm = new THREE.Mesh(A.boxGeo, coatMat);
+    outerArm.scale.set(0.16, 0.54, 0.16);
+    outerArm.position.set(side * 0.35, 1.18, 0);
+    outerArm.rotation.z = side * 0.22;
+    g.add(outerArm);
+
+    return { group: g, legs };
+  };
+
+  const sL = makeSkater(-1, matCoatA, matScarfA, 1.02);
+  const sR = makeSkater(1, matCoatB, matScarfB, 0.96);
+  root.add(sL.group, sR.group);
+
+  let floatHeart = null;
+  if (showHeart) {
+    floatHeart = new THREE.Mesh(A.miniHeartGeo, A.neonPinkMat);
+    floatHeart.scale.setScalar(0.75);
+    floatHeart.position.set(0, 2.48, 0);
+    root.add(floatHeart);
+  }
+
+  return { group: root, legsL: sL.legs, legsR: sR.legs, floatHeart };
+}
+
+/**
  * Builds the entire 840m Secret Twilight Cityscape x Mountain Scenic Level!
  * Returns a controller handle `{ finishZ, update(dt, time), triggerCelebration(), dispose() }`.
  */
@@ -676,6 +802,7 @@ export function buildSecretScenicChunk(course, ch) {
   const T = course.terrain;
   const bc = makeBandCollector(140);
   const animatedCats = [];
+  const skatingCouples = [];
   const floatingLanterns = [];
   const pulsingNeonMats = [A.neonPinkMat, A.fairyPinkMat, A.heroSignMat, A.finaleSignMat];
   let dizzyStarsPivot = null;
@@ -1113,13 +1240,14 @@ export function buildSecretScenicChunk(course, ch) {
 
     // Vintage glowing heart-lamps & lush rose planters lining both edges of the boulevard!
     for (const s of [-1, 1]) {
-      // Keep tree homage alcove (d ~ 390..445, right side) extra open and clear!
+      // Keep tree homage alcove (d ~ 380..450, right), skating trail (d ~ 460..635, right), & gazebo (d ~ 680..735, left) open!
       const inAlcove = s > 0 && d >= 380 && d <= 450;
-      const inGazebo = s < 0 && d >= 530 && d <= 585;
+      const inSkating = s > 0 && d >= 455 && d <= 638;
+      const inGazebo = s < 0 && d >= 680 && d <= 735;
 
       const lx = cx + s * 14.5 * cosY;
       const lz = z - s * 14.5 * sinY;
-      if (!inAlcove && !inGazebo) {
+      if (!inAlcove && !inSkating && !inGazebo) {
         addHeartLamp(lx, lz, rot);
         addRosePlanter(
           cx + s * 12.6 * cosY,
@@ -1131,7 +1259,7 @@ export function buildSecretScenicChunk(course, ch) {
       }
 
       // Snow-roofed brick/brownstone townhomes & alpine chalets flanking the avenue!
-      if (!inAlcove && !inGazebo && d % 72 < 36) {
+      if (!inAlcove && !inSkating && !inGazebo && d % 72 < 36) {
         const bx = cx + s * 24.5 * cosY;
         const bz = z - s * 24.5 * sinY;
         const faceRot = rot - s * (Math.PI * 0.5);
@@ -1142,7 +1270,7 @@ export function buildSecretScenicChunk(course, ch) {
       }
 
       // Frosted blush-pink cherry blossom trees + snowy alpine evergreens framing the skyline!
-      if (!inAlcove && !inGazebo) {
+      if (!inAlcove && !inSkating && !inGazebo) {
         const tx = cx + s * (18.5 + rand(d + s * 5) * 6.5) * cosY;
         const tz = z - s * (18.5 + rand(d + s * 5) * 6.5) * sinY - 12;
         const isBlossom = rand(d * 2.3 + s) > 0.36;
@@ -1347,10 +1475,131 @@ export function buildSecretScenicChunk(course, ch) {
   }
 
   // =========================================================================
-  // 5. FAIRY-LIT MOUNTAIN OVERLOOK GAZEBO & CAT PARK PLAZA (d = 555m)
+  // 4B. TWILIGHT ICE SKATING TRAIL ALONGSIDE THE SNOWBOARD BOULEVARD (d = 465..625m)
+  //     Shimmering frozen ice path + wooden rink boards + fairy lights + 4 skating couples!
   // =========================================================================
   {
-    const zGaz = zStart - 555;
+    const skateDStart = 465;
+    const skateDEnd = 625;
+    const skateLen = skateDEnd - skateDStart;
+    const iceHalfW = 4.2;
+    const skateOffsetX = (d) => 13.8 + Math.sin((d - skateDStart) * 0.045) * 1.4;
+    const skateCenterX = (d) => boulevardX(zStart - d) + skateOffsetX(d);
+
+    // Smooth glistening frozen ice ribbon mesh hugging the mountain slope
+    const segs = 40;
+    const positions = [];
+    const indices = [];
+    for (let i = 0; i <= segs; i++) {
+      const d = skateDStart + (i / segs) * skateLen;
+      const z = zStart - d;
+      const ix = skateCenterX(d);
+      const yL = T.getHeight(ix - iceHalfW, z) + 0.18;
+      const yR = T.getHeight(ix + iceHalfW, z) + 0.18;
+      positions.push(ix - iceHalfW, yL, z, ix + iceHalfW, yR, z);
+      if (i > 0) {
+        const a = (i - 1) * 2;
+        indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    const iceGeo = new THREE.BufferGeometry();
+    iceGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    iceGeo.setIndex(indices);
+    iceGeo.computeVertexNormals();
+    const iceMesh = new THREE.Mesh(iceGeo, A.iceTrailMat);
+    iceMesh.receiveShadow = true;
+    course.scene.add(iceMesh);
+    liveGroups.push(iceMesh);
+    course.decorations.push({ z: zStart - skateDEnd, mesh: iceMesh });
+
+    // Low timber rink-side curbs, fairy-light posts & cozy lace-up benches along the skating trail!
+    for (let d = skateDStart + 4; d <= skateDEnd - 4; d += 10) {
+      const z = zStart - d;
+      const ix = skateCenterX(d);
+      const rot = boulevardRot(z);
+      for (const side of [-1, 1]) {
+        const bx = ix + side * (iceHalfW + 0.25);
+        const by = T.getHeight(bx, z);
+        bc.addBox(bx, by + 0.36, z, 0.34, 0.56, 10.2, rot, A.woodMat, { recv: true });
+        bc.addBox(bx, by + 0.66, z, 0.42, 0.1, 10.2, rot, A.snowMat);
+      }
+      if ((d - skateDStart) % 30 < 10) {
+        const ox = ix + iceHalfW + 1.1;
+        addHeartLamp(ox, z, rot);
+        // Overhead fairy lights spanning just the ice skating trail!
+        const yPost = T.getHeight(ix, z) + 4.8;
+        bc.addGeo(A.cylGeo, ix - iceHalfW - 0.5, T.getHeight(ix - iceHalfW - 0.5, z) + 2.5, z, 0.14, 5.0, 0.14, rot, A.ironMat);
+        for (let b = 0; b < 7; b++) {
+          const bt = b / 6;
+          const lx = ix + (bt - 0.5) * (iceHalfW * 2 + 1.4);
+          const sag = Math.sin(bt * Math.PI) * 0.7;
+          bc.addGeo(A.sphereGeo, lx, yPost - sag, z, 0.24, 0.24, 0.24, 0, b % 2 === 0 ? A.fairyGoldMat : A.fairyPinkMat);
+        }
+      }
+      if ((d - skateDStart) % 50 === 24) {
+        addBench(ix + iceHalfW + 2.2, z, rot - Math.PI * 0.5);
+        addScenicTree(ix + iceHalfW + 5.6, z - 3, 1.15, true, d + 77);
+      }
+    }
+
+    // Glowing "⛸️ SKATING TRAIL" entrance sign angled clearly toward the snowboarder!
+    const zSkSign = zStart - (skateDStart + 4);
+    const xSkSign = skateCenterX(skateDStart + 4);
+    const ySkSign = T.getHeight(xSkSign, zSkSign);
+    const skSignGroup = new THREE.Group();
+    skSignGroup.position.set(xSkSign, ySkSign, zSkSign);
+    skSignGroup.rotation.y = -0.22;
+    for (const s of [-2.4, 2.4]) {
+      const post = new THREE.Mesh(A.cylGeo, A.ironMat);
+      post.scale.set(0.18, 4.8, 0.18);
+      post.position.set(s, 2.3, 0);
+      skSignGroup.add(post);
+    }
+    const skBoard = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.1, 0.24), A.skateSignMat);
+    skBoard.position.set(0, 4.3, 0);
+    skSignGroup.add(skBoard);
+    course.scene.add(skSignGroup);
+    liveGroups.push(skSignGroup);
+    course.decorations.push({ z: zSkSign, mesh: skSignGroup });
+
+    // Two cute cats perched on the snow edge watching the skaters glide by!
+    const zSkCat1 = zStart - (skateDStart + 36);
+    const xSkCat1 = skateCenterX(skateDStart + 36) - iceHalfW - 1.2;
+    placeCat(xSkCat1, T.getHeight(xSkCat1, zSkCat1), zSkCat1, 1.2, 'tux', 1.18, 1.3);
+    const zSkCat2 = zStart - (skateDStart + 114);
+    const xSkCat2 = skateCenterX(skateDStart + 114) - iceHalfW - 1.2;
+    placeCat(xSkCat2, T.getHeight(xSkCat2, zSkCat2), zSkCat2, 1.35, 'white', 1.16, 3.6);
+
+    // 4 Animated Couples Skating Hand-in-Hand along the Frozen Trail!
+    const coupleConfigs = [
+      { dBase: skateDStart + 26, range: 18, speed: 0.34, phase: 0.2, cA: 0xff6ea8, cB: 0x2d4b7a, sA: 0xfff0d4, sB: 0xff9ec7, heart: true },
+      { dBase: skateDStart + 66, range: 20, speed: 0.30, phase: 2.1, cA: 0x9e3455, cB: 0xd8c3a5, sA: 0xffd166, sB: 0x7ee8ff, heart: true },
+      { dBase: skateDStart + 106, range: 19, speed: 0.36, phase: 4.0, cA: 0xa78bfa, cB: 0x2a6652, sA: 0xffc2e0, sB: 0xffe4a8, heart: true },
+      { dBase: skateDStart + 140, range: 15, speed: 0.32, phase: 5.4, cA: 0xf09d51, cB: 0x47597e, sA: 0xffffff, sB: 0xff7eb6, heart: true },
+    ];
+    for (const cfg of coupleConfigs) {
+      const couple = buildSkatingCoupleMesh(A, cfg.cA, cfg.cB, cfg.sA, cfg.sB, cfg.heart);
+      course.scene.add(couple.group);
+      liveGroups.push(couple.group);
+      course.decorations.push({ z: zStart - cfg.dBase, mesh: couple.group });
+      skatingCouples.push({
+        ...couple,
+        ...cfg,
+        evalPos: (dVal, latOffset) => {
+          const zVal = zStart - dVal;
+          const xVal = skateCenterX(dVal) + latOffset;
+          const yVal = T.getHeight(xVal, zVal) + 0.22;
+          return { x: xVal, y: yVal, z: zVal };
+        },
+      });
+    }
+  }
+
+  // =========================================================================
+  // 5. FAIRY-LIT MOUNTAIN OVERLOOK GAZEBO & CAT PARK PLAZA (d = 705m)
+  // =========================================================================
+  {
+    const zGaz = zStart - 705;
     const cx = boulevardX(zGaz);
     const gx = cx - 12.8;
     const gy = T.getHeight(gx, zGaz);
@@ -1378,8 +1627,8 @@ export function buildSecretScenicChunk(course, ch) {
     placeCat(gx + 4.2, T.getHeight(gx + 4.2, zGaz + 0.4), zGaz + 0.4, 0.85, 'grey', 1.16, 1.4);
     placeCat(cx + 10.6, T.getHeight(cx + 10.6, zGaz - 2.0), zGaz - 2.0, -0.8, 'orange', 1.18, 4.4);
 
-    // Second giant glowing heart archway over a gentle glide (d = 638)
-    const zKick2 = zStart - 624;
+    // Second giant glowing heart archway over a gentle glide (d = 775)
+    const zKick2 = zStart - 775;
     const xKick2 = boulevardX(zKick2);
     course._addRamp({
       type: 'kicker',
@@ -1396,14 +1645,14 @@ export function buildSecretScenicChunk(course, ch) {
     const xHeart2 = boulevardX(zHeart2);
     addHeartRing(xHeart2, T.getHeight(xHeart2, zHeart2) + 5.6, zHeart2, boulevardRot(zHeart2));
 
-    // Couple of cats watching the staircase & finish approach (d = 690)
-    const zCatStair = zStart - 690;
+    // Couple of cats watching the staircase & finish approach (d = 842)
+    const zCatStair = zStart - 842;
     const xCatStair = boulevardX(zCatStair);
     placeCat(xCatStair + 9.6, T.getHeight(xCatStair + 9.6, zCatStair), zCatStair, -0.65, 'tux', 1.2, 1.5);
     placeCat(xCatStair - 9.8, T.getHeight(xCatStair - 9.8, zCatStair - 4), zCatStair - 4, 0.65, 'white', 1.18, 3.9);
 
-    // Optional second terraced café staircase with rose-gold handrail (d = 678)
-    addScenicStaircase(678, 28, -5.0);
+    // Optional second terraced café staircase (d = 830)
+    addScenicStaircase(830, 28, -5.0);
   }
 
   // =========================================================================
@@ -1533,6 +1782,31 @@ export function buildSecretScenicChunk(course, ch) {
         const c = animatedCats[i];
         c.tailPivot.rotation.z = Math.sin(time * 2.8 + c.phase) * 0.34;
         c.headGroup.rotation.z = Math.sin(time * 1.3 + c.phase) * 0.12;
+      }
+
+      // Smooth figure-skating couples gliding hand-in-hand along the frozen trail!
+      for (let i = 0; i < skatingCouples.length; i++) {
+        const sc = skatingCouples[i];
+        const arg = time * sc.speed + sc.phase;
+        const dNow = sc.dBase + Math.sin(arg) * sc.range;
+        const velSign = Math.cos(arg) >= 0 ? 1 : -1; // +1 gliding downhill (-Z), -1 gliding uphill (+Z)
+        const swayX = Math.sin(time * 1.45 + sc.phase) * 1.65;
+        const p = sc.evalPos(dNow, swayX);
+        sc.group.position.set(p.x, p.y, p.z);
+        // Face direction of glide with subtle graceful lean into the carve!
+        const lean = Math.cos(time * 1.45 + sc.phase) * 0.14;
+        sc.group.rotation.y = velSign > 0 ? Math.PI + lean * 1.4 : lean * 1.4;
+        sc.group.rotation.z = -lean * 0.7;
+        // Gentle ice-skating stride on both partners' legs
+        const stride = Math.sin(time * 3.8 + sc.phase) * 0.32;
+        sc.legsL[0].rotation.x = stride;
+        sc.legsL[1].rotation.x = -stride;
+        sc.legsR[0].rotation.x = -stride;
+        sc.legsR[1].rotation.x = stride;
+        if (sc.floatHeart) {
+          sc.floatHeart.position.y = 2.48 + Math.sin(time * 2.6 + sc.phase) * 0.12;
+          sc.floatHeart.rotation.y = time * 1.1 + sc.phase;
+        }
       }
 
       // Floating sky lanterns drifting gently upward & looping softly!
