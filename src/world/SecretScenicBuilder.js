@@ -575,29 +575,30 @@ function buildTreeHomageAlcove(A, x, y, z, rotY) {
   mound.receiveShadow = true;
   root.add(mound);
 
-  // Hero pine tree
+  // Hero pine tree (pushed back & skirt raised so the snowboarder's dizzy stars are 100% visible!)
+  const treeZ = -1.65;
   const trunk = new THREE.Mesh(A.cylGeo, A.woodMat);
-  trunk.scale.set(0.85, 3.2, 0.85);
-  trunk.position.set(0, 1.5, -0.4);
+  trunk.scale.set(0.85, 4.0, 0.85);
+  trunk.position.set(0, 1.9, treeZ);
   trunk.castShadow = true;
   root.add(trunk);
 
   const tiers = [
-    { y: 3.1, r: 3.6, h: 2.8 },
-    { y: 4.9, r: 2.9, h: 2.6 },
-    { y: 6.5, r: 2.1, h: 2.3 },
-    { y: 7.9, r: 1.3, h: 1.8 },
+    { y: 3.9, r: 3.2, h: 2.6 },
+    { y: 5.5, r: 2.6, h: 2.4 },
+    { y: 7.0, r: 1.95, h: 2.2 },
+    { y: 8.3, r: 1.25, h: 1.8 },
   ];
   for (const t of tiers) {
     const foliage = new THREE.Mesh(A.coneGeo, A.pineMat);
     foliage.scale.set(t.r, t.h, t.r);
-    foliage.position.set(0, t.y, -0.4);
+    foliage.position.set(0, t.y, treeZ);
     foliage.castShadow = true;
     root.add(foliage);
 
     const cap = new THREE.Mesh(A.coneGeo, A.snowMat);
     cap.scale.set(t.r * 0.72, t.h * 0.42, t.r * 0.72);
-    cap.position.set(0, t.y + t.h * 0.30, -0.4);
+    cap.position.set(0, t.y + t.h * 0.30, treeZ);
     root.add(cap);
   }
 
