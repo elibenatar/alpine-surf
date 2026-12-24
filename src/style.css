@@ -3598,3 +3598,739 @@ body.is-mobile #hud .race-item-slot {
     letter-spacing: 0.12em;
   }
 }
+
+/* =========================================================================
+   Mobile Portrait & Landscape UI Overhaul (v1.88)
+   Zero-overlap phone HUD, dedicated TUCK + compact POP + prime bottom-right
+   ITEM button, compact MP place counter & upper-left progress rail, dark
+   scrollbars, sticky room CTAs, and >=44px touch targets. Desktop unchanged.
+   ========================================================================= */
+
+/* Sleek dark translucent scrollbars inside rounded dark cards */
+.menu-panel,
+.modal-card,
+.mp-modal-card,
+.debug-modal-card,
+.mode-select-card,
+.mp-player-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(130, 220, 255, 0.34) rgba(8, 19, 34, 0.25);
+}
+
+.menu-panel::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar,
+.mp-modal-card::-webkit-scrollbar,
+.debug-modal-card::-webkit-scrollbar,
+.mode-select-card::-webkit-scrollbar,
+.mp-player-list::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.menu-panel::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track,
+.mp-modal-card::-webkit-scrollbar-track,
+.debug-modal-card::-webkit-scrollbar-track,
+.mode-select-card::-webkit-scrollbar-track,
+.mp-player-list::-webkit-scrollbar-track {
+  background: rgba(8, 19, 34, 0.28);
+  border-radius: 999px;
+}
+
+.menu-panel::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb,
+.mp-modal-card::-webkit-scrollbar-thumb,
+.debug-modal-card::-webkit-scrollbar-thumb,
+.mode-select-card::-webkit-scrollbar-thumb,
+.mp-player-list::-webkit-scrollbar-thumb {
+  background: rgba(130, 220, 255, 0.36);
+  border-radius: 999px;
+}
+
+/* Collapsible Touch Controls Guide Drawer (keeps DROP IN above the fold on portrait phones) */
+.surf-guide-drawer {
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: rgba(7, 16, 30, 0.56);
+  border: 1px solid rgba(130, 220, 255, 0.22);
+  text-align: left;
+}
+
+body.is-mobile .surf-guide-drawer.mobile-guide {
+  display: block;
+}
+
+@media (any-pointer: coarse), (hover: none) {
+  body:not(.force-desktop) .surf-guide-drawer.mobile-guide {
+    display: block;
+  }
+}
+
+.surf-guide-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 11px 14px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--cyan);
+}
+
+.surf-guide-summary::-webkit-details-marker {
+  display: none;
+}
+
+.surf-guide-summary::after {
+  content: '▾';
+  font-size: 14px;
+  color: var(--text-dim);
+  transition: transform 0.15s ease;
+}
+
+.surf-guide-drawer[open] .surf-guide-summary::after {
+  transform: rotate(180deg);
+}
+
+.surf-guide-inner {
+  margin: 0;
+  padding: 0 12px 12px;
+  border: none;
+  background: transparent;
+}
+
+/* Hosted Room Profile Collapse Toggle (shown only on mobile when inside a room) */
+.mp-profile-toggle-btn {
+  display: none;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 14px;
+  margin-bottom: 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(130, 220, 255, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.mp-profile-toggle-btn::after {
+  content: '▾';
+  float: right;
+  color: var(--cyan);
+}
+
+.mp-profile-toggle-btn.active {
+  background: rgba(56, 232, 255, 0.14);
+  border-color: var(--cyan);
+}
+
+.mp-profile-toggle-btn.active::after {
+  content: '▴';
+}
+
+/* Mobile Action Buttons: Dedicated Hold-to-TUCK + Compact POP */
+.touch-action-btn.tuck-btn {
+  width: 66px;
+  height: 66px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-color: rgba(77, 255, 184, 0.85);
+  background: rgba(8, 28, 36, 0.72);
+  color: var(--mint);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38), 0 0 14px rgba(77, 255, 184, 0.18);
+}
+
+.touch-action-btn.tuck-btn .tuck-glyph {
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.touch-action-btn.tuck-btn.pressed,
+#hud.is-tucking .touch-action-btn.tuck-btn {
+  transform: scale(0.94);
+  background: rgba(77, 255, 184, 0.34);
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 24px rgba(77, 255, 184, 0.75);
+}
+
+.touch-action-btn.pop-btn {
+  width: 52px;
+  height: 52px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  border-color: rgba(56, 232, 255, 0.82);
+  background: rgba(8, 22, 40, 0.72);
+  color: var(--cyan);
+}
+
+/* =========================================================================
+   Active Mobile Gameplay HUD (body.is-mobile ONLY — zero desktop impact)
+   ========================================================================= */
+body.is-mobile #hud {
+  padding:
+    calc(max(10px, env(safe-area-inset-top)))
+    calc(max(12px, env(safe-area-inset-right)))
+    calc(max(10px, env(safe-area-inset-bottom)))
+    calc(max(12px, env(safe-area-inset-left)));
+}
+
+/* Eliminate bottom HUD collision: hide verbose SYNC widget box on mobile */
+body.is-mobile #hud .hud-bottom {
+  display: none !important;
+}
+
+/* Move transient touch hint into an upper-center auto-fading toast */
+body.is-mobile #hud .mobile-touch-hint {
+  bottom: auto;
+  top: calc(max(10px, env(safe-area-inset-top)) + 98px);
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 28px);
+  width: max-content;
+  text-align: center;
+  padding: 6px 12px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  background: rgba(8, 19, 34, 0.78);
+  border-color: rgba(56, 232, 255, 0.36);
+  color: #dceeff;
+  z-index: 16;
+}
+
+/* Top HUD bar & >=44px Restart / Pause targets */
+body.is-mobile .mobile-hud-actions {
+  gap: 8px;
+  margin-left: 4px;
+}
+
+body.is-mobile #btn-mobile-restart,
+body.is-mobile #btn-mobile-pause {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 18px;
+}
+
+body.is-mobile #hud .hud-card {
+  padding: 6px 10px;
+  min-width: 0;
+  border-radius: 12px;
+}
+
+body.is-mobile #hud .stats-card {
+  align-items: center;
+  gap: 10px;
+}
+
+body.is-mobile #hud .hud-center-status {
+  position: fixed;
+  top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  z-index: 8;
+}
+
+body.is-mobile #hud .stage-pill {
+  padding: 3px 10px;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+}
+
+/* Compact Top-Left Place Counter (~58x48px instead of 104x87px) */
+body.is-mobile #hud .race-place-corner {
+  min-width: 56px;
+  padding: 5px 10px 6px;
+  border-radius: 14px;
+  border-width: 1.5px;
+}
+
+body.is-mobile #hud .race-place-num {
+  font-size: 28px;
+  line-height: 0.92;
+}
+
+body.is-mobile #hud .race-place-suffix {
+  font-size: 11px;
+  margin-top: 3px;
+}
+
+body.is-mobile #hud .race-place-total {
+  font-size: 10px;
+  margin-top: 1px;
+}
+
+/* Compact Upper-Left Vertical Race Progress Rail (completely above left-thumb steering zone) */
+body.is-mobile #hud .race-progress-wrap {
+  left: max(8px, env(safe-area-inset-left));
+  top: calc(max(10px, env(safe-area-inset-top)) + 98px);
+  transform: none;
+  min-width: 20px;
+  width: 20px;
+  padding: 6px 4px;
+  gap: 4px;
+  border-radius: 999px;
+  background: rgba(8, 19, 34, 0.54);
+  border-width: 1px;
+}
+
+body.is-mobile #hud .race-progress-finish {
+  width: 12px;
+  height: 7px;
+  border-radius: 2px;
+}
+
+body.is-mobile #hud .race-progress-bar {
+  width: 12px;
+  height: min(195px, 24vh);
+}
+
+body.is-mobile #hud .race-progress-track {
+  width: 6px;
+}
+
+body.is-mobile #hud .race-progress-start {
+  display: none;
+}
+
+body.is-mobile #hud .race-progress-dot {
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px;
+}
+
+body.is-mobile #hud .race-progress-dot.is-self {
+  width: 11px;
+  height: 11px;
+  border-width: 2px;
+}
+
+/* Bottom-Center Slim Speedometer Pill (transform:none so fixed #race-item-slot stays viewport-anchored!) */
+body.is-mobile #hud .hud-center-dock {
+  left: 0;
+  right: 0;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 4px);
+  transform: none;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 0;
+  pointer-events: none;
+}
+
+body.is-mobile #hud .hud-center-dock .speed-widget {
+  min-width: 98px;
+  padding: 5px 14px 6px;
+  border-radius: 14px;
+  text-align: center;
+  background: rgba(8, 19, 34, 0.62);
+  border: 1.5px solid rgba(155, 225, 255, 0.28);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+body.is-mobile #hud.is-tucking .hud-center-dock .speed-widget {
+  border-color: var(--mint);
+  box-shadow: 0 0 18px rgba(77, 255, 184, 0.45);
+}
+
+body.is-mobile #hud .hud-center-dock .speed-main {
+  justify-content: center;
+  gap: 4px;
+}
+
+body.is-mobile #hud .hud-center-dock .speed-number {
+  font-size: 24px;
+  line-height: 0.96;
+}
+
+body.is-mobile #hud .hud-center-dock .speed-unit {
+  font-size: 9.5px;
+}
+
+body.is-mobile #hud .hud-center-dock .speed-source {
+  display: none;
+}
+
+body.is-mobile #hud .hud-center-dock .speed-bar-track {
+  height: 3px;
+  margin-top: 4px;
+}
+
+/* Solo Mobile Action Stack: Primary TUCK (66x66) + Compact POP (52x52) above it */
+body.is-mobile #hud:not(.is-racing) .mobile-action-btns {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  z-index: 14;
+  pointer-events: none;
+}
+
+body.is-mobile #hud:not(.is-racing) .mobile-action-btns .touch-action-btn {
+  pointer-events: auto;
+}
+
+/* Multiplayer Mobile Right-Thumb Arc:
+   - Prime Bottom-Right: ITEM (74x74 when held, 56x56 subtle ring when empty)
+   - Just Left of ITEM: TUCK (62x62 hold button)
+   - Compactly Above ITEM: POP (50x50 button)
+   Every button has >=12px clean gap, zero overlap, zero dead hitbox blocking look drag! */
+body.is-mobile #hud.is-racing .mobile-action-btns {
+  position: fixed;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  z-index: 14;
+}
+
+body.is-mobile #hud.is-racing #btn-touch-tuck {
+  position: fixed;
+  right: calc(max(16px, env(safe-area-inset-right)) + 86px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 68px);
+  width: 62px;
+  height: 62px;
+  pointer-events: auto;
+}
+
+body.is-mobile #hud.is-racing #btn-touch-pop {
+  position: fixed;
+  right: calc(max(16px, env(safe-area-inset-right)) + 12px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 154px);
+  width: 50px;
+  height: 50px;
+  font-size: 10.5px;
+  pointer-events: auto;
+}
+
+body.is-mobile #hud .race-item-slot {
+  position: fixed;
+  left: auto;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px);
+  transform: none;
+  z-index: 15;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  padding: 0;
+}
+
+body.is-mobile #hud .race-item-slot.is-empty {
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
+  min-height: 56px;
+  border-radius: 50%;
+  opacity: 0.42;
+  right: calc(max(16px, env(safe-area-inset-right)) + 9px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 72px);
+}
+
+body.is-mobile #hud .race-item-slot.is-empty .race-item-icon {
+  width: 34px;
+  height: 34px;
+  font-size: 20px;
+  background: transparent;
+  border: none;
+}
+
+body.is-mobile #hud .race-item-slot.is-empty .race-item-meta {
+  display: none;
+}
+
+body.is-mobile #hud .race-item-slot.has-item {
+  width: 74px;
+  height: 74px;
+  min-width: 74px;
+  min-height: 74px;
+  border-radius: 22px;
+  padding: 0;
+  opacity: 1;
+}
+
+body.is-mobile #hud .race-item-slot.has-item .race-item-icon {
+  width: 48px;
+  height: 48px;
+  font-size: 30px;
+  border-radius: 14px;
+}
+
+body.is-mobile #hud .race-item-slot.has-item .race-item-meta {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  left: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(8, 19, 34, 0.88);
+  border: 1px solid rgba(255, 190, 59, 0.62);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+body.is-mobile #hud .race-item-slot.has-item .race-item-name {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+  color: #ffe699;
+}
+
+body.is-mobile #hud .race-item-slot.has-item .race-item-key {
+  display: none;
+}
+
+/* Rail Pop Meter positioned clearly above lower touch buttons on portrait mobile */
+body.is-mobile #hud .rail-pop-meter {
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  min-width: 224px;
+  padding: 9px 12px;
+}
+
+body.is-mobile #hud .rail-pop-meter.in-perfect {
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+/* Avalanche Intro Banner sits upper-center on mobile so it NEVER occludes POP / TUCK / ITEM */
+body.is-mobile .avalanche-intro-banner {
+  bottom: auto;
+  top: calc(max(14px, env(safe-area-inset-top)) + 108px);
+  padding: 10px 18px 9px;
+}
+
+/* Landscape Phone Adjustments (short viewports like 844x390) */
+@media (max-height: 500px) and (orientation: landscape) {
+  body.is-mobile #hud .hud-center-status {
+    top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+  }
+  body.is-mobile #hud .mobile-touch-hint {
+    top: calc(max(8px, env(safe-area-inset-top)) + 82px);
+  }
+  body.is-mobile #hud .race-progress-wrap {
+    top: calc(max(8px, env(safe-area-inset-top)) + 68px);
+  }
+  body.is-mobile #hud .race-progress-bar {
+    height: min(132px, 38vh);
+  }
+  body.is-mobile #hud:not(.is-racing) .mobile-action-btns {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 18px);
+    flex-direction: row;
+    gap: 10px;
+  }
+  body.is-mobile #hud.is-racing #btn-touch-tuck {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 18px);
+    right: calc(max(16px, env(safe-area-inset-right)) + 84px);
+    width: 56px;
+    height: 56px;
+  }
+  body.is-mobile #hud.is-racing #btn-touch-pop {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 98px);
+    right: calc(max(16px, env(safe-area-inset-right)) + 10px);
+    width: 46px;
+    height: 46px;
+  }
+  body.is-mobile #hud .race-item-slot {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 16px);
+  }
+  body.is-mobile #hud .race-item-slot.is-empty {
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 20px);
+  }
+  body.is-mobile #hud .race-item-slot.has-item {
+    width: 66px;
+    height: 66px;
+    min-width: 66px;
+    min-height: 66px;
+  }
+  body.is-mobile .avalanche-intro-banner {
+    top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+  }
+  .mode-select-card {
+    padding: 14px 18px 12px;
+  }
+  .mode-select-title {
+    font-size: 32px;
+    margin-bottom: 4px;
+  }
+  .mode-select-subtitle {
+    margin-bottom: 10px;
+    font-size: 12px;
+  }
+  .mode-choice-btn {
+    padding: 12px 14px;
+    gap: 4px;
+  }
+  .mode-choice-icon {
+    width: 42px;
+    height: 42px;
+    font-size: 24px;
+    margin-bottom: 0;
+  }
+  .mode-select-footer {
+    margin-top: 10px;
+    padding-top: 8px;
+  }
+}
+
+/* =========================================================================
+   Mobile Menu Ergonomics, >=44px Tap Targets & Sticky Room CTAs (<=720px)
+   ========================================================================= */
+@media (max-width: 720px) {
+  .overlay {
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom))
+      max(12px, env(safe-area-inset-left));
+  }
+
+  .debug-gear-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(12px, env(safe-area-inset-right));
+  }
+
+  .mp-close-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .btn-solo-back,
+  .btn-mp-switch {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 11px;
+  }
+
+  .btn-advanced {
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 11px;
+  }
+
+  .mp-stage-btn,
+  .mp-bot-pills .mp-stage-btn {
+    min-height: 42px;
+    padding: 8px 6px;
+    font-size: 11.5px;
+  }
+
+  .mp-rider-picker .chunk-pill {
+    min-height: 42px;
+    padding: 8px 14px;
+    font-size: 12px;
+  }
+
+  .mp-color-picker {
+    gap: 10px;
+    height: auto;
+    padding: 4px 0;
+  }
+
+  .mp-swatch {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mp-full-btn,
+  .mp-join-btn,
+  .mp-copy-btn {
+    min-height: 44px;
+  }
+
+  /* Fix Configure Race header buttons so ROLL PICKS / ALL RANDOM never wrap awkwardly */
+  .mp-cfg-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .mp-cfg-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .mp-cfg-actions .chunk-pill {
+    min-height: 42px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .mp-cfg-toggle-row {
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .mp-cfg-toggle-row input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+
+  .mp-cfg-select {
+    min-height: 42px;
+    font-size: 13px;
+  }
+
+  /* Hosted Race Room: collapse profile by default + sticky bottom START RACE / LEAVE bar */
+  #mp-lobby-overlay.is-in-room .mp-profile-toggle-btn {
+    display: block;
+  }
+
+  #mp-lobby-overlay.is-in-room:not(.profile-expanded) .mp-profile-row {
+    display: none;
+  }
+
+  .mp-room-actions {
+    position: sticky;
+    bottom: -16px;
+    z-index: 6;
+    background: rgba(9, 19, 34, 0.96);
+    padding: 12px 0 calc(8px + env(safe-area-inset-bottom));
+    margin: 6px 0 -8px;
+    border-top: 1px solid rgba(130, 220, 255, 0.22);
+  }
+
+  .mp-room-actions .btn-primary,
+  .mp-room-actions .btn-secondary {
+    min-height: 46px;
+  }
+
+  /* Prevent awkward footer stat wrapping on narrow portrait phones */
+  .menu-footer span {
+    white-space: nowrap;
+  }
+}

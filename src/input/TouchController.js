@@ -27,11 +27,15 @@ export class TouchController {
     this.lookDeltaX = 0;
     this.lookSensitivity = 1.48;
 
-    // Double-tap to pop
+    // Double-tap to pop + dedicated TUCK & compact POP multi-touch buttons
     this.lastTapTime = 0;
     this.jumpQueued = false;
     this.popHeld = false;
+    this.popTouchId = null;
+    this.tuckHeld = false;
+    this.tuckTouchId = null;
     this.grabHeld = false;
+    this._hintTimer = null;
 
     this.maxRadius = 56;
     this.deadzone = 8;
@@ -42,6 +46,7 @@ export class TouchController {
     this.actionBtnsEl = document.getElementById('mobile-action-btns');
     this.hintEl = document.getElementById('mobile-touch-hint');
     this.btnPop = document.getElementById('btn-touch-pop');
+    this.btnTuck = document.getElementById('btn-touch-tuck');
     this.btnGrab = document.getElementById('btn-touch-grab');
 
     this._applyBodyClass();
@@ -92,8 +97,21 @@ export class TouchController {
     if (this.actionBtnsEl) {
       this.actionBtnsEl.classList.toggle('hidden', !showControls);
     }
+    if (this._hintTimer) {
+      clearTimeout(this._hintTimer);
+      this._hintTimer = null;
+    }
     if (this.hintEl) {
-      this.hintEl.classList.toggle('hidden', !showControls || this.hasTouchedOnce);
+      const showHint = showControls && !this.hasTouchedOnce;
+      this.hintEl.classList.toggle('hidden', !showHint);
+      if (showHint) {
+        // Auto-fade first-run touch toast after 3s so it never lingers on screen
+        this._hintTimer = setTimeout(() => {
+          this.hasTouchedOnce = true;
+          if (this.hintEl) this.hintEl.classList.add('hidden');
+          this._hintTimer = null;
+        }, 3000);
+      }
     }
   }
 
@@ -104,10 +122,14 @@ export class TouchController {
     this.lookTouchId = null;
     this.lookDeltaX = 0;
     this.popHeld = false;
+    this.popTouchId = null;
+    this.tuckHeld = false;
+    this.tuckTouchId = null;
     this.grabHeld = false;
     this.jumpQueued = false;
     if (this.padEl) this.padEl.classList.add('hidden');
     if (this.btnPop) this.btnPop.classList.remove('pressed');
+    if (this.btnTuck) this.btnTuck.classList.remove('pressed');
     if (this.btnGrab) this.btnGrab.classList.remove('pressed');
   }
 
@@ -273,29 +295,103 @@ export class TouchController {
     window.addEventListener('touchend', endTouch, { passive: true });
     window.addEventListener('touchcancel', endTouch, { passive: true });
 
-    // Optional POP button
+    // Compact POP button (multi-touch isolated)
     if (this.btnPop) {
       this.btnPop.addEventListener(
         'touchstart',
         (e) => {
           e.preventDefault();
           e.stopPropagation();
+          if (e.changedTouches && e.changedTouches.length > 0) {
+            this.popTouchId = e.changedTouches[0].identifier;
+          }
           this.popHeld = true;
           this.jumpQueued = true;
           this.btnPop.classList.add('pressed');
+          this.vibrate(8);
         },
         { passive: false }
       );
       const releasePop = (e) => {
         e.stopPropagation();
+        if (this.popTouchId !== null && e.changedTouches) {
+          let matched = false;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            if (e.changedTouches[i].identifier === this.popTouchId) matched = true;
+          }
+          if (!matched) return;
+        }
+        this.popTouchId = null;
         this.popHeld = false;
         this.btnPop.classList.remove('pressed');
       };
       this.btnPop.addEventListener('touchend', releasePop, { passive: true });
       this.btnPop.addEventListener('touchcancel', releasePop, { passive: true });
+      // Mouse/pointer fallback when testing Touch Mode in desktop browser
+      this.btnPop.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        this.popHeld = true;
+        this.jumpQueued = true;
+        this.btnPop.classList.add('pressed');
+      });
+      this.btnPop.addEventListener('mouseup', () => {
+        this.popHeld = false;
+        this.btnPop.classList.remove('pressed');
+      });
+      this.btnPop.addEventListener('mouseleave', () => {
+        this.popHeld = false;
+        this.btnPop.classList.remove('pressed');
+      });
     }
 
-    // Optional GRAB button
+    // Dedicated Hold-to-TUCK button (Shift equivalent: duck speed boost + mid-air grab)
+    if (this.btnTuck) {
+      this.btnTuck.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.changedTouches && e.changedTouches.length > 0) {
+            this.tuckTouchId = e.changedTouches[0].identifier;
+          }
+          this.tuckHeld = true;
+          this.btnTuck.classList.add('pressed');
+          this.vibrate(8);
+        },
+        { passive: false }
+      );
+      const releaseTuck = (e) => {
+        e.stopPropagation();
+        if (this.tuckTouchId !== null && e.changedTouches) {
+          let matched = false;
+          for (let i = 0; i < e.changedTouches.length; i++) {
+            if (e.changedTouches[i].identifier === this.tuckTouchId) matched = true;
+          }
+          if (!matched) return;
+        }
+        this.tuckTouchId = null;
+        this.tuckHeld = false;
+        this.btnTuck.classList.remove('pressed');
+      };
+      this.btnTuck.addEventListener('touchend', releaseTuck, { passive: true });
+      this.btnTuck.addEventListener('touchcancel', releaseTuck, { passive: true });
+      // Mouse fallback when testing Touch Mode in desktop browser
+      this.btnTuck.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        this.tuckHeld = true;
+        this.btnTuck.classList.add('pressed');
+      });
+      this.btnTuck.addEventListener('mouseup', () => {
+        this.tuckHeld = false;
+        this.btnTuck.classList.remove('pressed');
+      });
+      this.btnTuck.addEventListener('mouseleave', () => {
+        this.tuckHeld = false;
+        this.btnTuck.classList.remove('pressed');
+      });
+    }
+
+    // Legacy optional GRAB button (kept safe if present)
     if (this.btnGrab) {
       this.btnGrab.addEventListener(
         'touchstart',

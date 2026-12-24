@@ -142,12 +142,15 @@
       </div>
 
       <div id="mobile-action-btns" class="mobile-action-btns hidden">
-        <button id="btn-touch-grab" class="touch-action-btn grab-btn">GRAB</button>
-        <button id="btn-touch-pop" class="touch-action-btn pop-btn">POP</button>
+        <button id="btn-touch-pop" class="touch-action-btn pop-btn" type="button" aria-label="Pop / Jump">POP</button>
+        <button id="btn-touch-tuck" class="touch-action-btn tuck-btn" type="button" aria-label="Hold to Tuck for Speed">
+          <span class="tuck-glyph" aria-hidden="true">▼</span>
+          <span>TUCK</span>
+        </button>
       </div>
 
       <div id="mobile-touch-hint" class="mobile-touch-hint hidden">
-        LEFT: ◀ ▶ Carve / Surf · ▲ ▼ Tuck / Flips &nbsp;|&nbsp; RIGHT: Drag to Look / Aim Surf
+        LEFT: ◀ ▶ Carve / Surf &nbsp;·&nbsp; RIGHT: Drag to Aim &nbsp;·&nbsp; Hold TUCK for Speed
       </div>
 
       <!-- Bottom Telemetry: Speedometer + CS Strafe Sync + Controls Hint -->
@@ -224,7 +227,7 @@
 
         <div class="menu-footer mode-select-footer">
           <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
-          <span class="mono" style="opacity:0.65">v1.87</span>
+          <span class="mono" style="opacity:0.65">v1.88</span>
         </div>
       </div>
     </div>
@@ -345,16 +348,19 @@
             <p>Hold <strong>SHIFT</strong> on snow, surf ramps, or rails to duck for extra speed (or grab mid-air). Air-strafe with <strong>A/D + Mouse/Q/E</strong>. Hold <strong>W / S</strong> in mid-air for flips (Solo) and press <strong>Z</strong> anytime to toggle graphics.</p>
           </div>
         </div>
-        <div class="surf-guide mobile-guide">
-          <div class="guide-col">
-            <div class="guide-title">📱 LEFT THUMB: CARVE &amp; SURF</div>
-            <p><strong>Left half:</strong> slide <strong>◀ ▶</strong> to carve, hug cyan surf ramps, and air-strafe (auto-flows curved ramps in 1-thumb mode). Slide <strong>▲ ▼</strong> to speed-tuck / brake on snow or flip mid-air.</p>
+        <details class="surf-guide-drawer mobile-guide">
+          <summary class="surf-guide-summary">📱 TOUCH CONTROLS GUIDE</summary>
+          <div class="surf-guide surf-guide-inner">
+            <div class="guide-col">
+              <div class="guide-title">📱 LEFT THUMB: CARVE &amp; SURF</div>
+              <p><strong>Left half:</strong> slide <strong>◀ ▶</strong> to carve, hug cyan surf ramps (auto-flows curved ramps), and air-strafe. Slide <strong>▲ ▼</strong> mid-air to flip (Solo).</p>
+            </div>
+            <div class="guide-col">
+              <div class="guide-title">🎯 RIGHT THUMB: AIM, TUCK &amp; ITEM</div>
+              <p><strong>Right half:</strong> drag smoothly like a mouse to aim surf ramps. Hold <strong>TUCK</strong> for speed boost (or mid-air grab), tap <strong>POP</strong> (or double-tap) to ollie, and tap <strong>ITEM</strong> in races.</p>
+            </div>
           </div>
-          <div class="guide-col">
-            <div class="guide-title">🎯 RIGHT THUMB: VIRTUAL MOUSE</div>
-            <p><strong>Right half:</strong> drag smoothly like a mouse to aim surf trajectories, carve tight lines, and sync mid-air strafes. Tap <strong>POP</strong> (or double-tap) to ollie and hold <strong>GRAB</strong> mid-air.</p>
-          </div>
-        </div>
+        </details>
 
         <div class="menu-actions">
           <button id="btn-play" class="btn-primary">DROP IN</button>
@@ -367,7 +373,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.87</span>
+          <span class="mono" style="opacity:0.65">v1.88</span>
         </div>
       </div>
     </div>
@@ -390,10 +396,11 @@
         </div>
         <div class="controls-table mobile-guide">
           <div><strong>Left Half ◀ ▶</strong></div><div>Carve · Ramp Surf Lock (Auto-Flow) · Air-Strafe</div>
-          <div><strong>Left Half ▲ ▼</strong></div><div id="pause-mob-ws-desc">Speed Tuck / Brake (Snow/Surf) · Front/Backflip (Air, Solo)</div>
-          <div><strong>Right Half Drag</strong></div><div>Virtual Mouse Look — Smooth Surf Aim &amp; Air-Strafe Sync</div>
+          <div><strong>Left Half ▲ ▼</strong></div><div id="pause-mob-ws-desc">Brake (Snow) · Front/Backflip (Air, Solo)</div>
+          <div><strong>Right Half Drag</strong></div><div>Virtual Mouse Look — Smooth Surf Aim &amp; Air-Strafe</div>
+          <div><strong>TUCK (Hold)</strong></div><div>Duck Speed Boost (Snow/Surf/Rail) · Grab (Air)</div>
           <div><strong>POP / Double-Tap</strong></div><div>Ollie off snow, rail end, or surf ramp lip</div>
-          <div><strong>GRAB</strong></div><div>Hold in mid-air for trick grabs</div>
+          <div><strong>ITEM (MP)</strong></div><div>Tap bottom-right button to fire held race item</div>
         </div>
         <div class="pause-toggles">
           <button id="btn-pause-gfx" class="chunk-pill" type="button">✨ ENHANCED GFX</button>
@@ -452,7 +459,9 @@
           </div>
         </div>
 
-        <div class="mp-profile-row">
+        <button id="btn-mp-profile-toggle" class="mp-profile-toggle-btn hidden" type="button">✏ RIDER &amp; JACKET PROFILE</button>
+
+        <div id="mp-profile-row" class="mp-profile-row">
           <div class="mp-field">
             <label class="label" for="mp-name-input">RACER NAME</label>
             <input id="mp-name-input" class="mp-input" type="text" maxlength="16" placeholder="FROST FOX" autocomplete="off" spellcheck="false" />

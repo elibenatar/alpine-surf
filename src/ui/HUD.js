@@ -38,6 +38,8 @@ export class HUD {
 
       mpJoinView: document.getElementById('mp-join-view'),
       mpRoomView: document.getElementById('mp-room-view'),
+      mpProfileRow: document.getElementById('mp-profile-row'),
+      btnMpProfileToggle: document.getElementById('btn-mp-profile-toggle'),
       mpRoomCode: document.getElementById('mp-room-code'),
       mpPlayerList: document.getElementById('mp-player-list'),
       mpPlayerCount: document.getElementById('mp-player-count'),
@@ -114,6 +116,7 @@ export class HUD {
       btnPauseRestart: document.getElementById('btn-pause-restart'),
       btnPauseMenu: document.getElementById('btn-pause-menu'),
       btnCrashMenu: document.getElementById('btn-crash-menu'),
+      btnRetry: document.getElementById('btn-retry'),
 
       crashReason: document.getElementById('crash-reason'),
       crashHeadline: document.getElementById('crash-headline'),
@@ -220,8 +223,8 @@ export class HUD {
     }
     if (this.el.pauseMobWsDesc) {
       this.el.pauseMobWsDesc.textContent = isMultiplayer
-        ? 'Tuck & Brake (Snow) · Flips disabled in MP'
-        : 'Tuck & Brake (Snow) · Front/Backflip (Air, Solo)';
+        ? 'Brake (Snow) · Flips disabled in MP'
+        : 'Brake (Snow) · Front/Backflip (Air, Solo)';
     }
     if (this.el.pauseRDesc) {
       this.el.pauseRDesc.textContent = isMultiplayer
@@ -320,12 +323,28 @@ export class HUD {
     }
   }
 
-  setAvalancheIntro(visible, { isMultiplayer = false } = {}) {
+  setAvalancheIntro(visible, { isMultiplayer = false, isMobile = false } = {}) {
     if (this.el.avalancheIntroBanner) {
       this.el.avalancheIntroBanner.classList.toggle('hidden', !visible);
     }
     if (this.el.avalancheIntroSkip) {
+      const mobileActive = Boolean(isMobile || document.body.classList.contains('is-mobile'));
+      this.el.avalancheIntroSkip.textContent = mobileActive
+        ? 'TAP TO SKIP'
+        : 'PRESS SPACE OR CLICK TO SKIP';
       this.el.avalancheIntroSkip.classList.toggle('hidden', Boolean(isMultiplayer));
+    }
+  }
+
+  syncMobileCopy(isMobile) {
+    const mobileActive = Boolean(isMobile);
+    if (this.el.avalancheIntroSkip) {
+      this.el.avalancheIntroSkip.textContent = mobileActive
+        ? 'TAP TO SKIP'
+        : 'PRESS SPACE OR CLICK TO SKIP';
+    }
+    if (this.el.btnRetry) {
+      this.el.btnRetry.textContent = mobileActive ? 'RIDE AGAIN' : 'RIDE AGAIN (R)';
     }
   }
 
@@ -531,6 +550,19 @@ export class HUD {
   }
 
   renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], finishThemeIdx = null, skiOnly = false, pingMs = null, players = [], selfId = null }) {
+    if (this.el.mpLobbyOverlay) {
+      const wasInRoom = this.el.mpLobbyOverlay.classList.contains('is-in-room');
+      this.el.mpLobbyOverlay.classList.toggle('is-in-room', Boolean(inRoom));
+      if (!inRoom) {
+        this.el.mpLobbyOverlay.classList.remove('profile-expanded');
+      } else if (!wasInRoom) {
+        // Default profile collapsed on mobile once inside a hosted/joined room so START RACE is visible above the fold
+        this.el.mpLobbyOverlay.classList.remove('profile-expanded');
+      }
+    }
+    if (this.el.btnMpProfileToggle) {
+      this.el.btnMpProfileToggle.classList.toggle('hidden', !inRoom);
+    }
     if (this.el.mpJoinView) this.el.mpJoinView.classList.toggle('hidden', Boolean(inRoom));
     if (this.el.mpRoomView) this.el.mpRoomView.classList.toggle('hidden', !inRoom);
     if (!inRoom) {
@@ -914,7 +946,10 @@ export class HUD {
       }
     }
 
-    // Speedometer (km/h + Source u/s!)
+    // Speedometer (km/h + Source u/s!) + live Tuck indicator on HUD
+    if (this.el.hud) {
+      this.el.hud.classList.toggle('is-tucking', physics.tuckAmount > 0.35);
+    }
     const kmh = Math.round(physics.speed * 3.6);
     const ups = Math.round(physics.speed * WORLD.UPS_SCALE);
     this.el.speedKmh.textContent = kmh;

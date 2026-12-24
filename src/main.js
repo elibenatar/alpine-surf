@@ -201,6 +201,7 @@ class AlpineSurfGame {
     this.touch = new TouchController(this.canvas, (isMobile) => {
       this._applyMobilePerformanceTuning();
       this._syncModeButton(isMobile);
+      if (this.hud) this.hud.syncMobileCopy(isMobile);
     });
 
     this._initRendererAndScene();
@@ -1558,15 +1559,40 @@ class AlpineSurfGame {
 
     const btnRaceItem = document.getElementById('race-item-slot');
     if (btnRaceItem) {
-      const stopTouch = (e) => e.stopPropagation();
-      btnRaceItem.addEventListener('pointerdown', stopTouch);
-      btnRaceItem.addEventListener('touchstart', stopTouch, { passive: true });
+      let lastItemTouchMs = 0;
+      btnRaceItem.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btnRaceItem.addEventListener(
+        'touchstart',
+        (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          lastItemTouchMs = performance.now();
+          this.sound.init();
+          this.touch.vibrate(14);
+          this._triggerRaceItem();
+        },
+        { passive: false }
+      );
       btnRaceItem.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (performance.now() - lastItemTouchMs < 400) return;
         this.sound.init();
         this._triggerRaceItem();
       });
     }
+
+    const btnMpProfileToggle = document.getElementById('btn-mp-profile-toggle');
+    if (btnMpProfileToggle) {
+      btnMpProfileToggle.addEventListener('click', () => {
+        const lobby = document.getElementById('mp-lobby-overlay');
+        if (lobby) {
+          const expanded = lobby.classList.toggle('profile-expanded');
+          btnMpProfileToggle.classList.toggle('active', expanded);
+        }
+      });
+    }
+
+    this.hud.syncMobileCopy(this.touch.isMobile);
 
     this._bindMultiplayerUI();
   }
@@ -2369,7 +2395,10 @@ class AlpineSurfGame {
     this.avalancheIntroDuration = Math.max(0.8, durationSec || 2.1);
     this.avalancheIntroTimer = this.avalancheIntroDuration;
     this.avalancheIntroIsMp = Boolean(isMultiplayer);
-    this.hud.setAvalancheIntro(true, { isMultiplayer: this.avalancheIntroIsMp });
+    this.hud.setAvalancheIntro(true, {
+      isMultiplayer: this.avalancheIntroIsMp,
+      isMobile: this.touch.isMobile,
+    });
   }
 
   _finishAvalancheIntro() {
@@ -3148,11 +3177,13 @@ class AlpineSurfGame {
         this.keys.has('ShiftRight') ||
         this.keys.has('KeyF') ||
         this.mouseButtons.has(2) ||
+        this.touch.tuckHeld ||
         this.touch.grabHeld,
       tuck:
         this.keys.has('ShiftLeft') ||
         this.keys.has('ShiftRight') ||
-        (touchActive && touchY > 0.35),
+        this.touch.tuckHeld ||
+        (touchActive && touchY > 0.55),
       mouseDeltaX: this.mouseDeltaX + touchLookDeltaX,
       mouseDrag: this.mouseButtons.has(0),
       pointerLocked: this.pointerLocked,
