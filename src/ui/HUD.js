@@ -948,6 +948,8 @@ export class HUD {
               ? '🌿'
               : dTheme === 'CITYSCAPE PARK'
               ? '🏙️'
+              : dTheme === 'SKATING PROMENADE'
+              ? '⛸️'
               : dTheme === 'STARLIGHT SKYLINE'
               ? '💖'
               : '🌲';

@@ -263,6 +263,14 @@ vec3 _spkHash33( vec3 p3 ) {
       add = (-1.6 + sidewalkStep + townhomeTerrace) * outerFade;
       // Glassy smooth architectural promenade & staircases; gentle lawn variation only outside sidewalks
       rollMul = 0.08 + 0.32 * ss(20, 34, ad);
+    } else if (theme === 10) {
+      // SKATING PROMENADE: Glassy sunken frozen ice canal (|dx| <= 19m) -> stone quay step -> elevated waterfront townhome embankments
+      const quayWall = ss(19.0, 24.0, ad) * 2.6;
+      const embankment = ss(29.0, 39.0, ad) * 3.2;
+      const outerFade = ss(hw * 0.98, 54, ad);
+      add = (-1.9 + quayWall + embankment) * outerFade;
+      // Ultra-smooth frozen ice surface across center canal + side skating lanes
+      rollMul = 0.05 + 0.35 * ss(21, 35, ad);
     } else if (theme === 5) {
       add = -ss(hw * 0.9, 0, ad) * 3.2;
       rollMul = 0.7;

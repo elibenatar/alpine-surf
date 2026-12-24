@@ -60,6 +60,8 @@ export class SurfCourse {
     this.secretMode = false;
     this._secretScene = null;
     this._secretElapsed = 0;
+    this._chunkUpdaters = [];
+    this._chunkElapsed = 0;
     this.graphicsMode = 'enhanced';
 
     // Reusable scratch vectors for slope-aligning contact shadows (zero per-prop allocs)
@@ -103,6 +105,12 @@ export class SurfCourse {
   triggerSecretCelebration() {
     if (this._secretScene && typeof this._secretScene.triggerCelebration === 'function') {
       this._secretScene.triggerCelebration();
+    }
+  }
+
+  registerChunkUpdater(entry) {
+    if (entry && typeof entry.update === 'function') {
+      this._chunkUpdaters.push(entry);
     }
   }
 
@@ -704,6 +712,8 @@ export class SurfCourse {
       this._secretScene = null;
       this._secretElapsed = 0;
     }
+    this._chunkUpdaters = [];
+    this._chunkElapsed = 0;
     // Fresh warped mountain every run (must precede any portal/chunk spawning)
     if (this.terrain && typeof this.terrain.setSeed === 'function') {
       this.terrain.setSeed(this.runSeed);
@@ -1254,6 +1264,14 @@ export class SurfCourse {
       this._finishArena.update(dt, this._finishElapsed);
     }
 
+    if (this._chunkUpdaters.length > 0) {
+      this._chunkElapsed += dt;
+      const tNow = this._chunkElapsed;
+      for (let i = 0; i < this._chunkUpdaters.length; i++) {
+        this._chunkUpdaters[i].update(dt, tNow);
+      }
+    }
+
     if (this.graphicsMode === 'enhanced' && this._chasmShaderMats) {
       for (let i = 0; i < this._chasmShaderMats.length; i++) {
         const sm = this._chasmShaderMats[i];
@@ -1330,6 +1348,9 @@ export class SurfCourse {
 
     this.stagePortals = this.stagePortals.filter((p) => p.z <= cleanupZ);
     this.slalomGates = this.slalomGates.filter((g) => g.z <= cleanupZ);
+    if (this._chunkUpdaters.length > 0) {
+      this._chunkUpdaters = this._chunkUpdaters.filter((u) => u.zEnd === undefined || u.zEnd <= cleanupZ);
+    }
   }
 
   /**

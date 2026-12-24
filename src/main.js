@@ -104,6 +104,11 @@ const STAGE_MOODS = {
     hemiSky: 0xbcd9ff, hemiGround: 0x444f66, hemiInt: 0.94, sun: 0xffd29c, sunInt: 1.88,
     sunDir: [0.42, 0.25, -0.87], aurora: false,
   },
+  'SKATING PROMENADE': {
+    top: 0x0c1e42, mid: 0x2f5f96, horizon: 0xb8e6ff, bg: 0x244a78, fog: 0x6c9bc2, fogMul: 0.78,
+    hemiSky: 0xd4f2ff, hemiGround: 0x3f5470, hemiInt: 0.96, sun: 0xffe4b8, sunInt: 1.86,
+    sunDir: [0.38, 0.26, -0.89], aurora: true,
+  },
   'STARLIGHT SKYLINE': {
     top: 0x11153a, mid: 0x5c3a7a, horizon: 0xffa6be, bg: 0x3f2a64, fog: 0x6c4c86, fogMul: 0.62,
     hemiSky: 0xffd9eb, hemiGround: 0x4a3461, hemiInt: 1.0, sun: 0xffc4d4, sunInt: 1.78,
@@ -813,7 +818,8 @@ class AlpineSurfGame {
       moodName === 'BIRCH RUN' ||
       moodName === 'HALFPIPE CANYON' ||
       moodName === 'TIMBER LABYRINTH' ||
-      moodName === 'CITYSCAPE PARK'
+      moodName === 'CITYSCAPE PARK' ||
+      moodName === 'SKATING PROMENADE'
     ) {
       return { volInt: 1.08, rayInt: 0.34 };
     }
@@ -1185,6 +1191,8 @@ class AlpineSurfGame {
               ? '🌿'
               : dTheme === 'CITYSCAPE PARK'
               ? '🏙️'
+              : dTheme === 'SKATING PROMENADE'
+              ? '⛸️'
               : '🌲';
           this.particles.burst(this.physics.pos, 36, 0xffbe3b, 15);
           this.hud.pushToast(`${dIcon} STAGE ${data.stageNum} · ${dTheme}! +${data.bonus}`, 'gold');
