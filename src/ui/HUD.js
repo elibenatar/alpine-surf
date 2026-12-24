@@ -49,6 +49,8 @@ export class HUD {
       mpConfigurePanel: document.getElementById('mp-configure-panel'),
       mpCfgSubtitle: document.getElementById('mp-cfg-subtitle'),
       mpCfgSkiOnly: document.getElementById('chk-mp-cfg-ski-only'),
+      mpCfgDisableRings: document.getElementById('chk-mp-cfg-disable-rings'),
+      mpCfgDisableItems: document.getElementById('chk-mp-cfg-disable-items'),
       mpCfgRows: document.getElementById('mp-cfg-rows'),
       mpCfgFinish: document.getElementById('mp-cfg-finish'),
       btnMpCfgRandom: document.getElementById('btn-mp-cfg-random'),
@@ -367,7 +369,7 @@ export class HUD {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
   }
 
-  setRaceHudVisible(visible) {
+  setRaceHudVisible(visible, { disableItems = false } = {}) {
     const show = Boolean(visible);
     if (this.el.hud) {
       this.el.hud.classList.toggle('is-racing', show);
@@ -379,7 +381,7 @@ export class HUD {
       this.el.raceProgressWrap.classList.toggle('hidden', !show);
     }
     if (this.el.raceItemSlot) {
-      this.el.raceItemSlot.classList.toggle('hidden', !show);
+      this.el.raceItemSlot.classList.toggle('hidden', !show || Boolean(disableItems));
     }
     if (!show) {
       this.updateRaceCountdown(null);
@@ -549,7 +551,7 @@ export class HUD {
     this.el.mpStatus.classList.toggle('is-error', Boolean(isError));
   }
 
-  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], finishThemeIdx = null, skiOnly = false, pingMs = null, players = [], selfId = null }) {
+  renderMpLobby({ inRoom, roomCode, isHost, totalStages, botCount = 0, stageChunks = [], finishThemeIdx = null, skiOnly = false, disableRings = false, disableItems = false, pingMs = null, players = [], selfId = null }) {
     if (this.el.mpLobbyOverlay) {
       const wasInRoom = this.el.mpLobbyOverlay.classList.contains('is-in-room');
       this.el.mpLobbyOverlay.classList.toggle('is-in-room', Boolean(inRoom));
@@ -571,7 +573,7 @@ export class HUD {
       return;
     }
 
-    this.renderMpConfigure({ totalStages, stageChunks, finishThemeIdx, skiOnly, isHost });
+    this.renderMpConfigure({ totalStages, stageChunks, finishThemeIdx, skiOnly, disableRings, disableItems, isHost });
 
     if (this.el.mpRoomCode) {
       this.el.mpRoomCode.textContent = roomCode || '----';
@@ -650,7 +652,7 @@ export class HUD {
     }
   }
 
-  renderMpConfigure({ totalStages = 3, stageChunks = [], finishThemeIdx = null, skiOnly = false, isHost = false } = {}) {
+  renderMpConfigure({ totalStages = 3, stageChunks = [], finishThemeIdx = null, skiOnly = false, disableRings = false, disableItems = false, isHost = false } = {}) {
     const count = Math.max(2, Math.min(4, Number(totalStages) || 3));
     const isSkiOnly = Boolean(skiOnly);
     const hasCustomPick = stageChunks.slice(0, count).some((c) =>
@@ -665,6 +667,14 @@ export class HUD {
     if (this.el.mpCfgSkiOnly) {
       this.el.mpCfgSkiOnly.checked = isSkiOnly;
       this.el.mpCfgSkiOnly.disabled = !isHost;
+    }
+    if (this.el.mpCfgDisableRings) {
+      this.el.mpCfgDisableRings.checked = Boolean(disableRings);
+      this.el.mpCfgDisableRings.disabled = !isHost;
+    }
+    if (this.el.mpCfgDisableItems) {
+      this.el.mpCfgDisableItems.checked = Boolean(disableItems);
+      this.el.mpCfgDisableItems.disabled = !isHost;
     }
     if (this.el.btnMpCfgRandom) {
       this.el.btnMpCfgRandom.classList.toggle('hidden', !isHost);

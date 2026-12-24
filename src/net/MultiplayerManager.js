@@ -217,6 +217,8 @@ export class MultiplayerManager {
     this.stageChunks = defaultStageChunks(3);
     this.finishThemeIdx = null;
     this.skiOnly = false;
+    this.disableRings = false;
+    this.disableItems = false;
 
     this.seed = null;
     this.racing = false;
@@ -294,6 +296,8 @@ export class MultiplayerManager {
       stageChunks: sanitizeStageChunks(this.stageChunks, this.totalStages),
       finishThemeIdx: this.finishThemeIdx,
       skiOnly: Boolean(this.skiOnly),
+      disableRings: Boolean(this.disableRings),
+      disableItems: Boolean(this.disableItems),
       seed: this.seed,
       racing: this.racing,
     };
@@ -838,6 +842,12 @@ export class MultiplayerManager {
           if ('skiOnly' in msg.meta) {
             this.skiOnly = Boolean(msg.meta.skiOnly);
           }
+          if ('disableRings' in msg.meta) {
+            this.disableRings = Boolean(msg.meta.disableRings);
+          }
+          if ('disableItems' in msg.meta) {
+            this.disableItems = Boolean(msg.meta.disableItems);
+          }
           this.seed = msg.meta.seed ?? this.seed;
           this.racing = Boolean(msg.meta.racing);
         }
@@ -878,6 +888,12 @@ export class MultiplayerManager {
         if ('skiOnly' in msg) {
           this.skiOnly = Boolean(msg.skiOnly);
         }
+        if ('disableRings' in msg) {
+          this.disableRings = Boolean(msg.disableRings);
+        }
+        if ('disableItems' in msg) {
+          this.disableItems = Boolean(msg.disableItems);
+        }
         this.racing = true;
         this._lastSeqById.clear();
         if (Array.isArray(msg.players)) {
@@ -895,6 +911,8 @@ export class MultiplayerManager {
           stageChunks: raceStageChunks,
           finishThemeIdx: this.finishThemeIdx,
           skiOnly: Boolean(this.skiOnly),
+          disableRings: Boolean(this.disableRings),
+          disableItems: Boolean(this.disableItems),
           startAtMs: msg.startAtMs,
           players: this._getPlayersArray(),
         });
@@ -1067,6 +1085,26 @@ export class MultiplayerManager {
   }
 
   /**
+   * Host toggles boost rings on/off for the race and broadcasts lobby.
+   */
+  setDisableRings(enabled) {
+    if (!this.inRoom || !this.isHost) return;
+    this.disableRings = Boolean(enabled);
+    this._broadcastLobby();
+    this._emitLobby();
+  }
+
+  /**
+   * Host toggles item boxes (and items) on/off for the race and broadcasts lobby.
+   */
+  setDisableItems(enabled) {
+    if (!this.inRoom || !this.isHost) return;
+    this.disableItems = Boolean(enabled);
+    this._broadcastLobby();
+    this._emitLobby();
+  }
+
+  /**
    * Host sets AI bot count (0..5) and broadcasts lobby.
    */
   setBotCount(n) {
@@ -1196,6 +1234,8 @@ export class MultiplayerManager {
       stageChunks: raceStageChunks,
       finishThemeIdx: this.finishThemeIdx,
       skiOnly: Boolean(this.skiOnly),
+      disableRings: Boolean(this.disableRings),
+      disableItems: Boolean(this.disableItems),
       startAtMs,
       players,
     });
@@ -1209,6 +1249,8 @@ export class MultiplayerManager {
       stageChunks: raceStageChunks,
       finishThemeIdx: this.finishThemeIdx,
       skiOnly: Boolean(this.skiOnly),
+      disableRings: Boolean(this.disableRings),
+      disableItems: Boolean(this.disableItems),
       startAtMs,
       players,
     });
@@ -1439,6 +1481,8 @@ export class MultiplayerManager {
     this.botCount = 0;
     this.finishThemeIdx = null;
     this.skiOnly = false;
+    this.disableRings = false;
+    this.disableItems = false;
     this.rttMs = 0;
     this.clockOffsetMs = 0;
     this._hasClockSync = false;

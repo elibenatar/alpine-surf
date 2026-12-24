@@ -249,7 +249,8 @@ class AlpineSurfGame {
     this._mpBotCount = 0;
     this._debugLaunchActive = false;
     this._crashTimer = null;
-    this._mpMeta = { roomCode: null, isHost: false, totalStages: 3, botCount: 0, finishThemeIdx: null, skiOnly: false, seed: null, racing: false };
+    this._mpMeta = { roomCode: null, isHost: false, totalStages: 3, botCount: 0, finishThemeIdx: null, skiOnly: false, disableRings: false, disableItems: false, seed: null, racing: false };
+    this._raceDisableItems = false;
     this._mpName = this._loadMpName();
     this._mpColor = this._loadMpColor();
     this._initMultiplayer();
@@ -1908,6 +1909,8 @@ class AlpineSurfGame {
           stageChunks: this.mp.stageChunks || this._mpMeta.stageChunks || [],
           finishThemeIdx: this.mp.finishThemeIdx ?? this._mpMeta.finishThemeIdx ?? null,
           skiOnly: Boolean(this.mp.skiOnly ?? this._mpMeta.skiOnly ?? false),
+          disableRings: Boolean(this.mp.disableRings ?? this._mpMeta.disableRings ?? false),
+          disableItems: Boolean(this.mp.disableItems ?? this._mpMeta.disableItems ?? false),
           pingMs: this.mp.getPingMs ? this.mp.getPingMs() : null,
           players: this._mpPlayers,
           selfId: this.mp.selfId,
@@ -2020,6 +2023,8 @@ class AlpineSurfGame {
     const configurePanel = document.getElementById('mp-configure-panel');
     const cfgRows = document.getElementById('mp-cfg-rows');
     const cfgSkiOnly = document.getElementById('chk-mp-cfg-ski-only');
+    const cfgDisableRings = document.getElementById('chk-mp-cfg-disable-rings');
+    const cfgDisableItems = document.getElementById('chk-mp-cfg-disable-items');
     const cfgFinish = document.getElementById('mp-cfg-finish');
     const btnCfgRandom = document.getElementById('btn-mp-cfg-random');
     const btnCfgReset = document.getElementById('btn-mp-cfg-reset');
@@ -2142,6 +2147,20 @@ class AlpineSurfGame {
       cfgSkiOnly.addEventListener('change', () => {
         if (!this.mp?.isHost) return;
         this.mp.setSkiOnly(Boolean(cfgSkiOnly.checked));
+      });
+    }
+
+    if (cfgDisableRings) {
+      cfgDisableRings.addEventListener('change', () => {
+        if (!this.mp?.isHost) return;
+        this.mp.setDisableRings(Boolean(cfgDisableRings.checked));
+      });
+    }
+
+    if (cfgDisableItems) {
+      cfgDisableItems.addEventListener('change', () => {
+        if (!this.mp?.isHost) return;
+        this.mp.setDisableItems(Boolean(cfgDisableItems.checked));
       });
     }
 
@@ -2422,6 +2441,8 @@ class AlpineSurfGame {
       stageChunks: this.mp?.stageChunks || this._mpMeta.stageChunks || [],
       finishThemeIdx: this.mp?.finishThemeIdx ?? this._mpMeta.finishThemeIdx ?? null,
       skiOnly: Boolean(this.mp?.skiOnly ?? this._mpMeta.skiOnly ?? false),
+      disableRings: Boolean(this.mp?.disableRings ?? this._mpMeta.disableRings ?? false),
+      disableItems: Boolean(this.mp?.disableItems ?? this._mpMeta.disableItems ?? false),
       pingMs: this.mp?.getPingMs ? this.mp.getPingMs() : null,
       players: this._mpPlayers,
       selfId: this.mp?.selfId || null,
@@ -2446,6 +2467,7 @@ class AlpineSurfGame {
     if (this.itemSystem) this.itemSystem.reset();
     if (this.physics?.setShielded) this.physics.setShielded(false);
     if (this.physics) this.physics.disableAirFlips = false;
+    this._raceDisableItems = false;
     this.course.setRaceConfig(null);
     this.hud.setRaceHudVisible(false);
   }
@@ -2464,7 +2486,7 @@ class AlpineSurfGame {
     }
   }
 
-  _startMultiplayerRace({ seed, totalStages, stageChunks, finishThemeIdx, skiOnly, startAtMs, players }) {
+  _startMultiplayerRace({ seed, totalStages, stageChunks, finishThemeIdx, skiOnly, disableRings, disableItems, startAtMs, players }) {
     this.sound.init();
     this.keys.clear();
     this.mouseDeltaX = 0;
@@ -2482,12 +2504,19 @@ class AlpineSurfGame {
       finishThemeIdx === undefined ? (this.mp?.finishThemeIdx ?? null) : finishThemeIdx;
     const resolvedSkiOnly =
       skiOnly === undefined ? Boolean(this.mp?.skiOnly) : Boolean(skiOnly);
+    const resolvedDisableRings =
+      disableRings === undefined ? Boolean(this.mp?.disableRings) : Boolean(disableRings);
+    const resolvedDisableItems =
+      disableItems === undefined ? Boolean(this.mp?.disableItems) : Boolean(disableItems);
+    this._raceDisableItems = resolvedDisableItems;
     this.course.setRaceConfig({
       totalStages: Number(totalStages) || 3,
       seed,
       stageChunks: Array.isArray(stageChunks) ? stageChunks : this.mp?.stageChunks || null,
       finishThemeIdx: Number.isInteger(resolvedFinishIdx) ? resolvedFinishIdx : null,
       skiOnly: resolvedSkiOnly,
+      disableRings: resolvedDisableRings,
+      disableItems: resolvedDisableItems,
     });
 
     this.terrain.reset();
@@ -2530,7 +2559,9 @@ class AlpineSurfGame {
     }
     if (this.itemSystem) {
       this.itemSystem.setLocalId(this.mp.selfId);
-      this.itemSystem.spawnBoxesForRace(seed, this.raceFinishZ, this._mpPlayers.length);
+      if (!resolvedDisableItems) {
+        this.itemSystem.spawnBoxesForRace(seed, this.raceFinishZ, this._mpPlayers.length);
+      }
     }
     this.remoteRiders.clear();
     this.remoteRiders.syncPlayers(this._mpPlayers, this.mp.selfId);
@@ -2563,7 +2594,7 @@ class AlpineSurfGame {
     this.touch.resetStick();
     this.touch.setPlaying(true);
     this.hud.showScreen('playing');
-    this.hud.setRaceHudVisible(true);
+    this.hud.setRaceHudVisible(true, { disableItems: resolvedDisableItems });
     this.hud.setRaceProgressSegments(this.course.getRaceProgressSegments());
     this.hud.setRaceItem(null, this.touch.isMobile);
     this.hud.setRaceDrafting(false, 0);
@@ -2748,7 +2779,7 @@ class AlpineSurfGame {
   }
 
   _triggerRaceItem() {
-    if (!this.raceActive || this.raceFinished || this.gameState !== 'playing' || !this.itemSystem) return;
+    if (!this.raceActive || this.raceFinished || this._raceDisableItems || this.gameState !== 'playing' || !this.itemSystem) return;
     if (this._raceNowMs() < this.raceStartAtMs) return;
     const remoteList = this._buildRemoteRidersList();
     const res = this.itemSystem.useHeldItem(this.physics, remoteList, this._buildRaceItemCallbacks());

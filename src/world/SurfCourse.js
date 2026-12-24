@@ -4290,6 +4290,7 @@ export class SurfCourse {
   }
 
   _addRing(x, y, z) {
+    if (this.raceConfig?.disableRings) return;
     const mesh = new THREE.Mesh(this.ringGeo, this.ringMat);
     mesh.position.set(x, y, z);
     this.scene.add(mesh);
