@@ -3615,13 +3615,13 @@ class AlpineSurfGame {
       this.particles.update(this.physics, frameDt);
       if (this._secretModeActive) {
         this.avalancheProximity = 0;
-        // Soft rose-pink & warm-gold sparkle trail behind the rider
-        if (this.physics.speed > 5 && Math.random() < 0.35) {
+        // Delicate rose-pink & warm-gold shimmer trail low behind the board (never obscuring the rider)
+        if (this.physics.speed > 6 && Math.random() < 0.14) {
           this.particles.burst(
-            this.physics.pos,
-            2,
+            { x: this.physics.pos.x, y: this.physics.pos.y - 0.65, z: this.physics.pos.z + 0.6 },
+            1,
             Math.random() < 0.55 ? 0xff9ec7 : 0xffd875,
-            3.2
+            1.6
           );
         }
         // Scenic finish plaza arrival -> trigger pastel fireworks & sweet completion card!

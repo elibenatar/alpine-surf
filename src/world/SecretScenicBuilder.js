@@ -849,16 +849,26 @@ export function buildSecretScenicChunk(course, ch) {
     bc.addBox(...toW(0, h + 0.22, 0), w + 0.7, 0.48, d + 0.7, rotY, A.snowMat);
     bc.addGeo(A.roofPrismGeo, ...toW(0, h + 2.0, 0), w * 1.06, 3.2, d * 1.06, rotY, A.snowMat);
 
-    // Glowing cozy windows facing the boulevard
+    // Glowing cozy windows facing BOTH the boulevard AND the uphill approach so buildings glow from every angle!
     const cols = Math.max(2, Math.floor(w / 2.8));
+    const sideCols = Math.max(2, Math.floor(d / 3.0));
     for (let fl = 0; fl < floors; fl++) {
       const wy = 2.4 + fl * 3.3;
       for (let c = 0; c < cols; c++) {
         const wx = -w * 0.32 + (cols > 1 ? (c / (cols - 1)) * w * 0.64 : 0);
         const roll = rand(seed + 10 + fl * 7 + c);
-        const wMat = roll < 0.58 ? A.windowGlowMat : roll < 0.78 ? A.windowRoseMat : A.windowDarkMat;
+        const wMat = roll < 0.62 ? A.windowGlowMat : roll < 0.82 ? A.windowRoseMat : A.windowDarkMat;
         bc.addBox(...toW(wx, wy, d * 0.5 + 0.08), 1.25, 1.65, 0.14, rotY, wMat);
         bc.addBox(...toW(wx, wy - 0.92, d * 0.5 + 0.14), 1.48, 0.16, 0.24, rotY, A.snowMat);
+      }
+      for (const sideX of [-1, 1]) {
+        for (let c = 0; c < sideCols; c++) {
+          const wz = -d * 0.30 + (sideCols > 1 ? (c / (sideCols - 1)) * d * 0.60 : 0);
+          const roll = rand(seed + 90 + fl * 11 + c * 3 + sideX);
+          const wMat = roll < 0.60 ? A.windowGlowMat : roll < 0.80 ? A.windowRoseMat : A.windowDarkMat;
+          bc.addBox(...toW(sideX * (w * 0.5 + 0.08), wy, wz), 0.14, 1.65, 1.25, rotY, wMat);
+          bc.addBox(...toW(sideX * (w * 0.5 + 0.14), wy - 0.92, wz), 0.24, 0.16, 1.48, rotY, A.snowMat);
+        }
       }
     }
 
