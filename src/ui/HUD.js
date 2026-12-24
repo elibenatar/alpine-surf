@@ -900,6 +900,8 @@ export class HUD {
               ? '🌙'
               : dTheme === 'TIMBER LABYRINTH'
               ? '🌿'
+              : dTheme === 'CITYSCAPE PARK'
+              ? '🏙️'
               : '🌲';
             this.el.stagePill.textContent = `${dIcon} LV.${stageInfo.stageNum} · ${dTheme}${weatherTag}`;
           }

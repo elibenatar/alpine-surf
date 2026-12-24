@@ -255,6 +255,14 @@ vec3 _spkHash33( vec3 p3 ) {
       // TIMBER LABYRINTH: Soft natural forest swells & gentle braided gully ripples
       add = Math.sin(dx * 0.11 + z * 0.015) * 1.1 + Math.cos(z * 0.026 - dx * 0.05) * 0.7;
       rollMul = 0.82;
+    } else if (theme === 9) {
+      // CITYSCAPE PARK: Smooth sunken urban park promenade (|dx| <= 18m) -> stepped sidewalk terrace -> elevated townhome hillside
+      const sidewalkStep = ss(17.5, 22.5, ad) * 2.4;
+      const townhomeTerrace = ss(28.0, 38.0, ad) * 3.4;
+      const outerFade = ss(hw * 0.98, 52, ad);
+      add = (-1.6 + sidewalkStep + townhomeTerrace) * outerFade;
+      // Glassy smooth architectural promenade & staircases; gentle lawn variation only outside sidewalks
+      rollMul = 0.08 + 0.32 * ss(20, 34, ad);
     } else if (theme === 5) {
       add = -ss(hw * 0.9, 0, ad) * 3.2;
       rollMul = 0.7;

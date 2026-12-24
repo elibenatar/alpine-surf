@@ -1,4 +1,5 @@
-// Extra downhill chunk archetypes (themes 3..7). Called from SurfCourse._buildDownhillChunk.
+// Extra downhill chunk archetypes (themes 3..9). Called from SurfCourse._buildDownhillChunk.
+import { buildCityscapeParkChunk } from './CityParkBuilder.js';
 
 const COLORS = ['gold', 'cyan', 'magenta', 'mint'];
 
@@ -555,6 +556,9 @@ export function buildExtraDownhillChunk(course, ch, ctx) {
 
       scatter(course, ch, ctx, 'labyrinth_forest');
       return true;
+    }
+    case 9: { // CITYSCAPE PARK — Hillside residential park with terraced concrete staircases & grindable handrails!
+      return buildCityscapeParkChunk(course, ch, ctx);
     }
     default:
       return false;
