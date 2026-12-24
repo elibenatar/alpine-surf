@@ -3991,10 +3991,10 @@ body.is-mobile #hud:not(.is-racing) .mobile-action-btns .touch-action-btn {
 }
 
 /* Multiplayer Mobile Right-Thumb Arc:
-   - Prime Bottom-Right: ITEM (74x74 when held, 56x56 subtle ring when empty)
-   - Just Left of ITEM: TUCK (62x62 hold button)
-   - Compactly Above ITEM: POP (50x50 button)
-   Every button has >=12px clean gap, zero overlap, zero dead hitbox blocking look drag! */
+   - Far Bottom-Right: TUCK (62x62 hold button, right under resting thumb)
+   - Left of TUCK: ITEM (74x74 when held, 56x56 subtle ring when empty — never covered by TUCK thumb!)
+   - Compactly Above TUCK: POP (50x50 button)
+   Every button has >=14px clean gap, zero overlap, zero dead hitbox blocking look drag! */
 body.is-mobile #hud.is-racing .mobile-action-btns {
   position: fixed;
   inset: 0;
@@ -4005,7 +4005,7 @@ body.is-mobile #hud.is-racing .mobile-action-btns {
 
 body.is-mobile #hud.is-racing #btn-touch-tuck {
   position: fixed;
-  right: calc(max(16px, env(safe-area-inset-right)) + 86px);
+  right: max(16px, env(safe-area-inset-right));
   bottom: calc(max(14px, env(safe-area-inset-bottom)) + 68px);
   width: 62px;
   height: 62px;
@@ -4014,8 +4014,8 @@ body.is-mobile #hud.is-racing #btn-touch-tuck {
 
 body.is-mobile #hud.is-racing #btn-touch-pop {
   position: fixed;
-  right: calc(max(16px, env(safe-area-inset-right)) + 12px);
-  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 154px);
+  right: calc(max(16px, env(safe-area-inset-right)) + 6px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 148px);
   width: 50px;
   height: 50px;
   font-size: 10.5px;
@@ -4025,8 +4025,8 @@ body.is-mobile #hud.is-racing #btn-touch-pop {
 body.is-mobile #hud .race-item-slot {
   position: fixed;
   left: auto;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 64px);
+  right: calc(max(16px, env(safe-area-inset-right)) + 78px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 62px);
   transform: none;
   z-index: 15;
   pointer-events: auto;
@@ -4044,8 +4044,8 @@ body.is-mobile #hud .race-item-slot.is-empty {
   min-height: 56px;
   border-radius: 50%;
   opacity: 0.42;
-  right: calc(max(16px, env(safe-area-inset-right)) + 9px);
-  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 72px);
+  right: calc(max(16px, env(safe-area-inset-right)) + 87px);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 71px);
 }
 
 body.is-mobile #hud .race-item-slot.is-empty .race-item-icon {
@@ -4080,8 +4080,9 @@ body.is-mobile #hud .race-item-slot.has-item .race-item-icon {
 body.is-mobile #hud .race-item-slot.has-item .race-item-meta {
   position: absolute;
   top: calc(100% + 4px);
-  right: 0;
-  left: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -4148,21 +4149,23 @@ body.is-mobile .avalanche-intro-banner {
   }
   body.is-mobile #hud.is-racing #btn-touch-tuck {
     bottom: calc(max(10px, env(safe-area-inset-bottom)) + 18px);
-    right: calc(max(16px, env(safe-area-inset-right)) + 84px);
+    right: max(16px, env(safe-area-inset-right));
     width: 56px;
     height: 56px;
   }
   body.is-mobile #hud.is-racing #btn-touch-pop {
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 98px);
-    right: calc(max(16px, env(safe-area-inset-right)) + 10px);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 88px);
+    right: calc(max(16px, env(safe-area-inset-right)) + 5px);
     width: 46px;
     height: 46px;
   }
   body.is-mobile #hud .race-item-slot {
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 16px);
+    right: calc(max(16px, env(safe-area-inset-right)) + 70px);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 14px);
   }
   body.is-mobile #hud .race-item-slot.is-empty {
-    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 20px);
+    right: calc(max(16px, env(safe-area-inset-right)) + 75px);
+    bottom: calc(max(10px, env(safe-area-inset-bottom)) + 18px);
   }
   body.is-mobile #hud .race-item-slot.has-item {
     width: 66px;
