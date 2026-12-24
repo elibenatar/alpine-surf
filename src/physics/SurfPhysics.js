@@ -1128,10 +1128,10 @@ export class SurfPhysics {
     const isShiftTuck = Boolean(input.tuck);
     const isTucking = Boolean(input.forward || isShiftTuck);
     const dynGroove = this.scenicMode
-      ? 10.7
+      ? 11.24
       : SURF_PHYSICS.GROOVE_SPEED - 2.0 + this.difficulty * 7.0;
     const dynMaxSnow = this.scenicMode
-      ? 15.9 + (isShiftTuck ? 4.9 : 0)
+      ? 16.7 + (isShiftTuck ? 8.3 : 0)
       : SURF_PHYSICS.MAX_SNOW_SPEED -
         3.0 +
         this.difficulty * 10.0 +
@@ -1154,7 +1154,7 @@ export class SurfPhysics {
       const boost =
         SURF_PHYSICS.TUCK_BOOST *
         this.profile.tuckBonus *
-        (this.scenicMode ? 0.42 : 1.0) *
+        (this.scenicMode ? 0.50 : 1.0) *
         (isShiftTuck ? 1.15 : 1.0);
       this.vel.x += fwdX * boost * dt;
       this.vel.z += fwdZ * boost * dt;
@@ -1165,7 +1165,7 @@ export class SurfPhysics {
       this.vel.z *= brake;
     }
 
-    const minCruiseZ = this.scenicMode ? (input.back ? -2.1 : -6.5) : -16;
+    const minCruiseZ = this.scenicMode ? (input.back ? -2.2 : -6.83) : -16;
     if (this.vel.z > minCruiseZ) {
       this.vel.z -= (this.scenicMode ? 6.5 : 20) * dt;
     }
