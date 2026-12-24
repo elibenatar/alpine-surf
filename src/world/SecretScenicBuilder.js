@@ -1236,12 +1236,31 @@ export function buildSecretScenicChunk(course, ch) {
         addTownhome(bx, bz, faceRot, d * 3.1 + s * 11, signMat);
       }
 
-      // Frosted blush-pink cherry blossom trees + snowy alpine evergreens framing the skyline!
+      // Frosted blush-pink cherry blossom trees + snowy alpine evergreens framing the avenue!
       if (!skip) {
-        const tx = cx + s * (18.5 + rand(d + s * 5) * 6.5) * cosY;
-        const tz = z - s * (18.5 + rand(d + s * 5) * 6.5) * sinY - 12;
-        const isBlossom = rand(d * 2.3 + s) > 0.36;
-        addScenicTree(tx, tz, 0.95 + rand(d + s * 13) * 0.55, isBlossom, d + s);
+        const tx = cx + s * (17.5 + rand(d + s * 5) * 4.5) * cosY;
+        const tz = z - s * (17.5 + rand(d + s * 5) * 4.5) * sinY - 12;
+        const isBlossom = rand(d * 2.3 + s) > 0.42;
+        addScenicTree(tx, tz, 0.98 + rand(d + s * 13) * 0.62, isBlossom, d + s);
+
+        // Second closer companion tree between townhomes for rich alternating pink & pine canopy
+        const tx2 = cx + s * (19.5 + rand(d * 1.9 + s * 7) * 5.0) * cosY;
+        const tz2 = z - s * (19.5 + rand(d * 1.9 + s * 7) * 5.0) * sinY - 26;
+        addScenicTree(tx2, tz2, 0.9 + rand(d * 2.7 + s) * 0.7, !isBlossom, d * 3 + s);
+      }
+
+      // Deep enchanted hillside forest belt behind the townhomes & skating trails (pink blossoms + tall snowy pines!)
+      const minDeepOff = inSkating1 || inSkating2 ? 27.0 : 29.0;
+      for (let layer = 0; layer < 2; layer++) {
+        const dOff = d + layer * 16 + rand(d * 3.1 + layer * 17 + s) * 8;
+        const zF = zStart - dOff;
+        if (zF < zEnd + 18) continue;
+        const cF = boulevardX(zF);
+        const offX = minDeepOff + layer * 13 + rand(d * 4.3 + layer * 11 + s) * 14;
+        const txF = cF + s * offX;
+        const isBlossomF = rand(d * 5.7 + layer * 19 + s) > 0.52;
+        const scF = 1.0 + rand(d * 6.9 + layer * 23 + s) * 0.85;
+        addScenicTree(txF, zF, scF, isBlossomF, dOff + layer * 97 + s);
       }
     }
 
