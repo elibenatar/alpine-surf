@@ -657,18 +657,6 @@ function buildTreeHomageAlcove(A, x, y, z, rotY) {
   board.castShadow = true;
   root.add(board);
 
-  // Cute wooden warning sign right next to the tree
-  const signPost = new THREE.Mesh(A.cylGeo, A.woodMat);
-  signPost.scale.set(0.16, 2.6, 0.16);
-  signPost.position.set(2.35, 1.25, 1.1);
-  root.add(signPost);
-
-  const signBoard = new THREE.Mesh(A.boxGeo, A.treeSignMat);
-  signBoard.scale.set(2.8, 1.4, 0.14);
-  signBoard.position.set(2.35, 2.35, 1.15);
-  signBoard.rotation.y = -0.18;
-  root.add(signBoard);
-
   // Curious white cat sitting nearby watching!
   const cat = buildCatMesh(A, 'white', 1.15);
   cat.group.position.set(1.75, 0.12, 2.05);
@@ -1065,17 +1053,26 @@ export function buildSecretScenicChunk(course, ch) {
   // 2. COZY CATS ALONG THE BOULEVARD + FIRST OPTIONAL TERRACED STAIRCASE
   // =========================================================================
   {
-    // Bench + calico/orange cat right outside Meow Cafe (d ~ 105)
+    // Bench + orange cat right outside Meow Cafe (d ~ 105) + extra welcoming cats!
     const zCat1 = zStart - 106;
     const xCat1 = boulevardX(zCat1) - 11.4;
     const rCat1 = boulevardRot(zCat1) + Math.PI * 0.42;
     const seatY = addBench(xCat1, zCat1, rCat1);
     placeCat(xCat1, seatY, zCat1, rCat1, 'orange', 1.25, 0.4);
+    placeCat(xCat1 + 1.8, T.getHeight(xCat1 + 1.8, zCat1 + 2.4), zCat1 + 2.4, 0.7, 'white', 1.12, 1.1);
+    placeCat(xCat1 + 1.2, T.getHeight(xCat1 + 1.2, zCat1 - 2.6), zCat1 - 2.6, 0.5, 'grey', 1.05, 2.7);
 
-    // Tuxedo cat sitting next to a rose planter across the street (d ~ 162)
+    // Extra greeting cats near the start of the boulevard (d ~ 52)
+    const zGreet = zStart - 52;
+    const xGreet = boulevardX(zGreet);
+    placeCat(xGreet - 9.8, T.getHeight(xGreet - 9.8, zGreet), zGreet, 0.65, 'tux', 1.2, 0.8);
+    placeCat(xGreet + 9.8, T.getHeight(xGreet + 9.8, zGreet - 2), zGreet - 2, -0.65, 'orange', 1.2, 2.1);
+
+    // Tuxedo cat + white buddy sitting next to rose planters across the street (d ~ 162)
     const zCat2 = zStart - 162;
     const xCat2 = boulevardX(zCat2) + 11.2;
     placeCat(xCat2, T.getHeight(xCat2, zCat2), zCat2, -0.85, 'tux', 1.25, 1.9);
+    placeCat(xCat2 - 2.0, T.getHeight(xCat2 - 2.0, zCat2 - 3.2), zCat2 - 3.2, -0.55, 'orange', 1.1, 3.4);
 
     // Optional wide terraced cafe staircase with rose-gold rail on right side (d = 128)
     addScenicStaircase(128, 28, 5.2);
@@ -1136,9 +1133,11 @@ export function buildSecretScenicChunk(course, ch) {
     liveGroups.push(heroGroup);
     course.decorations.push({ z: zHero, mesh: heroGroup });
 
-    // Rose planter beds flanking both pillars
+    // Rose planter beds flanking both pillars + twin cats beneath the hero sign!
     addRosePlanter(xHero - halfSpan * cosY + 2.4 * cosY, zHero + halfSpan * sinY - 2.4 * sinY + 2.5, rotHero, 301);
     addRosePlanter(xHero + halfSpan * cosY - 2.4 * cosY, zHero - halfSpan * sinY + 2.4 * sinY + 2.5, rotHero, 302);
+    placeCat(xHero - 9.4, T.getHeight(xHero - 9.4, zHero + 4.2), zHero + 4.2, 0.5, 'white', 1.22, 0.6);
+    placeCat(xHero + 9.4, T.getHeight(xHero + 9.4, zHero + 4.2), zHero + 4.2, -0.5, 'orange', 1.22, 1.8);
 
     // Gentle wide scenic kicker + Giant Glowing Neon Heart Archway right after! (d = 270)
     const zKick = zStart - 266;
@@ -1159,18 +1158,46 @@ export function buildSecretScenicChunk(course, ch) {
     const xHeart1 = boulevardX(zHeart1);
     addHeartRing(xHeart1, T.getHeight(xHeart1, zHeart1) + 5.8, zHeart1, boulevardRot(zHeart1));
 
-    // Rose shop garden extra rose beds & sitting grey kitty (d = 324)
+    // Rose shop garden extra rose beds & trio of kitties (d = 324)
     const zRose = zStart - 324;
     const xRose = boulevardX(zRose) + 11.4;
     addRosePlanter(xRose, zRose, boulevardRot(zRose), 324);
     addRosePlanter(xRose, zRose - 4.2, boulevardRot(zRose), 325);
     placeCat(xRose - 1.2, T.getHeight(xRose - 1.2, zRose + 2.2), zRose + 2.2, -0.9, 'grey', 1.25, 3.1);
+    placeCat(xRose - 1.6, T.getHeight(xRose - 1.6, zRose - 6.4), zRose - 6.4, -0.7, 'tux', 1.15, 4.2);
+    placeCat(boulevardX(zRose) - 10.6, T.getHeight(boulevardX(zRose) - 10.6, zRose - 1.5), zRose - 1.5, 0.75, 'white', 1.18, 2.3);
   }
 
   // =========================================================================
   // 4. PLAYFUL SNOWBOARDER & TREE HOMAGE ALCOVE (d = 415m, right side spotlight!)
+  //    + "WATCH FOR TREES!" sign placed 10% earlier (d = 373.5m) & 30% bigger!
   // =========================================================================
   {
+    const zSign = zStart - Math.round(415 * 0.9);
+    const xSign = boulevardX(zSign) + 9.4;
+    const ySign = T.getHeight(xSign, zSign);
+    const signGroup = new THREE.Group();
+    signGroup.position.set(xSign, ySign, zSign);
+    signGroup.rotation.y = -0.28;
+
+    const signPost = new THREE.Mesh(A.cylGeo, A.woodMat);
+    signPost.scale.set(0.21, 3.2, 0.21);
+    signPost.position.set(0, 1.55, 0);
+    signPost.castShadow = true;
+    signGroup.add(signPost);
+
+    const signBoard = new THREE.Mesh(A.boxGeo, A.treeSignMat);
+    signBoard.scale.set(3.64, 1.82, 0.18);
+    signBoard.position.set(0, 3.05, 0.06);
+    signBoard.castShadow = true;
+    signGroup.add(signBoard);
+
+    course.scene.add(signGroup);
+    liveGroups.push(signGroup);
+    course.decorations.push({ z: zSign, mesh: signGroup });
+    // Little orange cat sitting right at the base of the warning sign!
+    placeCat(xSign - 1.35, T.getHeight(xSign - 1.35, zSign + 0.9), zSign + 0.9, -0.55, 'orange', 1.18, 0.95);
+
     const zTree = zStart - 415;
     const cx = boulevardX(zTree);
     const xTree = cx + 9.2;
@@ -1182,6 +1209,8 @@ export function buildSecretScenicChunk(course, ch) {
     course.decorations.push({ z: zTree, mesh: alcove.group });
     dizzyStarsPivot = alcove.starsPivot;
     animatedCats.push({ ...alcove.cat, phase: 4.5 });
+    // Second curious cat checking in on the snowboarder!
+    placeCat(xTree - 2.2, T.getHeight(xTree - 2.2, zTree + 2.4), zTree + 2.4, -0.35, 'grey', 1.15, 2.8);
 
     // Warm spotlight lamp illuminating the scene clearly in twilight!
     addHeartLamp(xTree + 3.6, zTree + 3.4, -0.4);
@@ -1224,12 +1253,14 @@ export function buildSecretScenicChunk(course, ch) {
     bc.addGeo(A.gazeboRoofGeo, gx, gy + 5.45, zGaz, 1.0, 1.0, 1.0, rot, A.snowMat, { cast: true });
     bc.addGeo(A.lampGlobeGeo, gx, gy + 4.1, zGaz, 1.4, 1.4, 1.4, 0, A.lampGlowMat);
 
-    // Rose beds & 3 cozy cats hanging out around the gazebo!
+    // Rose beds & 5 cozy cats hanging out around the gazebo!
     addRosePlanter(gx + 4.8, zGaz + 3.2, rot + 0.4, 555);
     addRosePlanter(gx + 4.8, zGaz - 3.2, rot - 0.4, 556);
     placeCat(gx + 1.8, gy + 0.85, zGaz + 1.2, 0.8, 'orange', 1.2, 0.9);
     placeCat(gx + 0.4, gy + 0.85, zGaz - 1.4, 1.1, 'tux', 1.15, 2.2);
     placeCat(gx + 2.8, gy + 0.85, zGaz - 0.2, 0.6, 'white', 1.1, 3.7);
+    placeCat(gx + 4.2, T.getHeight(gx + 4.2, zGaz + 0.4), zGaz + 0.4, 0.85, 'grey', 1.16, 1.4);
+    placeCat(cx + 10.6, T.getHeight(cx + 10.6, zGaz - 2.0), zGaz - 2.0, -0.8, 'orange', 1.18, 4.4);
 
     // Second giant glowing heart archway over a gentle glide (d = 638)
     const zKick2 = zStart - 624;
@@ -1248,6 +1279,12 @@ export function buildSecretScenicChunk(course, ch) {
     const zHeart2 = zKick2 - 28;
     const xHeart2 = boulevardX(zHeart2);
     addHeartRing(xHeart2, T.getHeight(xHeart2, zHeart2) + 5.6, zHeart2, boulevardRot(zHeart2));
+
+    // Couple of cats watching the staircase & finish approach (d = 690)
+    const zCatStair = zStart - 690;
+    const xCatStair = boulevardX(zCatStair);
+    placeCat(xCatStair + 9.6, T.getHeight(xCatStair + 9.6, zCatStair), zCatStair, -0.65, 'tux', 1.2, 1.5);
+    placeCat(xCatStair - 9.8, T.getHeight(xCatStair - 9.8, zCatStair - 4), zCatStair - 4, 0.65, 'white', 1.18, 3.9);
 
     // Optional second terraced café staircase with rose-gold handrail (d = 678)
     addScenicStaircase(678, 28, -5.0);

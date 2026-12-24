@@ -1128,10 +1128,10 @@ export class SurfPhysics {
     const isShiftTuck = Boolean(input.tuck);
     const isTucking = Boolean(input.forward || isShiftTuck);
     const dynGroove = this.scenicMode
-      ? 16.5
+      ? 10.7
       : SURF_PHYSICS.GROOVE_SPEED - 2.0 + this.difficulty * 7.0;
     const dynMaxSnow = this.scenicMode
-      ? 24.5 + (isShiftTuck ? 7.5 : 0)
+      ? 15.9 + (isShiftTuck ? 4.9 : 0)
       : SURF_PHYSICS.MAX_SNOW_SPEED -
         3.0 +
         this.difficulty * 10.0 +
@@ -1140,7 +1140,7 @@ export class SurfPhysics {
     const curSnowSpd = this.vel.length();
     if (!this.onStartDeck && !input.back && curSnowSpd < dynGroove) {
       const deficit = 1 - curSnowSpd / dynGroove;
-      const recScale = this.scenicMode ? 0.55 : 1.0;
+      const recScale = this.scenicMode ? 0.36 : 1.0;
       const recoveryAccel = SURF_PHYSICS.LOW_END_SNOW_BOOST * recScale * Math.pow(deficit, 0.85);
       this.vel.x += fwdX * recoveryAccel * dt;
       this.vel.z += fwdZ * recoveryAccel * dt;
@@ -1154,7 +1154,7 @@ export class SurfPhysics {
       const boost =
         SURF_PHYSICS.TUCK_BOOST *
         this.profile.tuckBonus *
-        (this.scenicMode ? 0.65 : 1.0) *
+        (this.scenicMode ? 0.42 : 1.0) *
         (isShiftTuck ? 1.15 : 1.0);
       this.vel.x += fwdX * boost * dt;
       this.vel.z += fwdZ * boost * dt;
@@ -1165,9 +1165,9 @@ export class SurfPhysics {
       this.vel.z *= brake;
     }
 
-    const minCruiseZ = this.scenicMode ? (input.back ? -3.2 : -10.0) : -16;
+    const minCruiseZ = this.scenicMode ? (input.back ? -2.1 : -6.5) : -16;
     if (this.vel.z > minCruiseZ) {
-      this.vel.z -= (this.scenicMode ? 10 : 20) * dt;
+      this.vel.z -= (this.scenicMode ? 6.5 : 20) * dt;
     }
 
     if (onKicker) {
@@ -1186,7 +1186,8 @@ export class SurfPhysics {
       this.vel.multiplyScalar(Math.max(0, 1 - drag));
     }
     if (spd > dynMaxSnow && !onKicker) {
-      this.vel.multiplyScalar(1 - 1.15 * dt);
+      const capRate = this.scenicMode ? 4.2 : 1.15;
+      this.vel.multiplyScalar(Math.max(0.5, 1 - capRate * dt));
     }
 
     this.strafeSync = Math.max(0, this.strafeSync - dt * 4.0);
