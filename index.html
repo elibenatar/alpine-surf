@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <script type="module" crossorigin src="./assets/index-Er0KzPbh.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CL6TfpMz.css">
+  <script type="module" crossorigin src="./assets/index-1mM5m1Y7.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BYqYvYaA.css">
 </head>
 <body>
   <div id="app">
@@ -228,7 +228,7 @@
 
         <div class="menu-footer mode-select-footer">
           <span>Best Score: <strong id="mode-best-score" class="mono">0</strong></span>
-          <span class="mono" style="opacity:0.65">v1.91</span>
+          <span class="mono" style="opacity:0.65">v1.92</span>
         </div>
       </div>
     </div>
@@ -263,6 +263,15 @@
 
         <div class="adv-group-label">FINISH LINE ARENAS (125M RUNWAY)</div>
         <div id="debug-finish-grid" class="chunk-pill-grid debug-grid"></div>
+
+        <div class="debug-code-section">
+          <div class="adv-group-label">ACCESS CODE</div>
+          <div class="debug-code-row">
+            <input id="debug-code-input" class="mp-input debug-code-input" type="text" maxlength="24" placeholder="Enter code..." autocomplete="off" spellcheck="false" />
+            <button id="btn-debug-code-go" class="btn-secondary debug-code-btn" type="button">LOAD</button>
+          </div>
+          <div id="debug-code-status" class="debug-code-status"></div>
+        </div>
       </div>
     </div>
 
@@ -374,7 +383,7 @@
         <div class="menu-footer">
           <span>Best Score: <strong id="menu-best-score" class="mono">0</strong></span>
           <span>Top Speed: <strong id="menu-top-speed" class="mono">0 km/h</strong></span>
-          <span class="mono" style="opacity:0.65">v1.91</span>
+          <span class="mono" style="opacity:0.65">v1.92</span>
         </div>
       </div>
     </div>
@@ -591,6 +600,21 @@
         </div>
 
         <div id="mp-status" class="mp-status">Ready to host or join a race room.</div>
+      </div>
+    </div>
+
+    <!-- Secret Scenic Finale Overlay -->
+    <div id="secret-finish-overlay" class="overlay hidden">
+      <div class="modal-card secret-finish-card">
+        <div class="brand-badge secret-finish-badge">♥ STARLIGHT SKYLINE ♥</div>
+        <h2 class="secret-finish-title">FOR JORDYN ♥</h2>
+        <p class="secret-finish-note">
+          A cozy little alpine skyline built just for you — with fairy lights, cats, roses, and one very familiar tree.
+        </p>
+        <div class="modal-actions">
+          <button id="btn-secret-retry" class="btn-primary secret-btn-primary" type="button">RIDE AGAIN</button>
+          <button id="btn-secret-menu" class="btn-secondary" type="button">MAIN MENU</button>
+        </div>
       </div>
     </div>
 
