@@ -1682,10 +1682,20 @@ export function buildSecretScenicChunk(course, ch) {
         addRosePlanter(xFin + s * 12.8, rz, rotFin, 800 + k * 7 + s);
       }
     }
-    placeCat(xFin - 8.2, T.getHeight(xFin - 8.2, finishZ + 4), finishZ + 4, 0.55, 'orange', 1.3, 0.2);
-    placeCat(xFin + 8.2, T.getHeight(xFin + 8.2, finishZ + 4), finishZ + 4, -0.55, 'white', 1.3, 1.8);
-    placeCat(xFin - 6.8, T.getHeight(xFin - 6.8, finishZ - 4), finishZ - 4, 0.4, 'tux', 1.2, 3.0);
-    placeCat(xFin + 6.8, T.getHeight(xFin + 6.8, finishZ - 4), finishZ - 4, -0.4, 'grey', 1.2, 4.1);
+    // Big joyful cat greeting party lining the finish plaza & towers!
+    // Front pair of oversized welcoming hero cats flanking the arch entry
+    placeCat(xFin - 8.6, T.getHeight(xFin - 8.6, finishZ + 6), finishZ + 6, 0.55, 'orange', 2.0, 0.2);
+    placeCat(xFin + 8.6, T.getHeight(xFin + 8.6, finishZ + 6), finishZ + 6, -0.55, 'white', 2.0, 1.8);
+    // Mid-plaza greeting row
+    placeCat(xFin - 10.2, T.getHeight(xFin - 10.2, finishZ + 12), finishZ + 12, 0.72, 'tux', 1.45, 0.9);
+    placeCat(xFin + 10.2, T.getHeight(xFin + 10.2, finishZ + 12), finishZ + 12, -0.72, 'grey', 1.45, 2.4);
+    placeCat(xFin - 9.4, T.getHeight(xFin - 9.4, finishZ + 18), finishZ + 18, 0.65, 'white', 1.35, 3.3);
+    placeCat(xFin + 9.4, T.getHeight(xFin + 9.4, finishZ + 18), finishZ + 18, -0.65, 'orange', 1.35, 4.5);
+    // Right-under-the-arch & finish-side buddies
+    placeCat(xFin - 6.8, T.getHeight(xFin - 6.8, finishZ - 3), finishZ - 3, 0.42, 'tux', 1.55, 3.0);
+    placeCat(xFin + 6.8, T.getHeight(xFin + 6.8, finishZ - 3), finishZ - 3, -0.42, 'grey', 1.55, 4.1);
+    placeCat(xFin - 3.6, T.getHeight(xFin - 3.6, finishZ - 8), finishZ - 8, 0.22, 'orange', 1.3, 1.3);
+    placeCat(xFin + 3.6, T.getHeight(xFin + 3.6, finishZ - 8), finishZ - 8, -0.22, 'white', 1.3, 2.7);
   }
 
   // Flush all GPU-instanced architecture bands into the scene!
