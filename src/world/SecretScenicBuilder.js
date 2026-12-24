@@ -933,7 +933,7 @@ export function buildSecretScenicChunk(course, ch) {
       bc.addBox(sx, sy - 0.35, sz, width, 0.9, stairLen / steps + 0.35, rot, A.concreteMat, { recv: true });
       bc.addBox(sx, sy + 0.12, sz, width + 0.1, 0.12, stairLen / steps + 0.15, rot, A.snowMat, { recv: true });
     }
-    // Side stone cheeks + optional grindable rose-gold handrail!
+    // Side stone cheeks (no regular straight rail — only the heart-shaped rail in this level!)
     const midX = x0 - stairLen * 0.5 * sinY;
     const midZ = z0 - stairLen * 0.5 * cosY;
     const midY = T.getHeight(midX, midZ);
@@ -949,16 +949,140 @@ export function buildSecretScenicChunk(course, ch) {
         A.graniteCapMat
       );
     }
-    course._addRail({
-      type: 'steel',
-      shape: 'straight',
-      colorVariant: 'magenta',
-      x: x0,
-      z: z0,
-      length: stairLen,
-      height: 1.25,
-      rotY: rot,
-    });
+  };
+
+  // Helper: build a giant glowing grindable Heart-Shaped Rail (two symmetrical sweeping lobes!)
+  const addHeartShapedRail = (dStart, length = 30, halfWidth = 7.4) => {
+    const z0 = zStart - dStart;
+    const x0 = boulevardX(z0 - length * 0.5);
+    const rotY = boulevardRot(z0 - length * 0.5);
+    const cosY = Math.cos(rotY);
+    const sinY = Math.sin(rotY);
+    const railHeight = 1.12;
+    const group = new THREE.Group();
+
+    const makeLobePoints = (side) => {
+      const segs = 28;
+      const pts = [];
+      for (let i = 0; i <= segs; i++) {
+        // Parametric half-heart: t=0 at top center cleft (u=0), sweeps wide out around cheek, converges at bottom tip (u=length)
+        const s = i / segs;
+        const theta = s * Math.PI; // 0 (top cleft) -> PI (bottom tip)
+        // Classic heart profile mapped so theta=0 is top dip, theta=PI is pointed downhill tip
+        const hx = Math.pow(Math.sin(theta), 3) * halfWidth * side;
+        const rawY =
+          13 * Math.cos(theta) -
+          5 * Math.cos(2 * theta) -
+          2 * Math.cos(3 * theta) -
+          Math.cos(4 * theta);
+        // Normalize rawY from [max ~12 .. min -17] to [0 .. 1] monotonically downhill!
+        // Subtle monotonic curve keeps forward tangent clean so grinding never stalls or reverses.
+        const tRaw = (12 - rawY) / 29;
+        const u = Math.max(0, Math.min(1, s * 0.48 + tRaw * 0.52)) * length;
+        const wx = x0 + hx * cosY - u * sinY;
+        const wz = z0 - hx * sinY - u * cosY;
+        const wy = T.getHeight(wx, wz) + railHeight;
+        pts.push(new THREE.Vector3(wx, wy, wz));
+      }
+      return pts;
+    };
+
+    const registerRailBranch = (pts) => {
+      const curve = new THREE.CatmullRomCurve3(pts);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.22, 8, false), A.neonPinkMat);
+      tube.castShadow = true;
+      group.add(tube);
+
+      // Subtle glowing inner gold highlight bar beneath the neon pink tube
+      const glowPts = pts.map((p) => new THREE.Vector3(p.x, p.y - 0.14, p.z));
+      const glowCurve = new THREE.CatmullRomCurve3(glowPts);
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(glowCurve, 28, 0.1, 6, false), A.neonGoldMat));
+
+      // Grounded support legs spaced evenly around the heart arc
+      for (let i = 0; i < pts.length; i += 5) {
+        const p = pts[i];
+        const gy = T.getHeight(p.x, p.z);
+        const legH = Math.max(0.3, p.y - gy);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, legH, 6), A.ironMat);
+        leg.position.set(p.x, gy + legH * 0.5, p.z);
+        group.add(leg);
+      }
+
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
+
+      const segData = [];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const dVec = new THREE.Vector3().subVectors(b, a);
+        const len = dVec.length() || 1;
+        const tangent = dVec.clone().divideScalar(len);
+        const segYaw = Math.atan2(-tangent.x, -tangent.z);
+        const right = new THREE.Vector3(Math.cos(segYaw), 0, -Math.sin(segYaw));
+        const normal = new THREE.Vector3().crossVectors(right, tangent).normalize();
+        if (normal.y < 0) normal.negate();
+        segData.push({ a, b, tangent, normal, rotY: segYaw });
+      }
+
+      const firstSeg = segData[0];
+      const lastSeg = segData[segData.length - 1];
+      const enLen = Math.hypot(firstSeg.tangent.x, firstSeg.tangent.z) || 1;
+      const exLen = Math.hypot(lastSeg.tangent.x, lastSeg.tangent.z) || 1;
+
+      course.rails.push({
+        type: 'steel',
+        shape: 'heart_rail',
+        label: '♥ HEART RAIL',
+        pointsMult: 1.65,
+        latCapture: 1.75,
+        x: x0,
+        z: z0,
+        minX: minX - 2.6,
+        maxX: maxX + 2.6,
+        endZ: minZ,
+        maxZ,
+        clearMinX: minX - 8,
+        clearMaxX: maxX + 8,
+        clearMinZ: minZ - 16,
+        clearMaxZ: maxZ + 12,
+        entryPt: pts[0],
+        entryDirX: firstSeg.tangent.x / enLen,
+        entryDirZ: firstSeg.tangent.z / enLen,
+        entryRunwayLen: 14,
+        exitPt: pts[pts.length - 1],
+        exitDirX: lastSeg.tangent.x / exLen,
+        exitDirZ: lastSeg.tangent.z / exLen,
+        exitRunwayLen: 26,
+        length,
+        rotY,
+        cosY,
+        sinY,
+        points: pts,
+        segData,
+        curve,
+        mesh: group,
+      });
+    };
+
+    registerRailBranch(makeLobePoints(-1));
+    registerRailBranch(makeLobePoints(1));
+
+    // Gentle snow glow pad marking the heart cleft entry so it's super easy to line up & grind!
+    const entryY = T.getHeight(x0, z0);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 4.2), A.neonPinkMat);
+    pad.position.set(x0, entryY + 0.08, z0 + 1.4);
+    pad.rotation.y = rotY;
+    group.add(pad);
+
+    course.scene.add(group);
+    liveGroups.push(group);
+    course.decorations.push({ z: z0 - length, mesh: group });
   };
 
   // Helper: place an animated cat into the scene
@@ -1215,18 +1339,11 @@ export function buildSecretScenicChunk(course, ch) {
     // Warm spotlight lamp illuminating the scene clearly in twilight (clean unobstructed front view!)
     addHeartLamp(xTree + 3.8, zTree + 3.2, -0.4);
 
-    // Across on the left: frosted pink blossom cluster + optional glowing rose rainbow rail!
+    // Across on the left: frosted pink blossom cluster (regular rainbow rail removed!)
     addScenicTree(cx - 12.5, zTree - 4, 1.35, true, 418);
-    course._addRail({
-      type: 'steel',
-      shape: 'rainbow',
-      colorVariant: 'magenta',
-      x: cx - 5.2,
-      z: zTree + 8,
-      length: 26,
-      height: 1.35,
-      rotY: boulevardRot(zTree),
-    });
+
+    // Signature glowing Heart-Shaped Grind Rail down the boulevard center!
+    addHeartShapedRail(332, 30, 7.2);
   }
 
   // =========================================================================
