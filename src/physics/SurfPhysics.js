@@ -36,6 +36,7 @@ export class SurfPhysics {
     this.state = 'GROUND';
     this.prevState = 'GROUND';
     this.surfFaceSide = 0;      // +1 right-facing slope (hold A), -1 left-facing slope (hold D)
+    this.surfRampRotY = 0;      // Active surf ramp heading for smooth mobile ramp-tangent assist
     this.surfTime = 0;
     this.airTime = 0;
     this.coyoteTimer = 0;
@@ -124,6 +125,7 @@ export class SurfPhysics {
     this.state = 'GROUND';
     this.prevState = 'GROUND';
     this.surfFaceSide = 0;
+    this.surfRampRotY = 0;
     this.surfTime = 0;
     this.airTime = 0;
     this.coyoteTimer = 0;
@@ -456,11 +458,25 @@ export class SurfPhysics {
       strafeInput = input.touchX;
     }
 
-    // Subtle steering assist when player isn't using mouse/turnbinds (works on snow & smooth air zig-zags, NOT while locked on a rail!)
-    const manualTurning = input.pointerLocked || input.mouseDrag || turnBind !== 0;
-    if (!manualTurning && Math.abs(strafeInput) > 0.05 && this.state !== 'SURFING' && this.state !== 'GRINDING') {
-      const rate = this.state === 'AIRBORNE' ? (input.touchActive ? 1.45 : 1.05) : 1.25;
-      yawDelta -= strafeInput * rate * dt;
+    // Subtle steering assist when player isn't using mouse/right-thumb look/turnbinds
+    const manualTurning = input.pointerLocked || input.mouseDrag || input.touchLookActive || turnBind !== 0;
+    if (!manualTurning && this.state !== 'GRINDING') {
+      if (this.state === 'SURFING' && input.isMobile) {
+        // Smart 1-Thumb Mobile Surf Flow Assist:
+        // 1) Smoothly curve camera heading along active ramp angle so spirals & angled walls flow cleanly
+        const rampDiff = Math.atan2(
+          Math.sin(this.surfRampRotY - this.yaw),
+          Math.cos(this.surfRampRotY - this.yaw)
+        );
+        yawDelta += rampDiff * Math.min(1, dt * 4.8);
+        // 2) Pushing thumb AWAY from the ramp wall smoothly aims exit heading off the lip toward the next wall
+        if (this.surfFaceSide !== 0 && strafeInput * this.surfFaceSide > 0.14) {
+          yawDelta -= strafeInput * 1.15 * dt;
+        }
+      } else if (Math.abs(strafeInput) > 0.05 && this.state !== 'SURFING') {
+        const rate = this.state === 'AIRBORNE' ? (input.touchActive ? 1.85 : 1.05) : 1.25;
+        yawDelta -= strafeInput * rate * dt;
+      }
     }
 
     if (spinningOut) {
@@ -548,6 +564,9 @@ export class SurfPhysics {
           onSurfRamp = true;
           this.surfaceNormal.copy(rampHit.normal);
           this.surfFaceSide = rampHit.faceSide;
+          if (rampHit.ramp && Number.isFinite(rampHit.ramp.rotY)) {
+            this.surfRampRotY = rampHit.ramp.rotY;
+          }
           if (rampHit.penetration > 0) {
             this.pos.addScaledVector(rampHit.normal, rampHit.penetration);
           }

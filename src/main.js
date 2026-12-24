@@ -1067,6 +1067,7 @@ class AlpineSurfGame {
         this.particles.burst(this.physics.pos, 14, 0xffffff, 7);
       } else if (type === 'surf_catch') {
         this.sound.playSurfCatch(data.chain);
+        this.touch.vibrate(12);
         this.particles.burst(this.physics.pos, 22, 0x38e8ff, 11);
         const label = data.chain > 1 ? `SURF CHAIN x${data.chain}!` : 'CLEAN SURF CATCH!';
         this.hud.pushToast(`${label} +${data.points}`, 'cyan');
@@ -1080,6 +1081,7 @@ class AlpineSurfGame {
         this.hud.pushToast(`${trickName}! +${data.points}`, 'gold');
       } else if (type === 'rail_start') {
         this.sound.playRailLock(data.type);
+        this.touch.vibrate(10);
         this._triggerCameraShake(0.11, 0.14);
         this.particles.burst(
           this.physics.pos,
@@ -3126,6 +3128,8 @@ class AlpineSurfGame {
 
   _readInput() {
     const touchActive = this.touch.stickTouchId !== null;
+    const touchLookActive = this.touch.isLookActive;
+    const touchLookDeltaX = this.touch.consumeLookDeltaX();
     const touchX = this.touch.axisX;
     const touchY = this.touch.axisY;
     const touchJump = this.touch.consumeJump();
@@ -3145,11 +3149,15 @@ class AlpineSurfGame {
         this.keys.has('KeyF') ||
         this.mouseButtons.has(2) ||
         this.touch.grabHeld,
-      tuck: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      mouseDeltaX: this.mouseDeltaX,
+      tuck:
+        this.keys.has('ShiftLeft') ||
+        this.keys.has('ShiftRight') ||
+        (touchActive && touchY > 0.35),
+      mouseDeltaX: this.mouseDeltaX + touchLookDeltaX,
       mouseDrag: this.mouseButtons.has(0),
       pointerLocked: this.pointerLocked,
       touchActive,
+      touchLookActive,
       touchX,
       touchY,
       isMobile: this.touch.isMobile,

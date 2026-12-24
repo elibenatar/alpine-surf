@@ -1,11 +1,9 @@
 /**
- * Bulletproof single-thumb floating touch controller for mobile phones & tablets (Android Chrome / Pixel / iOS Safari):
- * - Detects mobile via (any-pointer: coarse), (hover: none), userAgentData.mobile, UA, maxTouchPoints, or first touch/pointerType==='touch'
- * - Touch & hold anywhere on gameplay screen to anchor a floating virtual stick
- * - Slide Left / Right -> analog carve, CS-surf ramp lock, & synced air-strafing
- * - Slide Up / Down -> Tuck / Brake on snow, Frontflip / Backflip in mid-air
- * - Dynamic anchor follow lets you reverse Left <-> Right or Up <-> Down instantly!
- * - Double-tap (or tap POP button) jumps; optional GRAB pill holds aerial grabs
+ * Hybrid dual-zone mobile touch controller for phones & tablets (Android Chrome / Pixel / iOS Safari):
+ * - Left half (~52%): Floating virtual carve/strafe stick (Slide L/R to carve/surf, U/D to tuck/flip)
+ * - Right half (~48%): Invisible Virtual Mouse Look trackpad (drag smoothly to aim surf ramps & air-strafes!)
+ * - Single-thumb friendly: Playing left-thumb-only triggers Smart Surf Flow Assist automatically!
+ * - Double-tap (or tap POP button) jumps; GRAB pill holds aerial grabs
  */
 export class TouchController {
   constructor(canvas, onModeChange) {
@@ -15,13 +13,19 @@ export class TouchController {
     this.isMobile = this._detectMobile();
     this.enabled = false; // true only while gameState === 'playing'
 
-    // Primary floating stick state
+    // Left floating stick state
     this.stickTouchId = null;
     this.anchorX = 0;
     this.anchorY = 0;
     this.axisX = 0; // -1 (left) .. +1 (right)
     this.axisY = 0; // +1 (up) .. -1 (down)
     this.hasTouchedOnce = false;
+
+    // Right-half invisible Virtual Mouse Look trackpad state
+    this.lookTouchId = null;
+    this.lookLastX = 0;
+    this.lookDeltaX = 0;
+    this.lookSensitivity = 1.48;
 
     // Double-tap to pop
     this.lastTapTime = 0;
@@ -42,6 +46,10 @@ export class TouchController {
 
     this._applyBodyClass();
     this._bindEvents();
+  }
+
+  get isLookActive() {
+    return this.lookTouchId !== null;
   }
 
   _detectMobile() {
@@ -93,6 +101,8 @@ export class TouchController {
     this.stickTouchId = null;
     this.axisX = 0;
     this.axisY = 0;
+    this.lookTouchId = null;
+    this.lookDeltaX = 0;
     this.popHeld = false;
     this.grabHeld = false;
     this.jumpQueued = false;
@@ -101,9 +111,20 @@ export class TouchController {
     if (this.btnGrab) this.btnGrab.classList.remove('pressed');
   }
 
+  vibrate(ms = 12) {
+    if (!this.isMobile || !this.enabled) return;
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
+    } catch {
+      // ignore unsupported browsers
+    }
+  }
+
   _isInteractiveTarget(target) {
     if (!target || typeof target.closest !== 'function') return false;
-    return Boolean(target.closest('button, .overlay, .mobile-hud-actions, .mobile-action-btns'));
+    return Boolean(target.closest('button, .overlay, .mobile-hud-actions, .mobile-action-btns, #race-item-slot'));
   }
 
   _bindEvents() {
@@ -121,7 +142,7 @@ export class TouchController {
       { passive: true }
     );
 
-    // Floating single-touch stick bound on #app (ignores buttons & overlays so no touch is ever missed!)
+    // Hybrid dual-zone touch handling bound on #app (Left = floating carve/strafe stick, Right = virtual mouse look!)
     this.appEl.addEventListener(
       'touchstart',
       (e) => {
@@ -136,22 +157,48 @@ export class TouchController {
         }
 
         const now = performance.now();
-        if (e.changedTouches.length > 0 && this.stickTouchId === null) {
-          const t = e.changedTouches[0];
-          this.stickTouchId = t.identifier;
-          this.anchorX = t.clientX;
-          this.anchorY = t.clientY;
-          this.axisX = 0;
-          this.axisY = 0;
-          this._updateVisual(0, 0);
-          if (this.padEl) this.padEl.classList.remove('hidden');
+        const splitX = window.innerWidth * 0.52;
 
-          // Quick double-tap triggers an instant ollie / pop
-          if (now - this.lastTapTime < 260) {
-            this.jumpQueued = true;
-            this.lastTapTime = 0;
-          } else {
-            this.lastTapTime = now;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          const isLeftZone = t.clientX < splitX;
+
+          if (isLeftZone && this.stickTouchId === null) {
+            this.stickTouchId = t.identifier;
+            this.anchorX = t.clientX;
+            this.anchorY = t.clientY;
+            this.axisX = 0;
+            this.axisY = 0;
+            this._updateVisual(0, 0);
+            if (this.padEl) this.padEl.classList.remove('hidden');
+
+            // Quick double-tap triggers an instant ollie / pop
+            if (now - this.lastTapTime < 260) {
+              this.jumpQueued = true;
+              this.lastTapTime = 0;
+            } else {
+              this.lastTapTime = now;
+            }
+          } else if (!isLeftZone && this.lookTouchId === null) {
+            // Right-half invisible Virtual Mouse Look trackpad (1:1 surf ramp & air-strafe aiming!)
+            this.lookTouchId = t.identifier;
+            this.lookLastX = t.clientX;
+
+            if (now - this.lastTapTime < 260) {
+              this.jumpQueued = true;
+              this.lastTapTime = 0;
+            } else {
+              this.lastTapTime = now;
+            }
+          } else if (this.stickTouchId === null) {
+            // Fallback if right look is already held and second finger lands on right
+            this.stickTouchId = t.identifier;
+            this.anchorX = t.clientX;
+            this.anchorY = t.clientY;
+            this.axisX = 0;
+            this.axisY = 0;
+            this._updateVisual(0, 0);
+            if (this.padEl) this.padEl.classList.remove('hidden');
           }
         }
       },
@@ -161,62 +208,70 @@ export class TouchController {
     this.appEl.addEventListener(
       'touchmove',
       (e) => {
-        if (!this.enabled || this.stickTouchId === null) return;
+        if (!this.enabled || (this.stickTouchId === null && this.lookTouchId === null)) return;
         e.preventDefault();
+
+        const widthScale = Math.max(0.85, Math.min(1.6, 680 / Math.max(320, window.innerWidth)));
 
         for (let i = 0; i < e.changedTouches.length; i++) {
           const t = e.changedTouches[i];
-          if (t.identifier !== this.stickTouchId) continue;
 
-          let dx = t.clientX - this.anchorX;
-          let dy = t.clientY - this.anchorY;
-          const dist = Math.hypot(dx, dy);
+          if (t.identifier === this.stickTouchId) {
+            let dx = t.clientX - this.anchorX;
+            let dy = t.clientY - this.anchorY;
+            const dist = Math.hypot(dx, dy);
 
-          // Dynamic anchor follow: if finger slides past maxRadius, pull anchor smoothly along
-          // so reversing Left <-> Right or Up <-> Down is instantaneous!
-          if (dist > this.maxRadius) {
-            const excess = dist - this.maxRadius;
-            this.anchorX += (dx / dist) * excess;
-            this.anchorY += (dy / dist) * excess;
-            dx = t.clientX - this.anchorX;
-            dy = t.clientY - this.anchorY;
+            // Dynamic anchor follow: if finger slides past maxRadius, pull anchor smoothly along
+            // so reversing Left <-> Right or Up <-> Down is instantaneous!
+            if (dist > this.maxRadius) {
+              const excess = dist - this.maxRadius;
+              this.anchorX += (dx / dist) * excess;
+              this.anchorY += (dy / dist) * excess;
+              dx = t.clientX - this.anchorX;
+              dy = t.clientY - this.anchorY;
+            }
+
+            const clampedDist = Math.min(dist, this.maxRadius);
+            if (clampedDist <= this.deadzone) {
+              this.axisX = 0;
+              this.axisY = 0;
+            } else {
+              const norm = (clampedDist - this.deadzone) / (this.maxRadius - this.deadzone);
+              const dirX = dx / (clampedDist || 1);
+              const dirY = dy / (clampedDist || 1);
+              this.axisX = Math.max(-1, Math.min(1, dirX * norm));
+              // Screen Y is down-positive, so invert for Up = +1, Down = -1
+              this.axisY = Math.max(-1, Math.min(1, -dirY * norm));
+            }
+
+            this._updateVisual(dx, dy);
+          } else if (t.identifier === this.lookTouchId) {
+            const rawDx = t.clientX - this.lookLastX;
+            this.lookLastX = t.clientX;
+            this.lookDeltaX += rawDx * this.lookSensitivity * widthScale;
           }
-
-          const clampedDist = Math.min(dist, this.maxRadius);
-          if (clampedDist <= this.deadzone) {
-            this.axisX = 0;
-            this.axisY = 0;
-          } else {
-            const norm = (clampedDist - this.deadzone) / (this.maxRadius - this.deadzone);
-            const dirX = dx / (clampedDist || 1);
-            const dirY = dy / (clampedDist || 1);
-            this.axisX = Math.max(-1, Math.min(1, dirX * norm));
-            // Screen Y is down-positive, so invert for Up = +1, Down = -1
-            this.axisY = Math.max(-1, Math.min(1, -dirY * norm));
-          }
-
-          this._updateVisual(dx, dy);
-          break;
         }
       },
       { passive: false }
     );
 
-    const endStick = (e) => {
-      if (this.stickTouchId === null) return;
+    const endTouch = (e) => {
+      if (this.stickTouchId === null && this.lookTouchId === null) return;
       for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === this.stickTouchId) {
+        const id = e.changedTouches[i].identifier;
+        if (id === this.stickTouchId) {
           this.stickTouchId = null;
           this.axisX = 0;
           this.axisY = 0;
           if (this.padEl) this.padEl.classList.add('hidden');
-          break;
+        } else if (id === this.lookTouchId) {
+          this.lookTouchId = null;
         }
       }
     };
 
-    window.addEventListener('touchend', endStick, { passive: true });
-    window.addEventListener('touchcancel', endStick, { passive: true });
+    window.addEventListener('touchend', endTouch, { passive: true });
+    window.addEventListener('touchcancel', endTouch, { passive: true });
 
     // Optional POP button
     if (this.btnPop) {
@@ -273,5 +328,11 @@ export class TouchController {
     const q = this.jumpQueued;
     this.jumpQueued = false;
     return q;
+  }
+
+  consumeLookDeltaX() {
+    const dx = this.lookDeltaX;
+    this.lookDeltaX = 0;
+    return dx;
   }
 }
