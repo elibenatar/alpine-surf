@@ -1041,43 +1041,6 @@ export function buildSecretScenicChunk(course, ch) {
     course.rings.push({ x, y, z, radius: 5.8, collected: false, isHeart: true, baseY: y, mesh });
   };
 
-  // Helper: add a gentle wide terraced staircase with glowing rose-gold handrail on the side
-  const addScenicStaircase = (dStart, stairLen, offsetX) => {
-    const z0 = zStart - dStart;
-    const zMid = z0 - stairLen * 0.5;
-    const x0 = boulevardX(z0) + offsetX;
-    const rot = boulevardRot(zMid);
-    const cosY = Math.cos(rot);
-    const sinY = Math.sin(rot);
-    const width = 7.4;
-    const steps = Math.max(10, Math.round(stairLen / 1.9));
-
-    for (let s = 0; s < steps; s++) {
-      const u = (s / steps) * stairLen;
-      const sx = x0 - u * sinY;
-      const sz = z0 - u * cosY;
-      const sy = T.getHeight(sx, sz);
-      bc.addBox(sx, sy - 0.35, sz, width, 0.9, stairLen / steps + 0.35, rot, A.concreteMat, { recv: true });
-      bc.addBox(sx, sy + 0.12, sz, width + 0.1, 0.12, stairLen / steps + 0.15, rot, A.snowMat, { recv: true });
-    }
-    // Side stone cheeks (no regular straight rail — only the heart-shaped rail in this level!)
-    const midX = x0 - stairLen * 0.5 * sinY;
-    const midZ = z0 - stairLen * 0.5 * cosY;
-    const midY = T.getHeight(midX, midZ);
-    for (const side of [-1, 1]) {
-      bc.addBox(
-        midX + side * (width * 0.5 + 0.35) * cosY,
-        midY + 0.35,
-        midZ - side * (width * 0.5 + 0.35) * sinY,
-        0.65,
-        1.1,
-        stairLen,
-        rot,
-        A.graniteCapMat
-      );
-    }
-  };
-
   // Helper: build a giant glowing grindable Heart-Shaped Rail (two symmetrical sweeping lobes!)
   const addHeartShapedRail = (dStart, length = 30, halfWidth = 7.4) => {
     const z0 = zStart - dStart;
@@ -1325,9 +1288,6 @@ export function buildSecretScenicChunk(course, ch) {
     const xCat2 = boulevardX(zCat2) + 11.2;
     placeCat(xCat2, T.getHeight(xCat2, zCat2), zCat2, -0.85, 'tux', 1.25, 1.9);
     placeCat(xCat2 - 2.0, T.getHeight(xCat2 - 2.0, zCat2 - 3.2), zCat2 - 3.2, -0.55, 'orange', 1.1, 3.4);
-
-    // Optional wide terraced cafe staircase with rose-gold rail on right side (d = 128)
-    addScenicStaircase(128, 28, 5.2);
   }
 
   // =========================================================================
@@ -1645,14 +1605,11 @@ export function buildSecretScenicChunk(course, ch) {
     const xHeart2 = boulevardX(zHeart2);
     addHeartRing(xHeart2, T.getHeight(xHeart2, zHeart2) + 5.6, zHeart2, boulevardRot(zHeart2));
 
-    // Couple of cats watching the staircase & finish approach (d = 842)
+    // Couple of cats watching the finish approach (d = 842)
     const zCatStair = zStart - 842;
     const xCatStair = boulevardX(zCatStair);
     placeCat(xCatStair + 9.6, T.getHeight(xCatStair + 9.6, zCatStair), zCatStair, -0.65, 'tux', 1.2, 1.5);
     placeCat(xCatStair - 9.8, T.getHeight(xCatStair - 9.8, zCatStair - 4), zCatStair - 4, 0.65, 'white', 1.18, 3.9);
-
-    // Optional second terraced café staircase (d = 830)
-    addScenicStaircase(830, 28, -5.0);
   }
 
   // =========================================================================
